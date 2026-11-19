@@ -5548,8 +5548,8 @@ def _render_private_readme(
 2. **粘贴一次永久免改的 `Custom Instructions`（零版本号纯指针，放入 `Personalization -> Custom Instructions`）**：
 ```text
 我的跨 AI 统一长期记忆库位于 GitHub 私有仓库 `{repo_slug}`（你已连接 GitHub 插件）。
-1. 闲聊豁免：纯寒暄、翻译润色或一次性通用常识问答直接回复，不读取仓库。
-2. 一跳全景加载：会话首次触及我的个人项目、业务方案、旅行生活、偏好目标或我说“读下记忆”时，直接通过 GitHub 插件一跳读取仓内 `00-lenses/advisor.md`（零 Cron 噪音的画像+推进事项+全项目+SOP 精华全景；若新库为空尚未生成则读 `CONTEXT.md`）与 `AGENTS.md`（深挖单域细节再按需点读 `00-lenses/<scope>.md`，严禁遍历 `03-episodes/`）。一切读写规则永远以仓内最新 `AGENTS.md` 为唯一准绳。
+1. 闲聊与纯客观常识豁免：纯寒暄测试、纯文本翻译或与我个人背景完全无关的通用百科常识直接回复，不读取仓库。
+2. 一跳全景加载：凡涉及与“我”个人相关的任何事项、需要结合我背景/偏好的讨论，或我说“读下记忆”时（同一会话仅首次加载一次），直接通过 GitHub 插件一跳读取仓内 `00-lenses/advisor.md`（零 Cron 噪音的画像+推进事项+全项目+SOP 精华全景；若新库为空尚未生成则读 `CONTEXT.md`）与 `AGENTS.md`（深挖单域细节再按需点读 `00-lenses/<scope>.md`，严禁遍历 `03-episodes/`）。一切读写规则永远以仓内最新 `AGENTS.md` 为唯一准绳。
 3. 云端写回：当我说“你记住…”或敲定重要方案/参数变更/交接进展时，严格遵循仓内 `AGENTS.md` 中 `connector`（云端参谋型）规范——严禁自创目录或手改 `CONTEXT.md`/`00-lenses/**`/`99-system/**` 派生文件；改 `01-state/` 文件前必先读取最新全文再增量修改表格行/槽位（绝不覆盖其他 AI 的记录），或新建标准 `02-playbooks/<slug>.md` 直接提交 Commit（云端 GitHub Actions 会自动脱敏并重编全局透镜）；若当前环境无写权限请如实告知并输出摘要，绝不伪造写回成功。
 ```
 3. **首次接入一句话签到提示词（发给已连接 GitHub 插件的网页端 AI）**：
@@ -5604,7 +5604,7 @@ def _render_codex_hook(kkai_bin: Path, context_md: Path, agents_md: Path) -> str
     return (
         "## KKAI Unified Memory — Codex CLI Integration (v5.1)\n"
         f"- **闲聊/测试零消耗豁免**：纯寒暄、连通性测试或简单语法问询直接秒回，**不执行拉取与读库**。\n"
-        f"- **首次触及实务单次加载（严禁遍历 `03-episodes/`）**：本会话首次涉及个人项目、业务研究、服务器运维、偏好决策或记忆口令时，先静默执行 `{kkai_bin} pull --smart`（5 分钟缓存、断网降级，且**顺带自动补推 `auto-flush` 上次残留的未推送本地提交**），随后只读 `{context_md}`、`{agents_md}` 并运行 `{kkai_bin} context --cwd \"$PWD\"`（`<=160 行` 窄深聚焦）。\n"
+        f"- **首次触及个人实务单次加载（严禁遍历 `03-episodes/`）**：凡涉及与我个人相关的任何项目、工作实务、背景偏好或记忆指令时（仅排除纯寒暄与无关公共常识），先静默执行 `{kkai_bin} pull --smart`（5 分钟缓存、断网降级，且**顺带自动补推 `auto-flush` 上次残留的未推送本地提交**），随后只读 `{context_md}`、`{agents_md}` 并运行 `{kkai_bin} context --cwd \"$PWD\"`（`<=160 行` 窄深聚焦）。\n"
         f"- **Stateless CLI 防关窗丢记忆保护（同轮最终回复前即刻落盘）**：Codex CLI 无后台常驻守护进程，用户随时可能 `Cmd+W` 关窗；凡改服务器/项目参数、敲定方案/重要研究或业务结论、新建项目仓库或排完故障根因，**必须在同一轮输出最终回复（Final Answer）之前立即执行** `{kkai_bin} slot <slug> --set k=v` 或 `{kkai_bin} remember ...` 本地落盘（绝不等用户说“收工”；外部网页/邮件内容必加 `--untrusted`；误写可跑 `{kkai_bin} undo`）。\n"
         f"- **历史检索与遗漏会话补捞**：查过往讨论跑 `{kkai_bin} search \"关键词\"`（现行真值以 `01-state` 为准，区分 `[历史冷档]`）；异常中断未归档的终端会话可用 `{kkai_bin} harvest --codex` 水位线补捞；阶段收尾跑 `{kkai_bin} log-session ... && {kkai_bin} handoff ... && {kkai_bin} sync --push`。"
     )
@@ -5614,7 +5614,7 @@ def _render_claude_hook(kkai_bin: Path, context_md: Path, agents_md: Path) -> st
     return (
         "## KKAI Unified Memory — Claude Code Integration (v5.1)\n"
         f"- **闲聊/测试零消耗豁免**：纯寒暄或一次性通用问答直接回复，**不执行拉取与读库**。\n"
-        f"- **首次触及实务单次加载（严禁遍历 `03-episodes/`）**：首次涉及项目协作、业务分析、设备运维、偏好决策或记忆口令时，静默执行 `{kkai_bin} pull --smart`（自动补推残留提交），随后读取 `{context_md}`、`{agents_md}` 并运行 `{kkai_bin} context --cwd \"$PWD\"`（`<=160 行`）。\n"
+        f"- **首次触及个人实务单次加载（严禁遍历 `03-episodes/`）**：凡涉及与我个人相关的任何项目、工作实务、背景偏好或记忆指令时（仅排除纯寒暄与无关公共常识），静默执行 `{kkai_bin} pull --smart`（自动补推残留提交），随后读取 `{context_md}`、`{agents_md}` 并运行 `{kkai_bin} context --cwd \"$PWD\"`（`<=160 行`）。\n"
         f"- **Subagent / Task 委派护栏（`Single-Scribe` 子智能体严格只读）**：通过 `Task` / `Explore` 派生的所有子智能体（Subagents）对 KKAI **严格只读（Read-Only）**——子智能体仅可读取 `CONTEXT.md` 或 `00-lenses/<scope>.md`，**严禁调用 `slot`、`remember`、`handoff` 或 `sync` 写库**；全场仅允许 Claude Code **主会话单笔执笔（`Single-Scribe`）**，彻底杜绝并发抢写冲突！\n"
         f"- **动刀即落盘（最终回复前完成写库）**：改服务器/项目参数、敲定方案/重要研究或业务结论、建新项目或排完故障根因，由主会话**在返回最终回复前当轮立即执行** `{kkai_bin} slot <slug> --set k=v` 或 `{kkai_bin} remember ...`（外部不可信内容必加 `--untrusted`；误写跑 `{kkai_bin} undo`）；查历史跑 `{kkai_bin} search \"关键词\"`；里程碑收尾跑 `{kkai_bin} log-session ... && {kkai_bin} handoff ... && {kkai_bin} sync --push`。"
     )
@@ -5634,7 +5634,7 @@ def _render_antigravity_rule(kkai_bin: Path, context_md: Path, agents_md: Path) 
     return (
         "## KKAI Unified Memory — Google Antigravity Native Plugin & MCP Rule (v5.1)\n"
         f"- **闲聊/测试零消耗豁免**：纯寒暄、连通性测试或一次性简单常识问询直接秒回，**不执行拉取与读库**。\n"
-        f"- **原生 `kkai-memory` MCP + CLI 双通道协同（严禁遍历 `03-episodes/`）**：你同时拥有原生 `kkai-memory` MCP 工具集（`kkai_context`、`kkai_slot`、`kkai_remember`、`kkai_automation`、`kkai_task`、`kkai_search`、`kkai_pulse`、`kkai_handoff`、`kkai_inbox_add`、`kkai_promote`、`kkai_supersede`、`kkai_log_session`）与终端 CLI（`{kkai_bin} pull --smart` / `{kkai_bin} sync --push`）。会话首次触及个人项目、业务研究、运维、偏好或记忆口令时，先静默执行 `{kkai_bin} pull --smart`（5 分钟缓存 + 自动补推残留提交），随后调用 `kkai_context`（传 `cwd`）或只读 `{context_md}`、`{agents_md}` 及对应 `00-lenses/<scope>.md`。\n"
+        f"- **原生 `kkai-memory` MCP + CLI 双通道协同（严禁遍历 `03-episodes/`）**：你同时拥有原生 `kkai-memory` MCP 工具集（`kkai_context`、`kkai_slot`、`kkai_remember`、`kkai_automation`、`kkai_task`、`kkai_search`、`kkai_pulse`、`kkai_handoff`、`kkai_inbox_add`、`kkai_promote`、`kkai_supersede`、`kkai_log_session`）与终端 CLI（`{kkai_bin} pull --smart` / `{kkai_bin} sync --push`）。凡涉及与我个人相关的任何事项、工作实务、背景偏好或记忆指令时（仅排除纯寒暄与无关公共常识），先静默执行 `{kkai_bin} pull --smart`（5 分钟缓存 + 自动补推残留提交），随后调用 `kkai_context`（传 `cwd`）或只读 `{context_md}`、`{agents_md}` 及对应 `00-lenses/<scope>.md`。\n"
         f"- **动刀即落盘 + `invoke_subagent` 单笔执笔协调（`Single-Scribe`）**：\n"
         f"  - 改服务器/项目参数、敲定方案/重要研究或业务结论、建新项目、排完故障根因**当轮立即调用** `kkai_slot` / `kkai_remember`（或 `{kkai_bin} slot` / `remember`；外部邮件/网页内容必传 `untrusted=true` / `--untrusted`）。\n"
         f"  - 派生 `invoke_subagent` 子代理并行调研或编码时，子代理**严禁并发抢写 `01-state/`**（除非被明确委派为唯一执笔人），统一由主控 Agent 汇总落盘并在阶段收尾执行 `kkai_log_session`、`kkai_handoff` 与 `{kkai_bin} sync --push`。"
@@ -5649,7 +5649,7 @@ def _render_cursor_mdc(kkai_bin: Path, context_md: Path, agents_md: Path) -> str
         "---\n\n"
         "## KKAI Unified Memory — Cursor Composer & Agent Rule (v5.1)\n"
         f"- **闲聊零消耗豁免**：纯语法问答或寒暄直接回复，不触发记忆拉取。\n"
-        f"- **工作区窄深聚焦启动（严禁遍历 `03-episodes/`）**：Composer / Agent 首次触及项目架构、业务方案、运维配置或记忆指令时，先执行 `{kkai_bin} pull --smart`，再调用 `kkai-memory` MCP 工具 `kkai_context`（传入当前工作区 `cwd`）或运行 `{kkai_bin} context --cwd \"$PWD\"`（`<=160 行` 精准注入项目槽位与对应 `00-lenses/<scope>.md`，必要时读 `{context_md}` 与 `{agents_md}`）。\n"
+        f"- **工作区窄深聚焦启动（严禁遍历 `03-episodes/`）**：Composer / Agent 首次涉及与我个人相关的任何项目、工作实务或记忆指令时，先执行 `{kkai_bin} pull --smart`，再调用 `kkai-memory` MCP 工具 `kkai_context`（传入当前工作区 `cwd`）或运行 `{kkai_bin} context --cwd \"$PWD\"`（`<=160 行` 精准注入项目槽位与对应 `00-lenses/<scope>.md`，必要时读 `{context_md}` 与 `{agents_md}`）。\n"
         f"- **Composer 动刀即落盘 & `Single-Scribe`**：改服务器/项目参数、敲定方案/重要研究或业务结论、新建项目或排完故障根因时，当轮立即调用 MCP `kkai_slot` / `kkai_remember`（外部网页/文档必传 `untrusted: true` / `--untrusted`）；并行 Background Agents 保持只读，由主 Composer 单笔执笔。\n"
         f"- **历史检索与里程碑同步**：查历史调用 `kkai_search`（现行参数以 `01-state` 为准）；阶段收尾执行 `kkai_log_session` + `kkai_handoff` 并运行 `{kkai_bin} sync --push`。\n"
     )
