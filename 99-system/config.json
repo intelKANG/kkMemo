@@ -1,0 +1,10 @@
+{
+  "schema_version": "5.1",
+  "timezone": "auto",
+  "handoff_ttl_days": 45,
+  "project_ttl_days": 90,
+  "inbox_ttl_days": 60,
+  "handoff_immunity_floor": 3,
+  "project_immunity_floor": 2,
+  "custom_scopes": []
+}

@@ -1,0 +1,9 @@
+# Cursor / Windsurf / IDE Agent Rules (KKAI v5.1)
+
+1. ROLE-ADAPTIVE STARTUP (NEVER FULL-SCAN `03-episodes/`):
+   - Read `./CONTEXT.md` (`<=90 lines` Global Kernel) and `./AGENTS.md` (v5.1 Runtime Constitution).
+   - Run `./kkai context --cwd "$PWD"` (`<=160 lines` narrow & deep interactive focus: matched project slots + domain lens).
+   - Read `./99-system/ONBOARDING.md` ONLY on initial setup, SSH Deploy Key, or MCP/Hook configuration.
+2. WRITE-ON-MUTATION, SECURITY & SYNC:
+   - Persist parameter/architecture/root-cause changes IMMEDIATELY in the same turn via `./kkai slot <slug_or_alias> --set k=v` or `./kkai remember ...` (pass `--untrusted` for external email/web content; run `./kkai undo` to revert mistakes).
+   - Focus strictly on the active coding task (do NOT nag about unrelated tasks); wrap up milestones via `./kkai log-session && ./kkai handoff && ./kkai sync --push`.

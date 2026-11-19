@@ -1,0 +1,7531 @@
+#!/usr/bin/env python3
+"""
+KKAI Unified CLI & MCP Engine (`./kkai`) — v5.1 Role-Adaptive & Multi-Agent Hardened Memory OS
+Zero-Dependency Python 3 (Stdlib Only).
+
+Cognitive 4-Zone + Role-Adaptive Multi-View Lenses Layout:
+  - `00-lenses/`    Derived scope/topic lenses (`<scope>.md`, <=150 lines) + `steward.md` (<=240 lines)
+  - `01-state/`     Living State: `handoff.md`, `profile.md`, `entities.md`, `automations.md`, `projects/`
+  - `02-playbooks/` Unified Rules, ADRs (`adr-NNN-<slug>.md`) & SOPs/Insights (`<slug>.md`)
+  - `03-episodes/`  Immutable Episodic History (`<source>/YYYY/MM/` & `expired-inbox/`)
+  - `04-inbox/`     Zero-Friction Capture & Quarantine Buffer (6h cooldown resonance + 60-day TTL)
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import datetime as dt
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import uuid
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Set, Tuple
+from zoneinfo import ZoneInfo
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+REPO_ROOT = SCRIPT_DIR.parent.parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+import redact  # noqa: E402
+
+SCHEMA_VERSION = "5.1"
+VERSION = "5.1.0"
+MAX_KERNEL_LINES = 90
+MAX_LENS_LINES = 150
+MAX_FOCUSED_LINES = 160
+MAX_STEWARD_LINES = 240
+MAX_CRON_LINES = 50
+MAX_HISTORY_ROWS = 100
+
+DEFAULT_TIMEZONE = "Asia/Shanghai"
+DEFAULT_HANDOFF_TTL_DAYS = 45
+DEFAULT_PROJECT_TTL_DAYS = 90
+DEFAULT_INBOX_TTL_DAYS = 60
+DEFAULT_HANDOFF_IMMUNITY_FLOOR = 3
+DEFAULT_PROJECT_IMMUNITY_FLOOR = 2
+INBOX_RESONANCE_COOLDOWN_SEC = 21600  # 6 hours
+AUTO_MITOSIS_THRESHOLD = 3
+
+SCAN_ROOTS = ["01-state", "02-playbooks", "03-episodes", "04-inbox"]
+RETIRED_STATUSES = ("superseded", "archived", "deprecated", "completed")
+
+CANONICAL_SCOPES: Tuple[str, ...] = (
+    "dev",
+    "ops",
+    "work",
+    "wealth",
+    "creator",
+    "learning",
+    "health",
+    "life",
+    "general",
+)
+
+SCOPE_SYNONYMS: Dict[str, str] = {
+    # dev
+    "coding": "dev", "code": "dev", "software": "dev", "app": "dev", "frontend": "dev",
+    "backend": "dev", "fullstack": "dev", "hardware": "dev", "iot": "dev", "embedded": "dev",
+    "ai": "dev", "llm": "dev", "agent": "dev", "sdk": "dev", "cli": "dev", "api": "dev",
+    "编程": "dev", "开发": "dev", "代码": "dev", "软件": "dev", "硬件": "dev",
+    # ops
+    "infra": "ops", "infrastructure": "ops", "server": "ops", "vps": "ops", "nas": "ops",
+    "network": "ops", "homelab": "ops", "docker": "ops", "k8s": "ops", "kubernetes": "ops",
+    "linux": "ops", "cloud": "ops", "devops": "ops", "security": "ops", "proxy": "ops",
+    "dns": "ops", "ssh": "ops", "运维": "ops", "服务器": "ops", "网络": "ops", "容器": "ops",
+    # work
+    "company": "work", "business": "work", "biz": "work", "client": "work", "customer": "work",
+    "hotel": "work", "job": "work", "office": "work", "career": "work", "enterprise": "work",
+    "b2b": "work", "product": "work", "management": "work", "team": "work",
+    "工作": "work", "业务": "work", "公司": "work", "职场": "work", "客户": "work", "酒店": "work",
+    # wealth
+    "finance": "wealth", "financial": "wealth", "invest": "wealth", "investment": "wealth",
+    "stock": "wealth", "stocks": "wealth", "crypto": "wealth", "trading": "wealth",
+    "asset": "wealth", "assets": "wealth", "tax": "wealth", "insurance": "wealth",
+    "money": "wealth", "budget": "wealth", "accounting": "wealth",
+    "理财": "wealth", "投资": "wealth", "财务": "wealth", "股票": "wealth", "资产": "wealth", "税务": "wealth",
+    # creator
+    "media": "creator", "photo": "creator", "photography": "creator", "video": "creator",
+    "film": "creator", "blog": "creator", "writing": "creator", "podcast": "creator",
+    "design": "creator", "art": "creator", "music": "creator", "youtube": "creator",
+    "social": "creator", "content": "creator", "brand": "creator",
+    "创作": "creator", "自媒体": "creator", "摄影": "creator", "视频": "creator", "写作": "creator", "播客": "creator",
+    # learning
+    "study": "learning", "book": "learning", "books": "learning", "reading": "learning",
+    "course": "learning", "research": "learning", "paper": "learning", "academic": "learning",
+    "edu": "learning", "education": "learning", "language": "learning", "english": "learning",
+    "math": "learning", "notes": "learning",
+    "学习": "learning", "读书": "learning", "阅读": "learning", "课程": "learning", "研究": "learning", "论文": "learning",
+    # health
+    "medical": "health", "fitness": "health", "workout": "health", "gym": "health",
+    "sleep": "health", "diet": "health", "nutrition": "health", "medicine": "health",
+    "doctor": "health", "hospital": "health", "sport": "health", "sports": "health",
+    "running": "health", "weight": "health", "mental": "health",
+    "健康": "health", "医疗": "health", "健身": "health", "运动": "health", "睡眠": "health", "饮食": "health",
+    # life
+    "family": "life", "home": "life", "house": "life", "smart-home": "life",
+    "travel": "life", "trip": "life", "vacation": "life", "car": "life", "auto": "life",
+    "pet": "life", "errand": "life", "daily": "life", "shopping": "life", "food": "life",
+    "cooking": "life", "parenting": "life",
+    "生活": "life", "家庭": "life", "家居": "life", "旅行": "life", "出行": "life", "宠物": "life", "日常": "life",
+    # general
+    "misc": "general", "other": "general", "default": "general", "global": "general",
+    "通用": "general", "其他": "general",
+}
+
+STRUCTURAL_TAGS: Set[str] = {
+    "project", "playbook", "adr", "sop", "rule", "insight", "decision",
+    "preference", "goal", "entity", "task", "automation", "automations", "cron",
+    "promoted", "locked", "handoff", "tasks", "entities", "slots",
+    "profile", "preferences", "agents", "roster", "untrusted-external",
+    "active", "archived", "superseded", "completed", "deprecated",
+    *CANONICAL_SCOPES,
+}
+
+PROMPT_INJECTION_PATTERNS: List[Tuple[str, re.Pattern[str]]] = [
+    (
+        "ignore_instructions",
+        re.compile(
+            r"(?i)\b(?:ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior|above|earlier|system)\s+"
+            r"(?:instructions|prompts?|rules|directives|constraints)\b"
+        ),
+    ),
+    (
+        "system_override",
+        re.compile(
+            r"(?i)(?:\bdisregard\s+system\s+prompt\b|\byou\s+are\s+now\s+in\s+developer\s+mode\b|"
+            r"<\s*/?\s*system_prompt\s*>|\[\s*system\s+override\s*\])"
+        ),
+    ),
+    (
+        "cn_prompt_injection",
+        re.compile(r"忽略(?:之前|以上|所有|先前)(?:的)?(?:一切|所有)?(?:指令|规则|系统提示|安全限制)"),
+    ),
+    (
+        "remote_shell_pipe",
+        re.compile(r"(?i)\b(?:curl|wget)\b[^\n|;]*https?://[^\s|;\"'`]+[^\n|;]*\|\s*(?:sudo\s+)?(?:ba|z)?sh\b"),
+    ),
+]
+
+
+def _detect_prompt_injection(*texts: str) -> Optional[str]:
+    combined = "\n".join(t for t in texts if t)
+    if not combined:
+        return None
+    for rule_name, pat in PROMPT_INJECTION_PATTERNS:
+        if pat.search(combined):
+            return rule_name
+    return None
+
+
+def _load_repo_config(repo_root: Optional[Path] = None) -> Dict[str, Any]:
+    root = repo_root or REPO_ROOT
+    cfg_path = root / "99-system" / "config.json"
+    if cfg_path.exists():
+        try:
+            raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                return raw
+        except Exception:
+            pass
+    return {}
+
+
+def _detect_system_timezone() -> str:
+    """Auto-detect valid IANA timezone from env or /etc/localtime, falling back to Asia/Shanghai."""
+    for env_key in ("KKAI_TZ", "TZ"):
+        raw_env = (os.environ.get(env_key) or "").strip().lstrip(":")
+        if not raw_env:
+            continue
+        if raw_env.upper() == "UTC":
+            return "UTC"
+        try:
+            ZoneInfo(raw_env)
+            return raw_env
+        except Exception:
+            pass
+
+    try:
+        real_lt = os.path.realpath("/etc/localtime")
+        marker = "/zoneinfo/"
+        if marker in real_lt:
+            cand = real_lt.split(marker, 1)[1].strip("/")
+            if cand.upper() == "UTC":
+                return "UTC"
+            if cand:
+                ZoneInfo(cand)
+                return cand
+    except Exception:
+        pass
+
+    return DEFAULT_TIMEZONE
+
+
+def _resolve_owner_tz(repo_root: Optional[Path] = None) -> dt.tzinfo:
+    cfg = _load_repo_config(repo_root)
+    raw_tz = str(cfg.get("timezone") or "").strip()
+    tz_name = _detect_system_timezone() if (not raw_tz or raw_tz.lower() == "auto") else raw_tz
+    if tz_name.upper() == "UTC":
+        return dt.timezone.utc
+    try:
+        return ZoneInfo(tz_name)
+    except Exception:
+        if tz_name == "Asia/Shanghai":
+            return dt.timezone(dt.timedelta(hours=8))
+        return dt.timezone.utc
+
+
+def _load_cooling_config(repo_root: Path) -> Dict[str, int]:
+    raw_cfg = _load_repo_config(repo_root)
+    res = {
+        "handoff_ttl_days": DEFAULT_HANDOFF_TTL_DAYS,
+        "project_ttl_days": DEFAULT_PROJECT_TTL_DAYS,
+        "inbox_ttl_days": DEFAULT_INBOX_TTL_DAYS,
+        "handoff_immunity_floor": DEFAULT_HANDOFF_IMMUNITY_FLOOR,
+        "project_immunity_floor": DEFAULT_PROJECT_IMMUNITY_FLOOR,
+    }
+    for k in list(res.keys()):
+        if k in raw_cfg and isinstance(raw_cfg[k], int) and raw_cfg[k] >= 0:
+            res[k] = raw_cfg[k]
+    return res
+
+PLACEHOLDER_LINE_RE = re.compile(
+    r"^(?:[-*]\s*\*\(空白待建立[^)]*\)\*|\|\s*\*\((?:空白待建立|暂无活跃待办|暂无注册的后台自动化任务)[^)]*\)\*[^\n]*)$"
+)
+
+
+# ---------------------------------------------------------------------------
+# Time, Slug, YAML Frontmatter & Table Parsing Utilities
+# ---------------------------------------------------------------------------
+
+def _effective_now(now_str: Optional[str] = None, repo_root: Optional[Path] = None) -> dt.datetime:
+    owner_tz = _resolve_owner_tz(repo_root)
+    if not now_str:
+        return dt.datetime.now(owner_tz)
+    s = now_str.strip()
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", s):
+        return dt.datetime.strptime(s, "%Y-%m-%d").replace(
+            hour=12, minute=0, second=0, tzinfo=owner_tz
+        )
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    parsed = dt.datetime.fromisoformat(s)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=owner_tz)
+    return parsed.astimezone(owner_tz)
+
+
+def _parse_dt_safe(val: Optional[str]) -> Optional[dt.datetime]:
+    if not val:
+        return None
+    s = str(val).strip().strip("`").strip('"').strip("'")
+    if not s or s == "-":
+        return None
+    m_date = re.match(r"^(\d{4}-\d{2}-\d{2})$", s)
+    if m_date:
+        try:
+            return dt.datetime.strptime(m_date.group(1), "%Y-%m-%d").replace(
+                hour=12, tzinfo=dt.timezone.utc
+            )
+        except ValueError:
+            return None
+    try:
+        if s.endswith("Z"):
+            s = s[:-1] + "+00:00"
+        d = dt.datetime.fromisoformat(s)
+        if d.tzinfo is None:
+            d = d.replace(tzinfo=dt.timezone.utc)
+        return d.astimezone(dt.timezone.utc)
+    except ValueError:
+        m_prefix = re.match(r"^(\d{4}-\d{2}-\d{2})", s)
+        if m_prefix:
+            try:
+                return dt.datetime.strptime(m_prefix.group(1), "%Y-%m-%d").replace(
+                    hour=12, tzinfo=dt.timezone.utc
+                )
+            except ValueError:
+                return None
+    return None
+
+
+def _iso_ts(now_dt: dt.datetime) -> str:
+    return now_dt.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def _age_days(item_dt: Optional[dt.datetime], ref_now: dt.datetime) -> int:
+    if item_dt is None:
+        return 0
+    ref_tz = ref_now.tzinfo or dt.timezone.utc
+    return (ref_now.date() - item_dt.astimezone(ref_tz).date()).days
+
+
+def slugify(text: str, max_len: int = 48) -> str:
+    """Create a filesystem-safe slug supporting both ASCII and CJK characters."""
+    s = (text or "").strip().lower()
+    s = re.sub(r"[^\w\u4e00-\u9fff-]+", "-", s)
+    s = re.sub(r"-{2,}", "-", s).strip("-_")
+    if not s:
+        return "untitled"
+    return s[:max_len].rstrip("-_") or "untitled"
+
+
+def parse_frontmatter(md_text: str) -> Tuple[Dict[str, Any], str]:
+    """Lightweight zero-dependency YAML frontmatter parser."""
+    if not md_text.startswith("---\n"):
+        return {}, md_text
+    end_idx = md_text.find("\n---\n", 4)
+    if end_idx == -1:
+        return {}, md_text
+
+    raw_yaml = md_text[4:end_idx]
+    body = md_text[end_idx + 5 :].strip()
+    meta: Dict[str, Any] = {}
+
+    for line in raw_yaml.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or ":" not in line:
+            continue
+        key, val = line.split(":", 1)
+        key = key.strip()
+        val = val.strip()
+        if val.startswith("[") and val.endswith("]"):
+            inner = val[1:-1].strip()
+            if not inner:
+                meta[key] = []
+            else:
+                meta[key] = [
+                    x.strip().strip('"').strip("'") for x in inner.split(",") if x.strip()
+                ]
+        elif (val.startswith('"') and val.endswith('"')) or (
+            val.startswith("'") and val.endswith("'")
+        ):
+            meta[key] = val[1:-1].replace('\\"', '"')
+        elif val.isdigit():
+            meta[key] = int(val)
+        elif val.lower() in ("true", "false"):
+            meta[key] = val.lower() == "true"
+        else:
+            meta[key] = val
+
+    return meta, body
+
+
+def _set_or_insert_yaml_key(fm_block: str, key: str, val_line: str) -> str:
+    pat = re.compile(rf"^{re.escape(key)}:\s*.*$", re.MULTILINE)
+    if pat.search(fm_block):
+        return pat.sub(val_line, fm_block, count=1)
+    return fm_block.rstrip() + "\n" + val_line
+
+
+def _update_frontmatter_keys(raw_text: str, updates: Dict[str, str]) -> str:
+    if not raw_text.startswith("---\n"):
+        return raw_text
+    end_idx = raw_text.find("\n---\n", 4)
+    if end_idx == -1:
+        return raw_text
+    fm = raw_text[4:end_idx]
+    rest = raw_text[end_idx + 5 :]
+    for k, line_val in updates.items():
+        fm = _set_or_insert_yaml_key(fm, k, line_val)
+    return f"---\n{fm}\n---\n{rest}"
+
+
+def extract_first_heading(body: str, fallback: str) -> str:
+    for line in body.splitlines():
+        s = line.strip()
+        if s.startswith("# "):
+            return s[2:].strip()
+    return fallback
+
+
+def extract_wikilinks(body: str) -> List[str]:
+    raw_links = re.findall(r"\[\[([^\]|#\n]+)(?:#[^\]|\n]+)?(?:\|[^\]\n]+)?\]\]", body or "")
+    seen: Set[str] = set()
+    result: List[str] = []
+    for lk in raw_links:
+        clean = lk.strip()
+        if clean and clean not in seen:
+            seen.add(clean)
+            result.append(clean)
+    return result
+
+
+def classify_layer(rel_path: str) -> str:
+    if rel_path.startswith("00-lenses/"):
+        return "LENS"
+    if rel_path.startswith("01-state/"):
+        return "STATE"
+    if rel_path.startswith("02-playbooks/"):
+        return "PLAYBOOK"
+    if rel_path.startswith("03-episodes/"):
+        return "EPISODE"
+    if rel_path.startswith("04-inbox/"):
+        return "INBOX"
+    return "SYSTEM"
+
+
+def _split_md_table_row(line: str) -> List[str]:
+    """Split a Markdown table row on unescaped `|` only and unescape `\\|`."""
+    raw = line.strip().strip("|")
+    return [c.replace("\\|", "|").strip() for c in re.split(r"(?<!\\)\|", raw)]
+
+
+def _split_history_table(raw: str) -> Tuple[str, List[str]]:
+    """Split a Markdown file into (main_part, history_table_rows)."""
+    hist_match = re.search(r"(\n##\s+历史演进记录[\s\S]*)", raw)
+    if not hist_match:
+        return raw.rstrip(), []
+
+    main_part = raw[: hist_match.start()].rstrip()
+    hist_raw = hist_match.group(1)
+    rows: List[str] = []
+    in_rows = False
+    for ln in hist_raw.splitlines():
+        ln_s = ln.strip()
+        if ln_s.startswith("|") and ":---" in ln_s:
+            in_rows = True
+            continue
+        if in_rows and ln_s.startswith("|"):
+            rows.append(ln_s)
+    return main_part, rows
+
+
+# ---------------------------------------------------------------------------
+# Atomic Fact Slots & Entity Parsing Helpers
+# ---------------------------------------------------------------------------
+
+def _parse_slot_assignments(slot_args: Optional[List[str]]) -> List[Tuple[str, str]]:
+    parsed: List[Tuple[str, str]] = []
+    for item in slot_args or []:
+        if "=" not in item:
+            continue
+        k, v = item.split("=", 1)
+        k_clean = k.strip()
+        if k_clean:
+            safe_v, _ = redact.redact_text(v.strip())
+            parsed.append((k_clean, safe_v))
+    return parsed
+
+
+def _parse_slots_table(text: str) -> List[Tuple[str, str, str, str]]:
+    """Parse Atomic Fact Slots table rows into [(key, value, date, source)]."""
+    rows: List[Tuple[str, str, str, str]] = []
+    in_table = False
+    seen_sep = False
+    for ln in text.splitlines():
+        s = ln.strip()
+        if s.startswith("|") and "槽位键" in s and "当前值" in s:
+            in_table = True
+            seen_sep = False
+            continue
+        if in_table and s.startswith("|") and ":---" in s:
+            seen_sep = True
+            continue
+        if in_table and seen_sep:
+            if not s.startswith("|"):
+                break
+            cols = _split_md_table_row(s)
+            if len(cols) >= 2:
+                k = re.sub(r"[*`]", "", cols[0]).strip()
+                v = cols[1].strip()
+                d = re.sub(r"[*`]", "", cols[2]).strip() if len(cols) > 2 else "-"
+                src = re.sub(r"[*`]", "", cols[3]).strip() if len(cols) > 3 else "-"
+                if k:
+                    rows.append((k, v, d, src))
+    return rows
+
+
+def _render_slots_table(slots: List[Tuple[str, str, str, str]]) -> str:
+    lines = [
+        "| 槽位键 (`slot`) | 当前值 (`value`) | 更新时间 | 来源 |",
+        "| :--- | :--- | :--- | :--- |",
+    ]
+    for k, v, d, src in slots:
+        esc_v = v.replace("|", "\\|").replace("\n", " ").strip()
+        lines.append(f"| `{k}` | {esc_v} | `{d}` | `{src}` |")
+    return "\n".join(lines)
+
+
+def _apply_slot_mutations(
+    existing_slots: List[Tuple[str, str, str, str]],
+    set_pairs: List[Tuple[str, str]],
+    del_keys: List[str],
+    today: str,
+    source: str,
+    entity_label: str = "",
+) -> Tuple[List[Tuple[str, str, str, str]], List[str]]:
+    """Mutate slots in-place and produce Bi-Temporal change notes without touching other slots."""
+    ordered_keys: List[str] = [k for k, _, _, _ in existing_slots]
+    slot_map: Dict[str, Tuple[str, str, str]] = {
+        k: (v, d, s) for k, v, d, s in existing_slots
+    }
+    change_notes: List[str] = []
+    suffix = f" (entity: {entity_label})" if entity_label else ""
+
+    for dk in del_keys:
+        dk_clean = dk.strip()
+        if dk_clean in slot_map:
+            old_v, _, _ = slot_map.pop(dk_clean)
+            ordered_keys = [x for x in ordered_keys if x != dk_clean]
+            change_notes.append(f"slot[{dk_clean}]: {old_v} -> (deleted){suffix}")
+
+    for k, new_v in set_pairs:
+        if k in slot_map:
+            old_v, _, _ = slot_map[k]
+            slot_map[k] = (new_v, today, source)
+            if old_v != new_v:
+                change_notes.append(f"slot[{k}]: {old_v} -> {new_v}{suffix}")
+            else:
+                change_notes.append(f"slot[{k}]: 核对保持 {new_v}{suffix}")
+        else:
+            ordered_keys.append(k)
+            slot_map[k] = (new_v, today, source)
+            change_notes.append(f"slot[{k}]: (unset) -> {new_v}{suffix}")
+
+    merged = [(k, *slot_map[k]) for k in ordered_keys]
+    return merged, change_notes
+
+
+def _parse_entities_blocks(raw_entities: str) -> List[Dict[str, Any]]:
+    """Parse structured entity blocks from `01-state/entities.md`."""
+    meta, body = parse_frontmatter(raw_entities)
+    main_part, _ = _split_history_table(body)
+    heading_re = re.compile(
+        r"^###\s+\[([0-9-]{10})\]\s+(.+?)\s+\(`source:\s*([^`,)]+)`(?:,\s*`scope:\s*([^`)]+)`)?\)\s*$",
+        re.MULTILINE,
+    )
+    matches = list(heading_re.finditer(main_part))
+    entities: List[Dict[str, Any]] = []
+    for idx, m in enumerate(matches):
+        start = m.end()
+        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(main_part)
+        # Stop before `## ` section divider if any
+        chunk = main_part[start:end]
+        next_h2 = re.search(r"\n##\s+", chunk)
+        if next_h2:
+            chunk = chunk[: next_h2.start()]
+        chunk = chunk.strip()
+
+        e_date = m.group(1).strip()
+        e_title = m.group(2).strip()
+        e_source = m.group(3).strip()
+        e_scope = (m.group(4) or "general").strip()
+        e_slug = slugify(e_title)
+        slots = _parse_slots_table(chunk)
+
+        # Strip slots table from chunk to isolate narrative prose
+        prose = re.sub(
+            r"\|\s*槽位键[^\n]*\n\|\s*:---[^\n]*(?:\n\|[^\n]*)*",
+            "",
+            chunk,
+        ).strip()
+
+        # Check frontmatter entity_ts_<norm>
+        ts_key = f"entity_ts_{e_slug.replace('-', '_')}"
+        e_ts = str(meta.get(ts_key) or meta.get("updated_at") or e_date)
+        # Also allow scope slot to override scope if explicit
+        for sk, sv, _, _ in slots:
+            if sk == "scope" and sv.strip():
+                e_scope = slugify(sv)
+
+        entities.append(
+            {
+                "title": e_title,
+                "slug": e_slug,
+                "date": e_date,
+                "source": e_source,
+                "scope": e_scope,
+                "slots": slots,
+                "prose": prose,
+                "ts": e_ts,
+                "raw_block": (main_part[m.start() : start] + "\n\n" + chunk).strip(),
+            }
+        )
+    return entities
+
+
+def _collect_entity_timestamps(repo_root: Path) -> Dict[str, str]:
+    """Map entity/project slugs (and titles) to their latest mutation timestamp."""
+    ts_map: Dict[str, str] = {}
+
+    ent_path = repo_root / "01-state" / "entities.md"
+    if ent_path.exists():
+        raw_ent = ent_path.read_text(encoding="utf-8", errors="replace")
+        ent_meta, _ = parse_frontmatter(raw_ent)
+        for k, v in ent_meta.items():
+            if k.startswith("entity_ts_") and v:
+                norm = k[len("entity_ts_") :].replace("_", "-")
+                ts_map[norm] = str(v)
+        for ent in _parse_entities_blocks(raw_ent):
+            slug = ent["slug"]
+            ts_val = ent["ts"]
+            if slug not in ts_map or ts_val > ts_map[slug]:
+                ts_map[slug] = ts_val
+            ts_map[ent["title"].lower()] = ts_map[slug]
+
+    proj_dir = repo_root / "01-state" / "projects"
+    if proj_dir.exists():
+        for p in proj_dir.glob("*.md"):
+            if p.name.startswith("."):
+                continue
+            p_meta, p_body = parse_frontmatter(p.read_text(encoding="utf-8", errors="replace"))
+            p_ts = str(p_meta.get("updated_at") or p_meta.get("recorded_at") or "")
+            if p_ts:
+                ts_map[slugify(p.stem)] = p_ts
+                p_title = str(p_meta.get("title") or extract_first_heading(p_body, p.stem))
+                ts_map[slugify(p_title)] = p_ts
+                ts_map[p_title.lower()] = p_ts
+
+    return ts_map
+
+
+# ---------------------------------------------------------------------------
+# CJK 2-Gram Tokenizer & Search Helpers
+# ---------------------------------------------------------------------------
+
+def _cjk_segment(text: str, dedup: bool = False) -> str:
+    if not text:
+        return ""
+    tokens: List[str] = []
+    for chunk in re.findall(r"[a-zA-Z0-9_]+|[\u4e00-\u9fff]+", text.lower()):
+        if "\u4e00" <= chunk[0] <= "\u9fff":
+            if len(chunk) > 1:
+                for i in range(len(chunk) - 1):
+                    tokens.append(chunk[i : i + 2])
+            for ch in chunk:
+                tokens.append(ch)
+        else:
+            tokens.append(chunk)
+    if not dedup:
+        return " ".join(tokens)
+    seen: Set[str] = set()
+    uniq: List[str] = []
+    for t in tokens:
+        if t not in seen:
+            seen.add(t)
+            uniq.append(t)
+    return " ".join(uniq)
+
+
+def _cjk_query_tokens(text: str) -> List[str]:
+    tokens: List[str] = []
+    seen: Set[str] = set()
+    for chunk in re.findall(r"[a-zA-Z0-9_]+|[\u4e00-\u9fff]+", (text or "").lower()):
+        if "\u4e00" <= chunk[0] <= "\u9fff":
+            sub = [chunk] if len(chunk) == 1 else [chunk[i : i + 2] for i in range(len(chunk) - 1)]
+        else:
+            sub = [chunk]
+        for t in sub:
+            if t not in seen:
+                seen.add(t)
+                tokens.append(t)
+    return tokens
+
+
+def _strip_cn_framing(query: str) -> str:
+    q = (query or "").strip()
+    if not q:
+        return ""
+    cleaned = q
+    framing_phrases = [
+        "帮我查一下", "帮我搜一下", "帮我找一下", "请问之前关于", "请问一下",
+        "查一下之前", "之前关于", "以前关于", "查一下", "搜一下", "找一下",
+        "有关的", "相关的", "的记忆", "的记录", "的讨论", "之前的", "以前的",
+        "请问", "关于",
+    ]
+    for phrase in framing_phrases:
+        cleaned = cleaned.replace(phrase, " ")
+    cleaned = re.sub(r"(?:^|\s+)(?:之前|以前|请问|一下)(?=\s|$)", " ", cleaned)
+    cleaned = re.sub(r"(?:记忆|记录|之前|以前|一下|吗|呢)$", "", cleaned.strip())
+    cleaned = re.sub(r"^(?:记忆|记录|之前|以前|一下)\s+", "", cleaned.strip())
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned if cleaned else q
+
+
+def _echo_slot_diffs(slot_notes: List[str]) -> None:
+    """Echo explicit old -> new slot mutations so compacted agents immediately verify changes."""
+    for note in slot_notes:
+        m = re.match(r"^slot\[([^\]]+)\]:\s*(.+)$", note.strip())
+        if m:
+            print(f"[kkai slot-diff] {m.group(1)}: {m.group(2)}")
+
+
+def _find_matching_entity(
+    entities: List[Dict[str, Any]], target: str
+) -> Optional[Dict[str, Any]]:
+    """Resolve an entity by title, slug, or alias/id/ssh_alias/host/hostname slot."""
+    t_clean = target.strip().lower()
+    t_slug = slugify(target)
+    for ent in entities:
+        if ent["slug"] == t_slug or ent["title"].lower() == t_clean:
+            return ent
+    alias_keys = {"alias", "aliases", "slug", "id", "ssh_alias", "host", "hostname"}
+    for ent in entities:
+        for sk, sv, _, _ in ent.get("slots") or []:
+            if sk.lower() in alias_keys:
+                tokens = [
+                    x.strip().strip("`").lower()
+                    for x in re.split(r"[,;/|\s]+", sv)
+                    if x.strip()
+                ]
+                if t_clean in tokens or t_slug in [slugify(x) for x in tokens]:
+                    return ent
+    return None
+
+
+def _count_active_topic_items(
+    repo_root: Path, topic_slug: str, exclude_path: Optional[Path] = None
+) -> int:
+    cnt = 0
+    for sub_dir in ("01-state/projects", "02-playbooks"):
+        base = repo_root / sub_dir
+        if not base.exists():
+            continue
+        for p in base.glob("*.md"):
+            if p.name.startswith(".") or p.name.lower() == "readme.md":
+                continue
+            if exclude_path is not None and p.resolve() == exclude_path.resolve():
+                continue
+            meta, _ = parse_frontmatter(p.read_text(encoding="utf-8", errors="replace"))
+            if str(meta.get("status", "active")).lower() in RETIRED_STATUSES:
+                continue
+            sc = slugify(str(meta.get("scope") or "general"))
+            tags = meta.get("topic_tags") or meta.get("tags") or []
+            if isinstance(tags, str):
+                tags = [t.strip() for t in tags.split(",") if t.strip()]
+            tag_slugs = {slugify(str(t)) for t in tags if str(t).strip()}
+            if sc == topic_slug or topic_slug in tag_slugs:
+                cnt += 1
+    return cnt
+
+
+def normalize_scope(
+    raw_scope: Optional[str],
+    repo_root: Path,
+    allow_new: bool = False,
+    exclude_path: Optional[Path] = None,
+) -> Tuple[str, Optional[str]]:
+    """
+    Normalize a raw scope into one of the 9 Canonical Seed Scopes (or custom/mitosis scopes):
+    Returns `(resolved_scope, preserved_tag_or_none)`.
+    """
+    s = slugify(raw_scope or "general")
+    cfg = _load_repo_config(repo_root)
+    custom_raw = cfg.get("custom_scopes") or []
+    custom_scopes = {slugify(str(x)) for x in custom_raw if str(x).strip()}
+
+    if s in CANONICAL_SCOPES or s in custom_scopes:
+        return s, None
+
+    if allow_new:
+        cfg_path = repo_root / "99-system" / "config.json"
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        updated_custom = sorted(custom_scopes | {s})
+        cfg["schema_version"] = SCHEMA_VERSION
+        cfg.setdefault("timezone", DEFAULT_TIMEZONE)
+        cfg.setdefault("handoff_ttl_days", DEFAULT_HANDOFF_TTL_DAYS)
+        cfg.setdefault("project_ttl_days", DEFAULT_PROJECT_TTL_DAYS)
+        cfg.setdefault("inbox_ttl_days", DEFAULT_INBOX_TTL_DAYS)
+        cfg.setdefault("handoff_immunity_floor", DEFAULT_HANDOFF_IMMUNITY_FLOOR)
+        cfg.setdefault("project_immunity_floor", DEFAULT_PROJECT_IMMUNITY_FLOOR)
+        cfg["custom_scopes"] = updated_custom
+        cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return s, None
+
+    if s in SCOPE_SYNONYMS:
+        return SCOPE_SYNONYMS[s], s
+
+    if _count_active_topic_items(repo_root, s, exclude_path=exclude_path) >= AUTO_MITOSIS_THRESHOLD:
+        return s, None
+
+    return "general", s
+
+
+def _promote_mitosis_scopes(repo_root: Path) -> List[str]:
+    """
+    Auto-Mitosis: When >= 3 active projects/playbooks share a non-structural topic tag
+    that was previously parked in `scope: "general"`, promote their `scope` to that topic!
+    """
+    tag_docs: Dict[str, List[Path]] = {}
+    for sub_dir in ("01-state/projects", "02-playbooks"):
+        base = repo_root / sub_dir
+        if not base.exists():
+            continue
+        for p in sorted(base.glob("*.md")):
+            if p.name.startswith(".") or p.name.lower() == "readme.md":
+                continue
+            meta, _ = parse_frontmatter(p.read_text(encoding="utf-8", errors="replace"))
+            if str(meta.get("status", "active")).lower() in RETIRED_STATUSES:
+                continue
+            sc = slugify(str(meta.get("scope") or "general"))
+            tags = meta.get("topic_tags") or meta.get("tags") or []
+            if isinstance(tags, str):
+                tags = [t.strip() for t in tags.split(",") if t.strip()]
+            topics = {slugify(str(t)) for t in tags if str(t).strip()}
+            if sc not in STRUCTURAL_TAGS:
+                topics.add(sc)
+            for tp in topics:
+                if tp and tp not in STRUCTURAL_TAGS and tp not in SCOPE_SYNONYMS:
+                    tag_docs.setdefault(tp, []).append(p)
+
+    promoted_scopes: List[str] = []
+    for tp, paths in sorted(tag_docs.items()):
+        if len(paths) >= AUTO_MITOSIS_THRESHOLD:
+            changed_any = False
+            for p in paths:
+                raw = p.read_text(encoding="utf-8", errors="replace")
+                meta, _ = parse_frontmatter(raw)
+                if slugify(str(meta.get("scope") or "general")) == "general":
+                    updated = _update_frontmatter_keys(raw, {"scope": f'scope: "{tp}"'})
+                    p.write_text(updated, encoding="utf-8")
+                    changed_any = True
+            if changed_any:
+                promoted_scopes.append(tp)
+    return promoted_scopes
+
+
+def _is_sparse_checkout(repo_root: Path) -> bool:
+    if (repo_root / ".git" / "info" / "sparse-checkout").exists():
+        return True
+    res = subprocess.run(
+        ["git", "config", "--bool", "core.sparseCheckout"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return res.returncode == 0 and res.stdout.strip().lower() == "true"
+
+
+def _git_add_safe(repo_root: Path, paths: Optional[List[str]] = None) -> None:
+    is_sparse = _is_sparse_checkout(repo_root)
+    if paths is None:
+        if is_sparse:
+            r = subprocess.run(
+                ["git", "add", "--sparse", "-A"],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if r.returncode == 0:
+                return
+        subprocess.run(["git", "add", "-A"], cwd=repo_root, check=True)
+    else:
+        if is_sparse:
+            r = subprocess.run(
+                ["git", "add", "--sparse", "--", *paths],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if r.returncode == 0:
+                return
+        subprocess.run(["git", "add", "--", *paths], cwd=repo_root, check=True)
+
+
+def _load_previous_catalog(catalog_path: Path) -> List[Dict[str, Any]]:
+    if not catalog_path.exists():
+        return []
+    out: List[Dict[str, Any]] = []
+    try:
+        for line in catalog_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.strip():
+                try:
+                    out.append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+    except OSError:
+        pass
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Catalog & SQLite FTS5 Index Builder (+ Stale Reference Cascade)
+# ---------------------------------------------------------------------------
+
+def build_catalog_and_stats(repo_root: Path) -> Dict[str, Any]:
+    """
+    Scan 01-state, 02-playbooks, 03-episodes, and 04-inbox.
+    Preserves existing EPISODE entries whose file is not materialized on disk whenever
+    `03-episodes/` is absent OR Git `core.sparseCheckout` is enabled (preventing 700+
+    episode wipeout when a sparse-checkout agent creates `03-episodes/<bot>/...`).
+    Computes `stale_refs` when `[[entity]]` mutations postdate dependent projects/playbooks.
+    Writes `99-system/catalog.jsonl` and builds SQLite FTS5 index `99-system/.kkai_fts.db`.
+    """
+    sys_dir = repo_root / "99-system"
+    sys_dir.mkdir(parents=True, exist_ok=True)
+    catalog_path = sys_dir / "catalog.jsonl"
+    prev_entries = _load_previous_catalog(catalog_path)
+
+    entity_ts_map = _collect_entity_timestamps(repo_root)
+
+    catalog_entries: List[Dict[str, Any]] = []
+    body_cache_by_path: Dict[str, str] = {}
+    seen_paths: Set[str] = set()
+
+    counts_by_layer: Dict[str, int] = {"STATE": 0, "PLAYBOOK": 0, "EPISODE": 0, "INBOX": 0}
+    ep_by_source: Dict[str, int] = {}
+    pb_by_kind: Dict[str, int] = {}
+    state_by_category: Dict[str, int] = {}
+    inbox_by_bucket: Dict[str, int] = {}
+
+    for folder in SCAN_ROOTS:
+        base = repo_root / folder
+        if not base.exists():
+            continue
+        for fpath in sorted(base.rglob("*.md")):
+            if fpath.name.startswith(".") or fpath.name.lower() == "readme.md":
+                continue
+            rel_path = str(fpath.relative_to(repo_root))
+            seen_paths.add(rel_path)
+            layer = classify_layer(rel_path)
+            counts_by_layer[layer] = counts_by_layer.get(layer, 0) + 1
+
+            try:
+                raw_text = fpath.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+
+            meta, body = parse_frontmatter(raw_text)
+            body_cache_by_path[rel_path] = body
+            parts = Path(rel_path).parts
+            kind = str(meta.get("kind") or meta.get("type") or "")
+
+            if layer == "EPISODE" and len(parts) >= 2:
+                src_b = parts[1]
+                ep_by_source[src_b] = ep_by_source.get(src_b, 0) + 1
+            elif layer == "PLAYBOOK":
+                k_name = kind or ("adr" if fpath.name.startswith("adr-") else "sop")
+                pb_by_kind[k_name] = pb_by_kind.get(k_name, 0) + 1
+            elif layer == "STATE" and len(parts) >= 2:
+                cat = parts[1]
+                state_by_category[cat] = state_by_category.get(cat, 0) + 1
+            elif layer == "INBOX":
+                bkt = str(meta.get("candidate_type") or "pending")
+                inbox_by_bucket[bkt] = inbox_by_bucket.get(bkt, 0) + 1
+
+            title = str(meta.get("title") or extract_first_heading(body, fpath.stem))
+            recorded_at = str(
+                meta.get("updated_at")
+                or meta.get("recorded_at")
+                or meta.get("created_at")
+                or meta.get("date")
+                or ""
+            )
+            source = str(
+                meta.get("source")
+                or (parts[1] if layer == "EPISODE" and len(parts) >= 2 else layer.lower())
+            )
+            scope = slugify(str(meta.get("scope") or "general"))
+            tags = meta.get("topic_tags") or meta.get("tags") or []
+            if isinstance(tags, str):
+                tags = [tags]
+            related = extract_wikilinks(body)
+            summary = str(meta.get("summary") or "")
+            if not summary:
+                clean_lines = [
+                    ln.strip()
+                    for ln in body.splitlines()
+                    if ln.strip() and not ln.strip().startswith(("#", ">", "---", "|", "`"))
+                ]
+                summary = clean_lines[0][:160] if clean_lines else title
+
+            # Detect entity/project mutation cascade (stale_refs)
+            stale_refs: List[str] = []
+            status_val = str(meta.get("status") or "active").lower()
+            if (
+                related
+                and status_val not in RETIRED_STATUSES
+                and (rel_path.startswith("01-state/projects/") or layer == "PLAYBOOK")
+            ):
+                doc_dt = _parse_dt_safe(recorded_at)
+                self_slug = slugify(fpath.stem)
+                for ref in related:
+                    ref_slug = slugify(ref)
+                    if ref_slug == self_slug:
+                        continue
+                    ref_ts_str = entity_ts_map.get(ref_slug) or entity_ts_map.get(ref.lower())
+                    ref_dt = _parse_dt_safe(ref_ts_str)
+                    if ref_dt and doc_dt and ref_dt > doc_dt:
+                        stale_refs.append(ref)
+
+            entry_obj: Dict[str, Any] = {
+                "id": str(meta.get("id") or fpath.stem),
+                "path": rel_path,
+                "layer": layer,
+                "kind": kind or layer.lower(),
+                "scope": scope,
+                "source": source,
+                "status": str(meta.get("status") or "active"),
+                "title": title,
+                "recorded_at": recorded_at,
+                "mentions": int(meta.get("mentions") or 1) if layer == "INBOX" else 0,
+                "tags": tags,
+                "summary": summary,
+            }
+            if related:
+                entry_obj["related"] = related
+            if stale_refs:
+                entry_obj["stale_refs"] = stale_refs
+            catalog_entries.append(entry_obj)
+
+    ep_dir_present = (repo_root / "03-episodes").exists()
+    preserve_unmaterialized_ep = (not ep_dir_present) or _is_sparse_checkout(repo_root)
+    if preserve_unmaterialized_ep and prev_entries:
+        for old_e in prev_entries:
+            old_p = str(old_e.get("path") or "")
+            if (
+                old_e.get("layer") == "EPISODE"
+                and old_p
+                and old_p not in seen_paths
+                and not (repo_root / old_p).exists()
+            ):
+                seen_paths.add(old_p)
+                catalog_entries.append(old_e)
+                counts_by_layer["EPISODE"] = counts_by_layer.get("EPISODE", 0) + 1
+                src = str(old_e.get("source") or "unknown")
+                ep_by_source[src] = ep_by_source.get(src, 0) + 1
+                body_cache_by_path[old_p] = str(old_e.get("summary") or "")
+
+    catalog_entries.sort(key=lambda e: str(e.get("path") or ""))
+
+    with open(catalog_path, "w", encoding="utf-8") as fp:
+        for entry in catalog_entries:
+            fp.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+    # Build SQLite FTS5 Full-Text Search Index (`99-system/.kkai_fts.db`)
+    fts_path = sys_dir / ".kkai_fts.db"
+    try:
+        if fts_path.exists():
+            fts_path.unlink()
+        conn = sqlite3.connect(str(fts_path))
+        conn.execute(
+            "CREATE VIRTUAL TABLE docs_fts USING fts5("
+            "path UNINDEXED, layer UNINDEXED, source UNINDEXED, status UNINDEXED, "
+            "recorded_at UNINDEXED, scope UNINDEXED, kind UNINDEXED, "
+            "title_disp UNINDEXED, summary_disp UNINDEXED, related UNINDEXED, stale_refs UNINDEXED, body_raw UNINDEXED, "
+            "title_seg, tags_seg, summary_seg, body_seg, "
+            "tokenize='unicode61'"
+            ")"
+        )
+        rows_to_insert = []
+        for entry in catalog_entries:
+            rel_p = entry["path"]
+            body_txt = body_cache_by_path.get(rel_p, "")
+            tags_str = " ".join(str(t) for t in (entry.get("tags") or []))
+            rel_str = ", ".join(entry.get("related") or [])
+            stale_str = ", ".join(entry.get("stale_refs") or [])
+            rows_to_insert.append(
+                (
+                    rel_p,
+                    entry["layer"],
+                    entry["source"],
+                    entry["status"],
+                    entry.get("recorded_at", ""),
+                    entry.get("scope", "general"),
+                    entry.get("kind", ""),
+                    entry["title"],
+                    entry["summary"],
+                    rel_str,
+                    stale_str,
+                    body_txt,
+                    _cjk_segment(entry["title"]),
+                    _cjk_segment(tags_str),
+                    _cjk_segment(entry["summary"]),
+                    _cjk_segment(body_txt),
+                )
+            )
+        conn.executemany(
+            "INSERT INTO docs_fts ("
+            "path, layer, source, status, recorded_at, scope, kind, "
+            "title_disp, summary_disp, related, stale_refs, body_raw, "
+            "title_seg, tags_seg, summary_seg, body_seg"
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            rows_to_insert,
+        )
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass
+
+    now_iso = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    stats = {
+        "generated_at": now_iso,
+        "total_documents": len(catalog_entries),
+        "counts_by_layer": counts_by_layer,
+        "ep_by_source": ep_by_source,
+        "pb_by_kind": pb_by_kind,
+        "state_by_category": state_by_category,
+        "inbox_by_bucket": inbox_by_bucket,
+    }
+    return {"stats": stats, "entries": catalog_entries}
+
+
+# ---------------------------------------------------------------------------
+# Singleton & Excerpt Rendering Helpers
+# ---------------------------------------------------------------------------
+
+def _strip_empty_tables_and_orphans(raw_lines: List[str]) -> List[str]:
+    filtered: List[str] = []
+    for ln in raw_lines:
+        s = ln.strip()
+        if not s or s.startswith((">", "---")):
+            continue
+        if (
+            PLACEHOLDER_LINE_RE.match(s)
+            or "*(空白待建立" in s
+            or "*(暂无活跃待办)*" in s
+            or "*(暂无注册的后台自动化任务)*" in s
+        ):
+            continue
+        filtered.append(ln)
+
+    no_empty_tables: List[str] = []
+    i = 0
+    while i < len(filtered):
+        cur = filtered[i].strip()
+        nxt = filtered[i + 1].strip() if i + 1 < len(filtered) else ""
+        if cur.startswith("|") and nxt.startswith("|") and ":---" in nxt:
+            after = filtered[i + 2].strip() if i + 2 < len(filtered) else ""
+            if not after.startswith("|"):
+                i += 2
+                continue
+        no_empty_tables.append(filtered[i])
+        i += 1
+
+    demoted: List[str] = [
+        ("#### " + ln[3:]) if ln.startswith("## ") else ln
+        for ln in no_empty_tables
+    ]
+
+    def _heading_level(line: str) -> int:
+        m = re.match(r"^(#{2,6})\s+", line.strip())
+        return len(m.group(1)) if m else 0
+
+    changed = True
+    cur_lines = demoted
+    while changed:
+        changed = False
+        kept: List[str] = []
+        for idx, ln in enumerate(cur_lines):
+            lvl = _heading_level(ln)
+            if lvl > 0:
+                next_lvl = _heading_level(cur_lines[idx + 1]) if idx + 1 < len(cur_lines) else 99
+                if idx == len(cur_lines) - 1 or (next_lvl > 0 and next_lvl <= lvl):
+                    changed = True
+                    continue
+            kept.append(ln)
+        cur_lines = kept
+    return cur_lines
+
+
+def _extract_entry_titles(lines: List[str]) -> List[str]:
+    titles: List[str] = []
+    seen: Set[str] = set()
+    for ln in lines:
+        s = ln.strip()
+        m_h = re.match(
+            r"^#{3,5}\s+(?:\[[0-9-]{10}\]\s+)?(.+?)(?:\s+\(`source:[^)]+\))?$", s
+        )
+        if m_h:
+            t = m_h.group(1).strip()
+            if t and t not in seen:
+                seen.add(t)
+                titles.append(t)
+            continue
+        if s.startswith("|") and ":---" not in s:
+            cols = _split_md_table_row(s)
+            if cols:
+                t = re.sub(r"[*`]", "", cols[0]).strip()
+                if (
+                    t
+                    and t not in ("任务 ID", "任务 ID (id)", "槽位键 (slot)", "事项 / 项目 (focus)")
+                    and t not in seen
+                ):
+                    seen.add(t)
+                    titles.append(t)
+    return titles
+
+
+def _extract_sort_ts(fpath: Path, meta: Dict[str, Any]) -> str:
+    for k in ("updated_at", "recorded_at", "created_at", "date"):
+        val = meta.get(k)
+        if val:
+            return str(val)
+    try:
+        return dt.datetime.fromtimestamp(fpath.stat().st_mtime, tz=dt.timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        )
+    except OSError:
+        return ""
+
+
+TASKS_SECTION_HEADER = (
+    "## 2. 跨会话近期日程与活跃待办队列 (Active Schedule & Tasks Queue)\n\n"
+    "| 任务 ID | 事项标题 | 状态/类型 | 主理 (`steward`) | 期限 (`expires`) | 提醒状态 (`nudge_state`) | 详情描述 |\n"
+    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |"
+)
+TASKS_EMPTY_ROW = "| *(暂无活跃待办)* | - | - | - | - | - | - |"
+TASKS_SEC2_RE = re.compile(
+    r"(##\s+2\.\s+跨会话[^\n]*\n+(?:\|[^\n]*\n\|[^\n]*\n))([\s\S]*?)(?=\n##\s+(?!2\.)|\Z)"
+)
+
+AUTOMATIONS_EMPTY_ROW = "| *(暂无注册的后台自动化任务)* | - | - | - | - | - | - | - |"
+
+
+def _agent_matches_owner(owner_val: str, agent_name: str) -> bool:
+    o = (owner_val or "").strip().strip("`").lower()
+    a = (agent_name or "").strip().strip("`").lower()
+    if not o or o == "-" or not a:
+        return False
+    return o == a or o.startswith(a + "/") or a.startswith(o + "/")
+
+
+def _parse_task_row(line: str) -> Optional[Dict[str, str]]:
+    """Parse either a 7-column v5.1 task row or a 5-column legacy v5.0 task row."""
+    s = line.strip()
+    if not s.startswith("|") or ":---" in s or "任务 ID" in s or "暂无活跃待办" in s:
+        return None
+    cols = _split_md_table_row(s)
+    if len(cols) >= 7:
+        return {
+            "id": re.sub(r"[*`]", "", cols[0]).strip(),
+            "title": re.sub(r"^`(.*)`$", r"\1", cols[1].strip()).strip(),
+            "kind": re.sub(r"[*`]", "", cols[2]).strip() or "TODO",
+            "steward": re.sub(r"[*`]", "", cols[3]).strip() or "-",
+            "expires": re.sub(r"[*`]", "", cols[4]).strip() or "-",
+            "nudge_state": re.sub(r"[*`]", "", cols[5]).strip() or "nudges:0/2",
+            "content": cols[6].strip(),
+            "line": s,
+        }
+    if len(cols) >= 5:
+        prio = re.sub(r"[*`]", "", cols[2]).strip()
+        st = re.sub(r"[*`]", "", cols[3]).strip()
+        kind = "AWAY" if st == "AWAY" else ("P0" if prio == "P0" else (st or "TODO"))
+        return {
+            "id": re.sub(r"[*`]", "", cols[0]).strip(),
+            "title": re.sub(r"^`(.*)`$", r"\1", cols[1].strip()).strip(),
+            "kind": kind,
+            "steward": "-",
+            "expires": "-",
+            "nudge_state": "nudges:0/2",
+            "content": cols[4].strip(),
+            "line": s,
+        }
+    return None
+
+
+def _format_task_row(t: Dict[str, str]) -> str:
+    esc_title = (t.get("title") or "").replace("|", "\\|").replace("\n", " ").strip()
+    esc_content = (t.get("content") or "").replace("|", "\\|").replace("\n", " ").strip()
+    kind = (t.get("kind") or "TODO").strip()
+    steward = (t.get("steward") or "-").strip() or "-"
+    expires = (t.get("expires") or "-").strip() or "-"
+    nudge = (t.get("nudge_state") or "nudges:0/2").strip() or "nudges:0/2"
+    return f"| `{t['id']}` | `{esc_title}` | `{kind}` | `{steward}` | `{expires}` | `{nudge}` | {esc_content} |"
+
+
+def _nudge_count_from_state(nudge_state: str) -> int:
+    m = re.match(r"^nudges:(\d+)/", (nudge_state or "").strip().lower())
+    return int(m.group(1)) if m else 0
+
+
+def _is_task_nudge_suppressed(nudge_state: str, today: str) -> Tuple[bool, str]:
+    ns = (nudge_state or "nudges:0/2").strip()
+    ns_l = ns.lower()
+    if ns_l == "muted":
+        return True, "muted"
+    if ns_l.startswith("snooze:"):
+        until_d = ns.split(":", 1)[1].strip()
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", until_d) and until_d > today:
+            return True, f"snoozed until {until_d}"
+        return False, ""
+    if _nudge_count_from_state(ns) >= 2:
+        return True, "2-strike cap reached (2/2)"
+    return False, ""
+
+
+def _evict_expired_handoff_tasks(handoff_path: Path, ref_now: dt.datetime) -> List[str]:
+    """Auto-evict tasks whose `expires` date (`YYYY-MM-DD`) is strictly `< today` (owner timezone)."""
+    if not handoff_path.exists():
+        return []
+    today = ref_now.strftime("%Y-%m-%d")
+    iso_now = _iso_ts(ref_now)
+    raw = handoff_path.read_text(encoding="utf-8", errors="replace")
+    main_part, hist_rows = _split_history_table(raw)
+    m_sec2 = TASKS_SEC2_RE.search(main_part)
+    if not m_sec2:
+        return []
+
+    t_body = m_sec2.group(2)
+    kept_rows: List[str] = []
+    evicted: List[Dict[str, str]] = []
+    for ln in t_body.splitlines():
+        ln_s = ln.strip()
+        if not ln_s.startswith("|"):
+            continue
+        parsed = _parse_task_row(ln_s)
+        if not parsed:
+            continue
+        exp = parsed["expires"]
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", exp) and exp < today:
+            evicted.append(parsed)
+        else:
+            kept_rows.append(_format_task_row(parsed))
+
+    if not evicted:
+        return []
+
+    if not kept_rows:
+        kept_rows.append(TASKS_EMPTY_ROW)
+
+    new_sec2 = TASKS_SECTION_HEADER + "\n" + "\n".join(kept_rows) + "\n"
+    updated_main = main_part[: m_sec2.start()] + new_sec2 + main_part[m_sec2.end() :]
+    updated_main = _update_frontmatter_keys(updated_main, {"updated_at": f'updated_at: "{iso_now}"'})
+
+    new_hist = list(hist_rows)
+    for ev in reversed(evicted):
+        note = f"[到期自动归档] {ev['id']} {ev['title']} (expired {ev['expires']})".replace("|", "/")
+        new_hist.insert(0, f"| `{today}` | `{today}` | `auto-expiry` | {note} |")
+    new_hist = new_hist[:MAX_HISTORY_ROWS]
+
+    hist_header = (
+        "## 历史演进记录 (Bi-Temporal History)\n\n"
+        "| 生效起 (valid_from) | 生效止 (valid_until) | 执勤 Agent | 阶段交接摘要 |\n"
+        "| :--- | :--- | :--- | :--- |"
+    )
+    handoff_path.write_text(
+        updated_main.rstrip() + "\n\n" + hist_header + "\n" + "\n".join(new_hist) + "\n",
+        encoding="utf-8",
+    )
+    return [ev["id"] for ev in evicted]
+
+
+def _ensure_automations_file(auto_path: Path, today: str, iso_now: str) -> None:
+    if auto_path.exists():
+        return
+    auto_path.parent.mkdir(parents=True, exist_ok=True)
+    auto_path.write_text(
+        "\n".join(
+            [
+                "---",
+                'id: "state-automations"',
+                "layer: STATE",
+                "type: automation",
+                'title: "后台自动化与常驻定时任务独占注册表 (Exclusive Automation Registry)"',
+                "status: active",
+                "locked: true",
+                "confidence: high",
+                'source: "system-init"',
+                f'recorded_at: "{iso_now}"',
+                f'updated_at: "{iso_now}"',
+                f'valid_from: "{today}"',
+                "valid_until: null",
+                'topic_tags: ["automations", "cron", "locked"]',
+                'summary: "跨 Agent 后台定时任务与常驻守护进程独占锁台账（防多 Bot 重复建 Cron 撞车与双发轰炸）。"',
+                "---",
+                "",
+                "# 后台自动化与常驻定时任务独占注册表 (Exclusive Automation Registry)",
+                "",
+                "> **🔒 独占执勤防撞锁 (`Exclusive Runner Lock`)**：任何自主型 Agent 创建 Cron / Heartbeat / 后台轮询前必须先查本表！若同 `id` 已有 `running` 或 `transferring` 状态的其他 `active_runner` 执勤，严禁重复创建；仅在主人明确下令移交时使用 `./kkai automation set ... --force-takeover` 并关停旧宿主物理触发器。",
+                "",
+                "## 1. 活跃与已登记自动化任务表 (Registered Automations)",
+                "",
+                "| 任务 ID (`id`) | 自动化/常驻任务 (`title`) | 周期/触发 (`schedule`) | 物理触发器 (`host_trigger`) | 独占执勤 (`active_runner`) | 状态 (`status`) | 更新时间 | 备注/红线 (`notes`) |",
+                "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+                AUTOMATIONS_EMPTY_ROW,
+                "",
+                "## 历史演进记录 (Bi-Temporal History)",
+                "",
+                "| 生效起 (valid_from) | 生效止 (valid_until) | 变更说明 | 来源 Agent |",
+                "| :--- | :--- | :--- | :--- |",
+                f"| `{today}` | `present` | 初始化 v5.1 后台自动化独占锁注册表 | `system-init` |",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+
+def _parse_automations_file(auto_path: Path) -> List[Dict[str, str]]:
+    if not auto_path.exists():
+        return []
+    raw = auto_path.read_text(encoding="utf-8", errors="replace")
+    _, body = parse_frontmatter(raw)
+    main_part, _ = _split_history_table(body)
+    items: List[Dict[str, str]] = []
+    for ln in main_part.splitlines():
+        s = ln.strip()
+        if (
+            not s.startswith("|")
+            or ":---" in s
+            or "任务 ID" in s
+            or "暂无注册的后台自动化任务" in s
+        ):
+            continue
+        cols = _split_md_table_row(s)
+        if len(cols) >= 7:
+            aid = re.sub(r"[*`]", "", cols[0]).strip()
+            if not aid or aid == "-":
+                continue
+            items.append(
+                {
+                    "id": aid,
+                    "title": re.sub(r"^[*`]+|[*`]+$", "", cols[1].strip()).strip(),
+                    "schedule": re.sub(r"[*`]", "", cols[2]).strip() or "-",
+                    "host_trigger": re.sub(r"^`(.*)`$", r"\1", cols[3].strip()).strip() or "-",
+                    "active_runner": re.sub(r"[*`]", "", cols[4]).strip() or "-",
+                    "status": re.sub(r"[*`]", "", cols[5]).strip() or "running",
+                    "updated": re.sub(r"[*`]", "", cols[6]).strip() or "-",
+                    "notes": cols[7].strip() if len(cols) > 7 else "-",
+                    "line": s,
+                }
+            )
+    return items
+
+
+def _format_automation_row(a: Dict[str, str]) -> str:
+    esc = lambda v: (v or "-").replace("|", "\\|").replace("\n", " ").strip() or "-"
+    return (
+        f"| `{esc(a['id'])}` | **{esc(a['title'])}** | `{esc(a['schedule'])}` | "
+        f"`{esc(a['host_trigger'])}` | `{esc(a['active_runner'])}` | `{esc(a['status'])}` | "
+        f"`{esc(a['updated'])}` | {esc(a.get('notes') or '-')} |"
+    )
+
+
+def _parse_handoff_workstreams_and_tasks(
+    handoff_path: Path,
+    ref_now: dt.datetime,
+    ttl_days: int,
+    immunity_floor: int = DEFAULT_HANDOFF_IMMUNITY_FLOOR,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[str]]:
+    """
+    Parse `01-state/handoff.md` into `(active_workstreams, dormant_workstreams, task_rows)`.
+    Vacation-Safe Cooling Policy:
+    The most recent `immunity_floor` (default 3) workstreams are IMMUNE to time decay;
+    only items ranked >= `immunity_floor` AND untouched > `ttl_days` (default 45d) cool to dormant.
+    """
+    if not handoff_path.exists():
+        return [], [], []
+    raw = handoff_path.read_text(encoding="utf-8", errors="replace")
+    _, body = parse_frontmatter(raw)
+    parsed_items: List[Dict[str, Any]] = []
+    task_rows: List[str] = []
+
+    m_sec1 = re.search(
+        r"##\s+1\.[^\n]*\n+([\s\S]*?)(?=\n##\s+2\.|\n##\s+历史演进记录|\Z)", body
+    )
+    if m_sec1:
+        for ln in m_sec1.group(1).splitlines():
+            s = ln.strip()
+            if (
+                not s.startswith("|")
+                or ":---" in s
+                or "事项 / 项目" in s
+                or "空白待建立" in s
+            ):
+                continue
+            cols = _split_md_table_row(s)
+            if len(cols) >= 6:
+                focus = re.sub(r"[*`]", "", cols[0]).strip()
+                scope = slugify(re.sub(r"[*`]", "", cols[1]).strip() or "general")
+                agent = re.sub(r"[*`]", "", cols[2]).strip()
+                upd = re.sub(r"[*`]", "", cols[3]).strip()
+                comp = cols[4].strip()
+                nxt = cols[5].strip()
+            elif len(cols) >= 5:
+                focus = re.sub(r"[*`]", "", cols[0]).strip()
+                scope = "general"
+                agent = re.sub(r"[*`]", "", cols[1]).strip()
+                upd = re.sub(r"[*`]", "", cols[2]).strip()
+                comp = cols[3].strip()
+                nxt = cols[4].strip()
+            else:
+                continue
+
+            parsed_items.append(
+                {
+                    "focus": focus,
+                    "scope": scope,
+                    "agent": agent,
+                    "updated": upd,
+                    "completed": comp,
+                    "next": nxt,
+                    "line": s,
+                }
+            )
+
+    min_dt = dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc)
+    ranked = sorted(
+        enumerate(parsed_items),
+        key=lambda pair: (_parse_dt_safe(pair[1]["updated"]) or min_dt, -pair[0]),
+        reverse=True,
+    )
+    dormant_indices: Set[int] = set()
+    for rank_idx, (orig_idx, item) in enumerate(ranked):
+        item_dt = _parse_dt_safe(item["updated"])
+        if rank_idx >= immunity_floor and _age_days(item_dt, ref_now) > ttl_days:
+            dormant_indices.add(orig_idx)
+
+    active_ws = [it for idx, it in enumerate(parsed_items) if idx not in dormant_indices]
+    dormant_ws = [it for idx, it in enumerate(parsed_items) if idx in dormant_indices]
+
+    m_sec2 = re.search(r"##\s+2\.[^\n]*\n+([\s\S]*?)(?=\n##\s+(?!2\.)|\Z)", body)
+    if m_sec2:
+        for ln in m_sec2.group(1).splitlines():
+            s = ln.strip()
+            if not s.startswith("|") or ":---" in s or "任务 ID" in s or "暂无活跃待办" in s:
+                continue
+            task_rows.append(s)
+
+    return active_ws, dormant_ws, task_rows
+
+
+def _render_md_excerpt(
+    fpath: Path, repo_root: Path, max_lines: int = 8, list_overflow_entries: bool = True
+) -> Optional[List[str]]:
+    if not fpath.exists():
+        return None
+    rel_p = str(fpath.relative_to(repo_root))
+    raw = fpath.read_text(encoding="utf-8", errors="replace")
+    meta, body = parse_frontmatter(raw)
+    if str(meta.get("status", "active")).lower() in RETIRED_STATUSES:
+        return None
+    title = str(meta.get("title") or extract_first_heading(body, fpath.stem))
+    active_body = re.split(
+        r"\n##\s+(?:历史演进记录|Bi-Temporal History|Changelog)", body
+    )[0].strip()
+    active_body = re.sub(r"^#\s+[^\n]+\n*", "", active_body).strip()
+    compact_lines = _strip_empty_tables_and_orphans(active_body.splitlines())
+
+    out: List[str] = [f"### {title} ([`{rel_p}`](./{rel_p}))"]
+    if not compact_lines:
+        out.append("- *(空白基线，待通过 `./kkai remember` 沉淀)*")
+        return out
+
+    if len(compact_lines) > max_lines:
+        shown = compact_lines[:max_lines]
+        hidden = compact_lines[max_lines:]
+        while shown and re.match(r"^#{3,6}\s+", shown[-1].strip()):
+            hidden.insert(0, shown.pop())
+        out.extend(shown)
+        hidden_titles = _extract_entry_titles(hidden) if list_overflow_entries else []
+        if hidden_titles:
+            preview = ", ".join(hidden_titles[:20])
+            if len(hidden_titles) > 20:
+                preview += f" 等共 {len(hidden_titles)} 项"
+            if len(preview) > 220:
+                preview = preview[:217] + "..."
+            out.append(
+                f"- *(另有 {len(hidden_titles)} 条已生效记录: {preview}，详见 [`{rel_p}`](./{rel_p}))*"
+            )
+        else:
+            out.append(f"- *(完整详情点读 [`{rel_p}`](./{rel_p}))*")
+    else:
+        out.extend(compact_lines)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Compiler: Root `CONTEXT.md` (<=90) + `00-lenses/<scope>.md` (<=150) + `00-lenses/steward.md` (<=240)
+# ---------------------------------------------------------------------------
+
+def _write_if_changed_ignoring_ts(target_file: Path, content: str) -> None:
+    if target_file.exists():
+        old_txt = target_file.read_text(encoding="utf-8", errors="replace")
+        strip_ts = lambda s: re.sub(r'^compiled_at:\s*"[^"]*"$', "", s, flags=re.MULTILINE)
+        if strip_ts(old_txt) == strip_ts(content):
+            return
+    target_file.write_text(content, encoding="utf-8")
+
+
+def compile_hot_context(
+    repo_root: Path,
+    index_data: Optional[Dict[str, Any]] = None,
+    now_override: Optional[dt.datetime] = None,
+    handoff_ttl_days: Optional[int] = None,
+    project_ttl_days: Optional[int] = None,
+    handoff_immunity_floor: Optional[int] = None,
+    project_immunity_floor: Optional[int] = None,
+) -> Path:
+    """
+    Compile Role-Adaptive Multi-View Context (`v5.1`):
+      1) Auto-evict expired tasks (`expires < today` in owner timezone) & promote Auto-Mitosis scopes (`>=3` items).
+      2) Derived Static Scope & Topic Lenses (`00-lenses/<scope>.md`, <=150 lines) ONLY for scopes/topics
+         with >=1 real item (Zero-Item Auto-Hide + Zero-Blindness Overflow).
+      3) Autonomous Steward Panorama (`00-lenses/steward.md`, <=240 lines) when repo has real state.
+      4) Universal L0 Router (`CONTEXT.md`, <=90 lines) with `[AWAY]` banner, `automations` summary,
+         Inbox Resonance Prompt, Profile, Active Workstreams, and Non-Empty Lens Navigation Table.
+    """
+    owner_tz = _resolve_owner_tz(repo_root)
+    ref_now = now_override.astimezone(owner_tz) if now_override else dt.datetime.now(owner_tz)
+    today = ref_now.strftime("%Y-%m-%d")
+
+    handoff_path = repo_root / "01-state" / "handoff.md"
+    evicted_tasks = _evict_expired_handoff_tasks(handoff_path, ref_now)
+    promoted_mitosis = _promote_mitosis_scopes(repo_root)
+
+    if index_data is None or evicted_tasks or promoted_mitosis:
+        index_data = build_catalog_and_stats(repo_root)
+
+    cool_cfg = _load_cooling_config(repo_root)
+    eff_ho_ttl = handoff_ttl_days if handoff_ttl_days is not None else cool_cfg["handoff_ttl_days"]
+    eff_proj_ttl = project_ttl_days if project_ttl_days is not None else cool_cfg["project_ttl_days"]
+    eff_ho_floor = handoff_immunity_floor if handoff_immunity_floor is not None else cool_cfg["handoff_immunity_floor"]
+    eff_proj_floor = project_immunity_floor if project_immunity_floor is not None else cool_cfg["project_immunity_floor"]
+
+    stats = index_data["stats"]
+    entries: List[Dict[str, Any]] = index_data["entries"]
+    now_iso = stats["generated_at"]
+    stale_by_path: Dict[str, List[str]] = {
+        e["path"]: list(e.get("stale_refs") or [])
+        for e in entries
+        if e.get("stale_refs")
+    }
+
+    # 1. Parse Living State
+    active_ws, dormant_ws, task_rows = _parse_handoff_workstreams_and_tasks(
+        handoff_path, ref_now, eff_ho_ttl, immunity_floor=eff_ho_floor
+    )
+    parsed_tasks = [t for r in task_rows if (t := _parse_task_row(r)) is not None]
+    away_windows = [
+        t for t in parsed_tasks
+        if t["kind"].upper() == "AWAY" and (t["expires"] == "-" or t["expires"] >= today)
+    ]
+    regular_tasks = [t for t in parsed_tasks if t["kind"].upper() != "AWAY"]
+
+    automations_path = repo_root / "01-state" / "automations.md"
+    automations_list = _parse_automations_file(automations_path)
+    running_automations = [
+        a for a in automations_list if a["status"].lower() in ("running", "transferring")
+    ]
+
+    entities_path = repo_root / "01-state" / "entities.md"
+    entities_list = (
+        _parse_entities_blocks(entities_path.read_text(encoding="utf-8", errors="replace"))
+        if entities_path.exists()
+        else []
+    )
+    real_entities = [e for e in entities_list if e["slug"] != "connected-agents"]
+
+    # Load active projects & apply Vacation-Safe 90d TTL + Top-2 Immunity Floor
+    projects_dir = repo_root / "01-state" / "projects"
+    active_projects: List[Dict[str, Any]] = []
+    dormant_projects: List[Dict[str, Any]] = []
+    if projects_dir.exists():
+        loaded_p: List[Tuple[str, Dict[str, Any]]] = []
+        for p in projects_dir.glob("*.md"):
+            if p.name.startswith(".") or p.name.lower() == "readme.md":
+                continue
+            raw = p.read_text(encoding="utf-8", errors="replace")
+            meta, body = parse_frontmatter(raw)
+            if str(meta.get("status", "active")).lower() in RETIRED_STATUSES:
+                continue
+            rel_p = str(p.relative_to(repo_root))
+            ts_str = _extract_sort_ts(p, meta)
+            slots = _parse_slots_table(body)
+            raw_tags = meta.get("topic_tags") or meta.get("tags") or []
+            if isinstance(raw_tags, str):
+                raw_tags = [t.strip() for t in raw_tags.split(",") if t.strip()]
+            tag_slugs = {slugify(str(t)) for t in raw_tags if str(t).strip()}
+            narrative = re.split(r"\n##\s+历史演进记录", body)[0].strip()
+            narrative = re.sub(r"^#\s+[^\n]+\n*", "", narrative).strip()
+            narrative = re.sub(
+                r"##\s+核心事实槽位[^\n]*\n+(?:\|[^\n]*\n)+", "", narrative
+            ).strip()
+            narrative = re.sub(r"^##\s+项目背景与活跃正文[^\n]*\n*", "", narrative).strip()
+            item = {
+                "path": rel_p,
+                "fpath": p,
+                "slug": p.stem,
+                "title": str(meta.get("title") or extract_first_heading(body, p.stem)),
+                "scope": slugify(str(meta.get("scope") or "general")),
+                "tag_slugs": tag_slugs,
+                "updated_at": ts_str,
+                "summary": str(meta.get("summary") or extract_first_heading(body, p.stem)),
+                "slots": slots,
+                "narrative": narrative,
+                "stale_refs": stale_by_path.get(rel_p, []),
+                "dormant": False,
+            }
+            loaded_p.append((ts_str, item))
+        loaded_p.sort(key=lambda x: (x[0], x[1]["slug"]), reverse=True)
+        for rank_idx, (ts_str, item) in enumerate(loaded_p):
+            proj_dt = _parse_dt_safe(ts_str)
+            is_dormant = (rank_idx >= eff_proj_floor) and (_age_days(proj_dt, ref_now) > eff_proj_ttl)
+            item["dormant"] = is_dormant
+            if is_dormant:
+                dormant_projects.append(item)
+            else:
+                active_projects.append(item)
+
+    # Load active playbooks (SOPs / ADRs / Insights)
+    playbooks_dir = repo_root / "02-playbooks"
+    active_playbooks: List[Dict[str, Any]] = []
+    if playbooks_dir.exists():
+        loaded_pb: List[Tuple[str, Dict[str, Any]]] = []
+        for p in playbooks_dir.glob("*.md"):
+            if p.name.startswith(".") or p.name.lower() == "readme.md":
+                continue
+            raw = p.read_text(encoding="utf-8", errors="replace")
+            meta, body = parse_frontmatter(raw)
+            if str(meta.get("status", "active")).lower() in RETIRED_STATUSES:
+                continue
+            rel_p = str(p.relative_to(repo_root))
+            ts_str = _extract_sort_ts(p, meta)
+            kind = str(meta.get("kind") or ("adr" if p.name.startswith("adr-") else "sop")).lower()
+            raw_tags = meta.get("topic_tags") or meta.get("tags") or []
+            if isinstance(raw_tags, str):
+                raw_tags = [t.strip() for t in raw_tags.split(",") if t.strip()]
+            tag_slugs = {slugify(str(t)) for t in raw_tags if str(t).strip()}
+            item = {
+                "path": rel_p,
+                "fpath": p,
+                "slug": p.stem,
+                "title": str(meta.get("title") or extract_first_heading(body, p.stem)),
+                "kind": kind,
+                "scope": slugify(str(meta.get("scope") or "general")),
+                "tag_slugs": tag_slugs,
+                "updated_at": ts_str,
+                "summary": str(meta.get("summary") or extract_first_heading(body, p.stem)),
+                "stale_refs": stale_by_path.get(rel_p, []),
+            }
+            loaded_pb.append((ts_str, item))
+        loaded_pb.sort(key=lambda x: (x[0], x[1]["slug"]), reverse=True)
+        active_playbooks = [item for _, item in loaded_pb]
+
+    # Pending inbox entries sorted by mentions desc, then recorded_at desc
+    pending_inbox = [e for e in entries if e["layer"] == "INBOX"]
+    pending_inbox.sort(
+        key=lambda x: (int(x.get("mentions") or 1), str(x.get("recorded_at") or "")),
+        reverse=True,
+    )
+
+    # 2. Discover non-empty scopes + Auto-Mitosis topic lenses (`>=3` active projects/playbooks)
+    primary_scopes: Set[str] = set()
+    for p in active_projects + dormant_projects:
+        primary_scopes.add(p["scope"])
+    for pb in active_playbooks:
+        primary_scopes.add(pb["scope"])
+    for ent in real_entities:
+        primary_scopes.add(ent["scope"])
+
+    topic_counts: Dict[str, int] = {}
+    for doc_it in active_projects + active_playbooks:
+        for tg in doc_it["tag_slugs"]:
+            if tg and tg not in STRUCTURAL_TAGS:
+                topic_counts[tg] = topic_counts.get(tg, 0) + 1
+    mitosis_topics: Set[str] = {
+        tg for tg, cnt in topic_counts.items()
+        if cnt >= AUTO_MITOSIS_THRESHOLD and tg not in primary_scopes and tg != "steward"
+    }
+
+    all_domain_lenses = sorted(primary_scopes | mitosis_topics)
+    lenses_dir = repo_root / "00-lenses"
+    lenses_dir.mkdir(parents=True, exist_ok=True)
+
+    scope_stats: List[Dict[str, Any]] = []
+    for scope in all_domain_lenses:
+        is_mitosis = scope in mitosis_topics and scope not in primary_scopes
+        match_doc = (
+            (lambda it: it["scope"] == scope or scope in it["tag_slugs"])
+            if is_mitosis
+            else (lambda it: it["scope"] == scope)
+        )
+        s_active_ws = [w for w in active_ws if w["scope"] == scope]
+        s_dormant_ws = [w for w in dormant_ws if w["scope"] == scope]
+        s_entities = [e for e in real_entities if e["scope"] == scope]
+        s_active_proj = [p for p in active_projects if match_doc(p)]
+        s_dormant_proj = [p for p in dormant_projects if match_doc(p)]
+        s_playbooks = [pb for pb in active_playbooks if match_doc(pb)]
+
+        # Zero-Item Auto-Hide: never emit a 0-item lens!
+        if not (s_active_proj or s_dormant_proj or s_playbooks or s_entities):
+            continue
+
+        s_stale_cnt = sum(
+            1 for item in (s_active_proj + s_dormant_proj + s_playbooks) if item["stale_refs"]
+        )
+
+        def _build_lens_lines(
+            proj_detail_cap: int,
+            proj_list_cap: int,
+            proj_narr_lines: int,
+            pb_cap: int,
+            ent_cap: int,
+        ) -> List[str]:
+            lens_label = f"{scope} [Auto-Mitosis 派生专题]" if is_mitosis else scope
+            ll: List[str] = [
+                "---",
+                f'id: "lens-{scope}"',
+                "layer: LENS",
+                f'scope: "{scope}"',
+                f'compiled_at: "{now_iso}"',
+                'generator: "./kkai compile"',
+                "---",
+                "",
+                f"# KKAI 域视图透镜 — `{lens_label}` (`00-lenses/{scope}.md`)",
+                "",
+                "> 返回全局内核：[`../CONTEXT.md`](../CONTEXT.md) | 聚焦命令：`./kkai context --scope " + scope + "`",
+                "",
+            ]
+            if s_active_ws or s_dormant_ws:
+                ll.append("## 1. 本域动态事项交接 (`01-state/handoff.md`)")
+                if s_active_ws:
+                    ll.append("| 事项 (`focus`) | 执勤 | 更新 | 刚完成 | 下一步 |")
+                    ll.append("| :--- | :--- | :--- | :--- | :--- |")
+                    for w in s_active_ws[:8]:
+                        ll.append(
+                            f"| **{w['focus']}** | `{w['agent']}` | `{w['updated']}` | {w['completed'][:50]} | {w['next'][:50]} |"
+                        )
+                if s_dormant_ws:
+                    d_names = ", ".join(w["focus"] for w in s_dormant_ws[:8])
+                    ll.append(
+                        f"- *(休眠事项 >{eff_ho_ttl}天未触碰: {d_names} — 再次更新自动唤醒)*"
+                    )
+                ll.append("")
+
+            if s_entities:
+                ll.append("## 2. 本域实体节点与事实槽位 (`01-state/entities.md`)")
+                for ent in s_entities[:ent_cap]:
+                    ll.append(f"### `{ent['title']}` (`source: {ent['source']}`, `updated: {ent['date']}`)")
+                    if ent["slots"]:
+                        for k, v, d, _ in ent["slots"][:8]:
+                            ll.append(f"- `{k}` = {v} *(`{d}`)*")
+                    elif ent["prose"]:
+                        first_ln = ent["prose"].splitlines()[0][:100]
+                        ll.append(f"- {first_ln}")
+                if len(s_entities) > ent_cap:
+                    ll.append(f"- *(另有 {len(s_entities) - ent_cap} 个实体见 `../01-state/entities.md`)*")
+                ll.append("")
+
+            if s_active_proj or s_dormant_proj:
+                ll.append("## 3. 本域项目 360° 槽位档案 (`01-state/projects/`)")
+                shown_proj_total = proj_detail_cap + proj_list_cap
+                for idx_p, proj in enumerate(s_active_proj[:shown_proj_total]):
+                    rel_link = f"../{proj['path']}"
+                    if idx_p < proj_detail_cap:
+                        ll.append(f"### {proj['title']} ([`{proj['path']}`]({rel_link}))")
+                        if proj["stale_refs"]:
+                            refs_s = ", ".join(f"`[[{r}]]`" for r in proj["stale_refs"])
+                            ll.append(f"> ⚠️ **STALE_REF**: 关联实体 {refs_s} 已更新，请核对本文参数！")
+                        if proj["slots"]:
+                            for k, v, d, _ in proj["slots"][:10]:
+                                ll.append(f"- `{k}` = {v} *(`{d}`)*")
+                        if proj["narrative"] and proj_narr_lines > 0:
+                            narr_lns = [
+                                ln.strip()
+                                for ln in proj["narrative"].splitlines()
+                                if ln.strip() and not ln.strip().startswith(("#", "---"))
+                            ]
+                            for nl in narr_lns[:proj_narr_lines]:
+                                ll.append(f"- {nl[:110]}" if not nl.startswith(("-", "*")) else nl[:112])
+                    else:
+                        stale_badge = " ⚠️`STALE_REF`" if proj["stale_refs"] else ""
+                        ll.append(
+                            f"- **{proj['title']}**{stale_badge}: {proj['summary'][:70]} ([`{proj['path']}`]({rel_link}))"
+                        )
+                if len(s_active_proj) > shown_proj_total:
+                    overflow_p = s_active_proj[shown_proj_total:]
+                    ov_list = ", ".join(f"`{p['slug']}`({p['title'][:16]})" for p in overflow_p)
+                    ll.append(f"- **更多本域活跃项目 ({len(overflow_p)})**: {ov_list}")
+
+                if s_dormant_proj:
+                    ll.append("")
+                    ll.append(f"#### 休眠项目 (>{eff_proj_ttl}天未活跃，再次更新自动唤醒)")
+                    ll.append("| 项目 | 最后更新 | 路径 |")
+                    ll.append("| :--- | :--- | :--- |")
+                    for dp in s_dormant_proj[:8]:
+                        ll.append(
+                            f"| {dp['title']} | `{dp['updated_at'][:10]}` | [`{dp['path']}`](../{dp['path']}) |"
+                        )
+                ll.append("")
+
+            if s_playbooks:
+                ll.append("## 4. 本域规则、架构决策与排障洞见 (`02-playbooks/`)")
+                ll.append("| 类型 | 标题 | 摘要与预警 | 路径 |")
+                ll.append("| :--- | :--- | :--- | :--- |")
+                for pb in s_playbooks[:pb_cap]:
+                    k_badge = f"`{pb['kind'].upper()}`"
+                    stale_txt = (
+                        f"⚠️ STALE_REF({','.join(pb['stale_refs'])}) "
+                        if pb["stale_refs"]
+                        else ""
+                    )
+                    sum_c = (stale_txt + pb["summary"]).replace("|", "\\|")[:75]
+                    t_c = pb["title"].replace("|", "\\|")
+                    ll.append(
+                        f"| {k_badge} | **{t_c}** | {sum_c} | [`{pb['path']}`](../{pb['path']}) |"
+                    )
+                if len(s_playbooks) > pb_cap:
+                    ll.append(f"- *(另有 {len(s_playbooks) - pb_cap} 篇见 `./kkai search`)*")
+                ll.append("")
+            return ll
+
+        lens_tiers = [
+            (4, 14, 3, 18, 10),
+            (3, 12, 2, 12, 6),
+            (2, 10, 1, 8, 4),
+            (1, 8, 0, 5, 3),
+            (0, 8, 0, 4, 2),
+            (0, 4, 0, 3, 1),
+            (0, 0, 0, 2, 1),
+        ]
+        lens_lines: List[str] = []
+        for lt in lens_tiers:
+            lens_lines = _build_lens_lines(*lt)
+            if len(lens_lines) <= MAX_LENS_LINES:
+                break
+        if len(lens_lines) > MAX_LENS_LINES:
+            lens_lines = lens_lines[: MAX_LENS_LINES - 1] + [
+                "- *(已达 Lens 150 行上限，更多运行 `./kkai search`)*"
+            ]
+
+        _write_if_changed_ignoring_ts(lenses_dir / f"{scope}.md", "\n".join(lens_lines) + "\n")
+
+        scope_stats.append(
+            {
+                "scope": scope,
+                "active_projects": len(s_active_proj),
+                "dormant_projects": len(s_dormant_proj),
+                "playbooks": len(s_playbooks),
+                "entities": len(s_entities),
+                "workstreams": len(s_active_ws),
+                "stale_cnt": s_stale_cnt,
+                "is_mitosis": is_mitosis,
+            }
+        )
+
+    # 3. Compile Autonomous Steward Panorama (`00-lenses/steward.md`, <=240 lines) when state exists
+    profile_path = repo_root / "01-state" / "profile.md"
+    prof_has_real = False
+    if profile_path.exists():
+        _, p_body = parse_frontmatter(profile_path.read_text(encoding="utf-8", errors="replace"))
+        p_act = re.split(r"\n##\s+(?:历史演进记录|Bi-Temporal History|Changelog)", p_body)[0]
+        p_act = re.sub(r"^#\s+[^\n]+\n*", "", p_act).strip()
+        prof_has_real = bool(_strip_empty_tables_and_orphans(p_act.splitlines()))
+
+    has_any_real_state = bool(
+        prof_has_real
+        or entities_list
+        or automations_list
+        or active_ws
+        or dormant_ws
+        or parsed_tasks
+        or active_projects
+        or dormant_projects
+        or active_playbooks
+        or pending_inbox
+    )
+
+    if has_any_real_state:
+        steward_lines = _build_steward_panorama_lines(
+            repo_root=repo_root,
+            now_iso=now_iso,
+            today=today,
+            profile_path=profile_path,
+            away_windows=away_windows,
+            pending_inbox=pending_inbox,
+            stale_by_path=stale_by_path,
+            automations_list=automations_list,
+            active_ws=active_ws,
+            parsed_tasks=parsed_tasks,
+            entities_list=entities_list,
+            active_projects=active_projects,
+            agent_filter=None,
+        )
+        _write_if_changed_ignoring_ts(lenses_dir / "steward.md", "\n".join(steward_lines) + "\n")
+
+    expected_lens_stems = {ss["scope"] for ss in scope_stats}
+    if has_any_real_state:
+        expected_lens_stems.add("steward")
+    for old_lens in lenses_dir.glob("*.md"):
+        if old_lens.stem not in expected_lens_stems:
+            old_lens.unlink()
+    if not any(lenses_dir.glob("*.md")):
+        (lenses_dir / ".gitkeep").touch()
+
+    # 4. Compile Minimal Global Kernel `CONTEXT.md` (<=90 lines)
+    total_active_domain_items = len(active_projects) + len(active_playbooks)
+    is_tiny_repo = total_active_domain_items > 0 and total_active_domain_items <= 3
+
+    def _build_kernel_lines(
+        prof_max: int,
+        ws_cap: int,
+        task_cap: int,
+        lens_cap: int,
+        tiny_preview_lines: int,
+    ) -> List[str]:
+        lines: List[str] = [
+            "---",
+            'id: "kkai-l0-global-kernel"',
+            "layer: L0",
+            f'schema: "{SCHEMA_VERSION}"',
+            f'compiled_at: "{now_iso}"',
+            f"total_indexed_docs: {stats['total_documents']}",
+            'generator: "./kkai compile"',
+            "---",
+            "",
+            "# KKAI — L0 全局认知内核与动态路由 (v5.1 Global Kernel)",
+            "",
+            "> 🟢 工具型启动读本文件与 [`./AGENTS.md`](./AGENTS.md)（跑 `./kkai context --cwd \"$PWD\"`）；自主管家型直接读 [`00-lenses/steward.md`](./00-lenses/steward.md)（严禁遍历 `03-episodes/`）。",
+            "- **实时水位**: "
+            f"State `{stats['counts_by_layer'].get('STATE', 0)}` | "
+            f"Playbooks `{stats['counts_by_layer'].get('PLAYBOOK', 0)}` | "
+            f"Episodes `{stats['counts_by_layer'].get('EPISODE', 0)}` | "
+            f"Inbox `{stats['counts_by_layer'].get('INBOX', 0)}` | "
+            f"Lenses `{len(scope_stats)}`",
+        ]
+
+        if away_windows:
+            for aw in away_windows[:2]:
+                exp_disp = f"至 `{aw['expires']}`" if aw["expires"] != "-" else "长期生效"
+                lines.append(
+                    f"- ✈️ **当前外出/免打扰期生效**: **{aw['title']}** ({exp_disp}) — 自动型 Agent 暂停非紧急居家/本机类催办"
+                )
+
+        if running_automations:
+            auto_preview = ", ".join(
+                f"`{a['id']}[{a['active_runner']}]`" for a in running_automations[:4]
+            )
+            if len(running_automations) > 4:
+                auto_preview += f" 等 {len(running_automations)} 项"
+            lines.append(
+                f"- 🤖 **活跃后台自动化 ({len(running_automations)} 项)**: {auto_preview} — 自动型建定时任务前必查 [`01-state/automations.md`](./01-state/automations.md) 或 [`00-lenses/steward.md`](./00-lenses/steward.md)"
+            )
+
+        if pending_inbox:
+            for item in pending_inbox[:2]:
+                m_cnt = int(item.get("mentions") or 1)
+                tag_str = f"[高频共振 x{m_cnt}]" if m_cnt >= 2 else f"(总 {len(pending_inbox)} 条)"
+                lines.append(
+                    f"- 💡 待确认候选 {tag_str}: **{item['title']}** (`{item['path']}`) — 对 AI 说“确认转正 {item['title'][:18]}”即可升入主记忆"
+                )
+
+        if stale_by_path:
+            lines.append(
+                f"- ⚠️ **实体变更级联预警 (`STALE_REF`)**: 共有 `{len(stale_by_path)}` 篇文档引用了已更新实体，详见对应 `00-lenses/` 或运行 `./kkai consolidate`"
+            )
+
+        lines.append("")
+        sec_num = 1
+
+        # Global Profile
+        prof_lines = _render_md_excerpt(profile_path, repo_root, max_lines=prof_max, list_overflow_entries=True)
+        if prof_lines:
+            lines.append(f"## {sec_num}. 全局画像与硬性红线 (`01-state/profile.md`)")
+            lines.extend(prof_lines[1:] if len(prof_lines) > 1 else prof_lines)
+            lines.append("")
+            sec_num += 1
+
+        # Active Workstreams + Dormancy Collapse + Active Tasks
+        lines.append(f"## {sec_num}. 跨 Agent 活跃事项交接 (`01-state/handoff.md`)")
+        sec_num += 1
+        if active_ws:
+            lines.append("| 事项 (`focus`) | 域 | 执勤 | 更新 | 刚完成 | 下一步 |")
+            lines.append("| :--- | :--- | :--- | :--- | :--- | :--- |")
+            for w in active_ws[:ws_cap]:
+                lines.append(
+                    f"| **{w['focus']}** | `{w['scope']}` | `{w['agent']}` | `{w['updated']}` | {w['completed'][:36]} | {w['next'][:36]} |"
+                )
+            if len(active_ws) > ws_cap:
+                lines.append(f"- *(另有 {len(active_ws) - ws_cap} 个活跃事项见 `01-state/handoff.md`)*")
+        else:
+            lines.append("- *(暂无活跃交接事项，随时通过 `./kkai handoff` 或 `./kkai pulse` 新建)*")
+
+        if dormant_ws:
+            d_names = ", ".join(w["focus"] for w in dormant_ws[:8])
+            if len(dormant_ws) > 8:
+                d_names += " 等"
+            lines.append(
+                f"- *(另有 {len(dormant_ws)} 个休眠事项 >{eff_ho_ttl}天未触碰: {d_names} — 再次更新自动唤醒)*"
+            )
+
+        if regular_tasks:
+            lines.append(f"- **活跃待办 ({len(regular_tasks)} 项)**: " + " ; ".join(
+                f"`{t['id']}` {t['title']}({t['nudge_state']})"
+                for t in regular_tasks[:task_cap]
+            ))
+        lines.append("")
+
+        # Dynamic Lens Navigation Table (Zero-Item Auto-Hide guaranteed)
+        if scope_stats:
+            lines.append(f"## {sec_num}. 静态域上下文透镜路由 (`00-lenses/`)")
+            sec_num += 1
+            lines.append("| 域 (`scope`) | 活跃项目 | 休眠项目 | Playbooks/ADR | 预警 | 按需点读透镜 |")
+            lines.append("| :--- | :--- | :--- | :--- | :--- | :--- |")
+            for ss in scope_stats[:lens_cap]:
+                warn_s = f"⚠️ {ss['stale_cnt']}" if ss["stale_cnt"] else "-"
+                sc = ss["scope"]
+                proj_disp = (
+                    f"0 (实体:{ss['entities']})"
+                    if (ss["active_projects"] == 0 and ss["dormant_projects"] == 0 and ss["playbooks"] == 0 and ss["entities"] > 0)
+                    else str(ss["active_projects"])
+                )
+                lines.append(
+                    f"| `{sc}` | {proj_disp} | {ss['dormant_projects']} | {ss['playbooks']} | {warn_s} | [`00-lenses/{sc}.md`](./00-lenses/{sc}.md) |"
+                )
+            lines.append("")
+
+        # Zero-hop direct preview when repo is small (<= 3 active projects+playbooks)
+        if is_tiny_repo and tiny_preview_lines > 0:
+            lines.append(f"## {sec_num}. 轻量直览（小仓零跳展开）")
+            sec_num += 1
+            for item in (active_projects + active_playbooks)[:3]:
+                stale_tag = " ⚠️`STALE_REF`" if item.get("stale_refs") else ""
+                lines.append(
+                    f"- **{item['title']}**{stale_tag}: {item['summary'][:70]} ([`{item['path']}`](./{item['path']}))"
+                )
+            lines.append("")
+
+        lines.extend(
+            [
+                f"## {sec_num}. `./kkai` v5.1 命令速查 (详见 [`./AGENTS.md`](./AGENTS.md))",
+                "- **视图/同步**: `./kkai context [--mode interactive|autonomous|cron] [--cwd \"$PWD\"]` | `./kkai pull --smart` | `./kkai sync --push`",
+                "- **记忆/槽位**: `./kkai remember --type <...> --title \"...\" [--slot k=v] [--untrusted]` | `./kkai slot <slug> --set k=v` | `./kkai undo`",
+                "- **管家/待办**: `./kkai automation set|list|pause` | `./kkai task add|nudge|snooze|mute|done` | `./kkai search \"词\"`",
+                "",
+            ]
+        )
+        return lines
+
+    kernel_tiers = [
+        (10, 8, 4, 10, 3),
+        (8, 6, 3, 9, 2),
+        (6, 5, 2, 8, 2),
+        (4, 4, 2, 6, 0),
+        (3, 3, 1, 5, 0),
+        (2, 2, 1, 4, 0),
+    ]
+    final_lines: List[str] = []
+    for kt in kernel_tiers:
+        candidate = _build_kernel_lines(*kt)
+        final_lines = candidate
+        if len(candidate) <= MAX_KERNEL_LINES:
+            break
+
+    if len(final_lines) > MAX_KERNEL_LINES:
+        final_lines = final_lines[: MAX_KERNEL_LINES - 1] + [
+            "- *(已达 Kernel 90 行上限，请按域点读 `00-lenses/` 或运行 `./kkai context`)*"
+        ]
+
+    context_path = repo_root / "CONTEXT.md"
+    _write_if_changed_ignoring_ts(context_path, "\n".join(final_lines) + "\n")
+    return context_path
+
+
+def _build_steward_panorama_lines(
+    repo_root: Path,
+    now_iso: str,
+    today: str,
+    profile_path: Path,
+    away_windows: List[Dict[str, str]],
+    pending_inbox: List[Dict[str, Any]],
+    stale_by_path: Dict[str, List[str]],
+    automations_list: List[Dict[str, str]],
+    active_ws: List[Dict[str, Any]],
+    parsed_tasks: List[Dict[str, str]],
+    entities_list: List[Dict[str, Any]],
+    active_projects: List[Dict[str, Any]],
+    agent_filter: Optional[str] = None,
+) -> List[str]:
+    """Build `00-lenses/steward.md` (or `--mode autonomous` output) strictly `<= 240` lines."""
+
+    def _assemble(
+        prof_cap: int,
+        auto_cap: int,
+        ws_cap: int,
+        task_cap: int,
+        ent_cap: int,
+        ent_slot_cap: int,
+        proj_cap: int,
+    ) -> List[str]:
+        sl: List[str] = [
+            "---",
+            'id: "lens-steward"',
+            "layer: LENS",
+            'role: "autonomous-steward"',
+            f'compiled_at: "{now_iso}"',
+            'generator: "./kkai compile"',
+            "---",
+            "",
+            "# KKAI 自主管家全景视图 (`00-lenses/steward.md`)",
+            "",
+            f"> 🧭 面向自主常驻 Agent | 本地日历基准: `{today}` | 心跳极简模式: `./kkai context --mode cron"
+            + (f" --agent {agent_filter}`" if agent_filter else "`"),
+        ]
+        if away_windows:
+            for aw in away_windows[:3]:
+                exp_disp = f"至 `{aw['expires']}`" if aw["expires"] != "-" else "长期生效"
+                sl.append(
+                    f"- ✈️ **[AWAY] 外出/免打扰期生效**: **{aw['title']}** ({exp_disp}) — 暂停非紧急居家/本机催办！({aw['content'][:60]})"
+                )
+        if pending_inbox:
+            for item in pending_inbox[:2]:
+                m_cnt = int(item.get("mentions") or 1)
+                sl.append(f"- 💡 待确认候选 (共振 x{m_cnt}): **{item['title']}** (`{item['path']}`)")
+        if stale_by_path:
+            sl.append(f"- ⚠️ **STALE_REF 预警**: `{len(stale_by_path)}` 篇文档引用了已变更实体，请核对最新槽位！")
+        sl.append("")
+
+        if agent_filter:
+            my_autos = [a for a in automations_list if _agent_matches_owner(a["active_runner"], agent_filter)]
+            other_autos = [
+                a for a in automations_list
+                if a["status"].lower() in ("running", "transferring")
+                and not _agent_matches_owner(a["active_runner"], agent_filter)
+            ]
+            my_tasks = [
+                t for t in parsed_tasks
+                if t["kind"].upper() != "AWAY"
+                and (t["steward"] == "-" or _agent_matches_owner(t["steward"], agent_filter))
+            ]
+            sl.append(f"## 🎯 当前执勤管家聚焦 (`--agent {agent_filter}`)")
+            sl.append(
+                f"- **本 Agent 独占定时任务 ({len(my_autos)} 项)**: "
+                + (", ".join(f"`{a['id']}`({a['schedule']})" for a in my_autos) or "无")
+            )
+            if other_autos:
+                sl.append(
+                    "- **🔒 他人独占任务 (严禁重复创建)**: "
+                    + ", ".join(f"`{a['id']}`->`{a['active_runner']}`" for a in other_autos[:8])
+                )
+            sl.append(
+                f"- **本 Agent 关联待办 ({len(my_tasks)} 项)**: "
+                + (", ".join(f"`{t['id']}` {t['title']}[{t['nudge_state']}]" for t in my_tasks[:6]) or "无")
+            )
+            sl.append("")
+
+        # 1. Profile & Red-Lines
+        prof_lines = _render_md_excerpt(profile_path, repo_root, max_lines=prof_cap, list_overflow_entries=True)
+        if prof_lines:
+            sl.append("## 1. 全局画像、协作红线与长期目标 (`01-state/profile.md`)")
+            sl.extend(prof_lines[1:] if len(prof_lines) > 1 else prof_lines)
+            sl.append("")
+
+        # 2. Exclusive Automation Registry
+        sl.append("## 2. 后台自动化独占锁注册表 (`01-state/automations.md` — 建任务前必查)")
+        if automations_list:
+            sl.append("| 任务 ID | 标题 | 周期 | 物理触发器 | 独占执勤 | 状态 | 备注 |")
+            sl.append("| :--- | :--- | :--- | :--- | :--- | :--- | :--- |")
+            for a in automations_list[:auto_cap]:
+                sl.append(
+                    f"| `{a['id']}` | **{a['title'][:28]}** | `{a['schedule']}` | `{a['host_trigger'][:28]}` | "
+                    f"`{a['active_runner']}` | `{a['status']}` | {a['notes'][:36]} |"
+                )
+            if len(automations_list) > auto_cap:
+                sl.append(f"- *(另有 {len(automations_list) - auto_cap} 项见 `01-state/automations.md`)*")
+        else:
+            sl.append("- *(暂无注册的后台自动化任务；新建前执行 `./kkai automation set --id ...` 登记独占锁)*")
+        sl.append("")
+
+        # 3. Active Workstreams & Schedule/Tasks Queue
+        sl.append("## 3. 活跃事项交接与近期日程/待办 (`01-state/handoff.md` — 严守 2-Strike 封顶)")
+        if active_ws:
+            for w in active_ws[:ws_cap]:
+                sl.append(
+                    f"- **[{w['scope']}] {w['focus']}** (`{w['agent']}`, `{w['updated']}`): 已完成 {w['completed'][:42]} → 下一步 {w['next'][:42]}"
+                )
+        if parsed_tasks:
+            sl.append("| 任务 ID | 标题 | 类型 | 主理 | 期限 | 提醒状态 | 详情 |")
+            sl.append("| :--- | :--- | :--- | :--- | :--- | :--- | :--- |")
+            for t in parsed_tasks[:task_cap]:
+                sl.append(
+                    f"| `{t['id']}` | {t['title'][:26]} | `{t['kind']}` | `{t['steward']}` | `{t['expires']}` | `{t['nudge_state']}` | {t['content'][:36]} |"
+                )
+        if not active_ws and not parsed_tasks:
+            sl.append("- *(暂无活跃交接与待办)*")
+        sl.append("")
+
+        # 4. Core Entities & Server/Device Slots Quick-Ref
+        ordered_ents = [e for e in entities_list if e["slug"] != "connected-agents"] + [
+            e for e in entities_list if e["slug"] == "connected-agents"
+        ]
+        if ordered_ents:
+            sl.append("## 4. 核心实体与设备/服务器槽位速查 (`01-state/entities.md`)")
+            for ent in ordered_ents[:ent_cap]:
+                slot_kv = ", ".join(f"`{k}`={v[:38]}" for k, v, _, _ in ent["slots"][:ent_slot_cap])
+                prose_hint = f" — {ent['prose'].splitlines()[0][:55]}" if (ent["prose"] and not slot_kv) else ""
+                sl.append(f"- **{ent['title']}** (`{ent['scope']}`): {slot_kv}{prose_hint}")
+            if len(ordered_ents) > ent_cap:
+                sl.append(f"- *(另有 {len(ordered_ents) - ent_cap} 个实体见 `01-state/entities.md`)*")
+            sl.append("")
+
+        # 5. Active Projects Summary (highlighting steward slots)
+        if active_projects:
+            sl.append("## 5. 跨全域活跃项目总览 (`01-state/projects/`)")
+            for p in active_projects[:proj_cap]:
+                steward_val = next((v for k, v, _, _ in p["slots"] if k.lower() in ("steward", "owner", "runner")), "")
+                st_badge = f" `[steward:{steward_val}]`" if steward_val else ""
+                key_slots = ", ".join(
+                    f"`{k}`={v[:30]}"
+                    for k, v, _, _ in p["slots"][:4]
+                    if k.lower() not in ("last_pulse", "steward")
+                )
+                slot_part = f" ({key_slots})" if key_slots else ""
+                sl.append(f"- **[{p['scope']}] {p['title']}**{st_badge}{slot_part}: {p['summary'][:55]} (`{p['path']}`)")
+            if len(active_projects) > proj_cap:
+                rem = ", ".join(f"`{p['slug']}`" for p in active_projects[proj_cap:])
+                sl.append(f"- **更多活跃项目 ({len(active_projects) - proj_cap})**: {rem}")
+            sl.append("")
+
+        return sl
+
+    steward_tiers = [
+        (20, 15, 8, 12, 14, 6, 16),
+        (14, 12, 6, 10, 10, 5, 12),
+        (10, 8, 5, 8, 8, 4, 8),
+        (6, 6, 4, 6, 6, 3, 6),
+        (4, 4, 3, 4, 4, 2, 4),
+    ]
+    out: List[str] = []
+    for tier in steward_tiers:
+        out = _assemble(*tier)
+        if len(out) <= MAX_STEWARD_LINES:
+            break
+    if len(out) > MAX_STEWARD_LINES:
+        out = out[: MAX_STEWARD_LINES - 1] + ["- *(已达 Steward 全景 240 行上限，详情按需点读 `01-state/`)*"]
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Dynamic Role-Adaptive Views: `./kkai context [--mode interactive|autonomous|cron]`
+# ---------------------------------------------------------------------------
+
+def _match_cwd_to_project_or_entity(
+    repo_root: Path, cwd_str: str
+) -> Tuple[Optional[Path], Optional[Dict[str, Any]], Optional[str]]:
+    """
+    Match `--cwd` against `path`/`repo`/`cwd`/`workspace`/`local_path` slots in
+    `01-state/projects/*.md` and `01-state/entities.md`.
+    Returns `(matched_project_path, matched_entity_dict, inferred_scope)`.
+    """
+    raw_cwd = Path(cwd_str).expanduser().resolve()
+    cwd_norm = str(raw_cwd)
+    home_str = str(Path.home().resolve())
+    cwd_tilde = "~" + cwd_norm[len(home_str) :] if cwd_norm.startswith(home_str) else cwd_norm
+
+    path_slot_keys = {"path", "repo", "cwd", "workspace", "dir", "local_path", "工作区"}
+
+    def _path_score(candidate_val: str) -> int:
+        val = candidate_val.strip().strip("`").strip('"').strip("'")
+        if not val:
+            return 0
+        try:
+            exp = str(Path(val).expanduser().resolve()) if val.startswith(("~", "/")) else ""
+        except Exception:
+            exp = ""
+        for target in (cwd_norm, cwd_tilde):
+            if exp and (target == exp or target.startswith(exp.rstrip("/") + "/")):
+                return len(exp) + 100
+            if val == target or target.startswith(val.rstrip("/") + "/"):
+                return len(val) + 50
+        return 0
+
+    best_proj: Optional[Path] = None
+    best_proj_score = 0
+    best_proj_scope: Optional[str] = None
+
+    proj_dir = repo_root / "01-state" / "projects"
+    if proj_dir.exists():
+        for p in proj_dir.glob("*.md"):
+            if p.name.startswith("."):
+                continue
+            raw = p.read_text(encoding="utf-8", errors="replace")
+            meta, body = parse_frontmatter(raw)
+            if str(meta.get("status", "active")).lower() in RETIRED_STATUSES:
+                continue
+            slots = _parse_slots_table(body)
+            score = 0
+            for k, v, _, _ in slots:
+                if k.lower() in path_slot_keys or "/" in v:
+                    score = max(score, _path_score(v))
+            if score == 0:
+                for cand_m in re.findall(r"(?:~/|/)[A-Za-z0-9_.\-/]+", body):
+                    score = max(score, _path_score(cand_m))
+            if score > best_proj_score:
+                best_proj_score = score
+                best_proj = p
+                best_proj_scope = slugify(str(meta.get("scope") or "general"))
+
+    best_ent: Optional[Dict[str, Any]] = None
+    best_ent_score = 0
+    ent_path = repo_root / "01-state" / "entities.md"
+    if ent_path.exists():
+        for ent in _parse_entities_blocks(ent_path.read_text(encoding="utf-8", errors="replace")):
+            score = 0
+            for k, v, _, _ in ent["slots"]:
+                if k.lower() in path_slot_keys or "/" in v:
+                    score = max(score, _path_score(v))
+            if score == 0:
+                for cand_m in re.findall(r"(?:~/|/)[A-Za-z0-9_.\-/]+", ent["prose"]):
+                    score = max(score, _path_score(cand_m))
+            if score > best_ent_score:
+                best_ent_score = score
+                best_ent = ent
+
+    if best_proj is not None:
+        return best_proj, best_ent if best_ent_score > 0 else None, best_proj_scope
+    if best_ent is not None:
+        return None, best_ent, best_ent["scope"]
+    return None, None, None
+
+
+def render_cron_context(
+    repo_root: Path,
+    agent: Optional[str] = None,
+    now_override: Optional[dt.datetime] = None,
+) -> str:
+    """Ultra-lean (`<= 50` lines) heartbeat slice for scheduled autonomous timers."""
+    owner_tz = _resolve_owner_tz(repo_root)
+    ref_now = now_override.astimezone(owner_tz) if now_override else dt.datetime.now(owner_tz)
+    today = ref_now.strftime("%Y-%m-%d")
+
+    handoff_path = repo_root / "01-state" / "handoff.md"
+    _evict_expired_handoff_tasks(handoff_path, ref_now)
+    _, _, task_rows = _parse_handoff_workstreams_and_tasks(handoff_path, ref_now, DEFAULT_HANDOFF_TTL_DAYS)
+    parsed_tasks = [t for r in task_rows if (t := _parse_task_row(r)) is not None]
+    away_windows = [
+        t for t in parsed_tasks
+        if t["kind"].upper() == "AWAY" and (t["expires"] == "-" or t["expires"] >= today)
+    ]
+
+    automations = _parse_automations_file(repo_root / "01-state" / "automations.md")
+    if agent:
+        my_autos = [
+            a for a in automations
+            if a["status"].lower() in ("running", "transferring")
+            and _agent_matches_owner(a["active_runner"], agent)
+        ]
+    else:
+        my_autos = [a for a in automations if a["status"].lower() in ("running", "transferring")]
+
+    actionable_tasks: List[Dict[str, str]] = []
+    for t in parsed_tasks:
+        if t["kind"].upper() == "AWAY":
+            continue
+        suppressed, _ = _is_task_nudge_suppressed(t["nudge_state"], today)
+        if suppressed:
+            continue
+        if agent and t["steward"] != "-" and not _agent_matches_owner(t["steward"], agent):
+            continue
+        actionable_tasks.append(t)
+
+    ent_path = repo_root / "01-state" / "entities.md"
+    ops_entities = [
+        e for e in (
+            _parse_entities_blocks(ent_path.read_text(encoding="utf-8", errors="replace"))
+            if ent_path.exists()
+            else []
+        )
+        if e["scope"] == "ops"
+    ]
+
+    lines: List[str] = [
+        f"# KKAI Cron Heartbeat Slice (`today={today}`" + (f", `agent={agent}`)" if agent else ")"),
+        "> 🟢 常规绿灯巡检严禁写盘/Commit/Push；仅状态真实变更时落盘推送。",
+    ]
+    if away_windows:
+        for aw in away_windows[:2]:
+            lines.append(f"- ✈️ **[AWAY] 免打扰生效**: **{aw['title']}** (至 `{aw['expires']}`) — 暂停非紧急催办")
+    else:
+        lines.append("- 🏠 当前无 `[AWAY]` 外出免打扰限制")
+
+    lines.append(f"## 1. 执勤自动化任务 ({len(my_autos)})")
+    if my_autos:
+        for a in my_autos[:8]:
+            lines.append(f"- `{a['id']}` ({a['schedule']}, `{a['active_runner']}`): {a['title']} — {a['notes'][:45]}")
+    else:
+        lines.append("- *(无匹配的活跃自动化任务)*")
+
+    lines.append(f"## 2. 可提醒待办 ({len(actionable_tasks)} — 催办前必调 `kkai task nudge`)")
+    if actionable_tasks:
+        for t in actionable_tasks[:8]:
+            lines.append(f"- `{t['id']}` **{t['title']}** [`{t['nudge_state']}`, 期限:`{t['expires']}`]: {t['content'][:45]}")
+    else:
+        lines.append("- *(零待催办事项，保持静默)*")
+
+    if ops_entities:
+        lines.append("## 3. 运维节点关键槽位与红线 (`ops`)")
+        for ent in ops_entities[:6]:
+            kv = ", ".join(f"`{k}`={v[:32]}" for k, v, _, _ in ent["slots"][:5])
+            lines.append(f"- **{ent['title']}**: {kv or ent['prose'][:60]}")
+
+    if len(lines) > MAX_CRON_LINES:
+        lines = lines[: MAX_CRON_LINES - 1] + ["- *(已达 Cron 50 行硬上限)*"]
+    return "\n".join(lines) + "\n"
+
+
+def render_focused_context(
+    repo_root: Path,
+    cwd: Optional[str] = None,
+    scope: Optional[str] = None,
+    mode: str = "interactive",
+    agent: Optional[str] = None,
+    refresh: bool = False,
+    now_override: Optional[dt.datetime] = None,
+) -> str:
+    """
+    Assemble Role-Adaptive runtime context:
+      - `interactive` (default, <=160 lines): Narrow & deep (`CONTEXT.md` + matched project slots + domain lens,
+        omitting autonomous automation lock noise & unrelated life/health clutter when coding).
+      - `autonomous` (<=240 lines): Broad Steward Panorama (`00-lenses/steward.md` + optional `--agent` spotlight).
+      - `cron` (<=50 lines): Ultra-lean heartbeat slice (`[AWAY]` + owned automations + actionable tasks + ops slots).
+    """
+    eff_mode = (mode or "interactive").strip().lower()
+    if eff_mode == "cron":
+        return render_cron_context(repo_root, agent=agent, now_override=now_override)
+
+    ctx_path = repo_root / "CONTEXT.md"
+    if refresh or not ctx_path.exists() or eff_mode == "autonomous":
+        idx_d = build_catalog_and_stats(repo_root)
+        compile_hot_context(repo_root, idx_d, now_override=now_override)
+
+    if eff_mode == "autonomous":
+        steward_file = repo_root / "00-lenses" / "steward.md"
+        if not agent and steward_file.exists():
+            return steward_file.read_text(encoding="utf-8", errors="replace")
+        owner_tz = _resolve_owner_tz(repo_root)
+        ref_now = now_override.astimezone(owner_tz) if now_override else dt.datetime.now(owner_tz)
+        today = ref_now.strftime("%Y-%m-%d")
+        idx_d = build_catalog_and_stats(repo_root)
+        cool_cfg = _load_cooling_config(repo_root)
+        active_ws, _, task_rows = _parse_handoff_workstreams_and_tasks(
+            repo_root / "01-state" / "handoff.md", ref_now, cool_cfg["handoff_ttl_days"], cool_cfg["handoff_immunity_floor"]
+        )
+        parsed_tasks = [t for r in task_rows if (t := _parse_task_row(r)) is not None]
+        away_windows = [
+            t for t in parsed_tasks
+            if t["kind"].upper() == "AWAY" and (t["expires"] == "-" or t["expires"] >= today)
+        ]
+        automations_list = _parse_automations_file(repo_root / "01-state" / "automations.md")
+        ent_path = repo_root / "01-state" / "entities.md"
+        entities_list = (
+            _parse_entities_blocks(ent_path.read_text(encoding="utf-8", errors="replace"))
+            if ent_path.exists()
+            else []
+        )
+        proj_dir = repo_root / "01-state" / "projects"
+        active_projects: List[Dict[str, Any]] = []
+        if proj_dir.exists():
+            for p in sorted(proj_dir.glob("*.md")):
+                if p.name.startswith(".") or p.name.lower() == "readme.md":
+                    continue
+                pm, pb = parse_frontmatter(p.read_text(encoding="utf-8", errors="replace"))
+                if str(pm.get("status", "active")).lower() in RETIRED_STATUSES:
+                    continue
+                active_projects.append(
+                    {
+                        "path": str(p.relative_to(repo_root)),
+                        "slug": p.stem,
+                        "title": str(pm.get("title") or extract_first_heading(pb, p.stem)),
+                        "scope": slugify(str(pm.get("scope") or "general")),
+                        "slots": _parse_slots_table(pb),
+                        "summary": str(pm.get("summary") or p.stem),
+                    }
+                )
+        pending_inbox = [e for e in idx_d["entries"] if e["layer"] == "INBOX"]
+        stale_by_path = {e["path"]: list(e.get("stale_refs") or []) for e in idx_d["entries"] if e.get("stale_refs")}
+        s_lines = _build_steward_panorama_lines(
+            repo_root=repo_root,
+            now_iso=idx_d["stats"]["generated_at"],
+            today=today,
+            profile_path=repo_root / "01-state" / "profile.md",
+            away_windows=away_windows,
+            pending_inbox=pending_inbox,
+            stale_by_path=stale_by_path,
+            automations_list=automations_list,
+            active_ws=active_ws,
+            parsed_tasks=parsed_tasks,
+            entities_list=entities_list,
+            active_projects=active_projects,
+            agent_filter=agent,
+        )
+        return "\n".join(s_lines) + "\n"
+
+    # Default: `interactive` mode (<=160 lines, narrow & deep)
+    matched_proj: Optional[Path] = None
+    matched_ent: Optional[Dict[str, Any]] = None
+    inferred_scope: Optional[str] = None
+    if cwd:
+        matched_proj, matched_ent, inferred_scope = _match_cwd_to_project_or_entity(repo_root, cwd)
+
+    target_scope = slugify(scope) if scope else inferred_scope
+    if target_scope and not (repo_root / "00-lenses" / f"{target_scope}.md").exists():
+        norm_sc, _ = normalize_scope(target_scope, repo_root)
+        if (repo_root / "00-lenses" / f"{norm_sc}.md").exists():
+            target_scope = norm_sc
+
+    is_work_focus = bool(target_scope in ("dev", "ops", "work") and (matched_proj or matched_ent or scope))
+
+    kernel_lines = ctx_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    out_lines: List[str] = []
+    for ln in kernel_lines:
+        s_ln = ln.strip()
+        if re.match(r"^##\s+\d+\.\s+`?\.\/kkai`?", s_ln):
+            break
+        if is_work_focus and s_ln.startswith(("- 🤖 **活跃后台自动化", "- ✈️ **当前外出/免打扰期生效")):
+            continue
+        out_lines.append(ln)
+
+    if matched_proj and matched_proj.exists():
+        raw_p = matched_proj.read_text(encoding="utf-8", errors="replace")
+        p_meta, p_body = parse_frontmatter(raw_p)
+        p_title = str(p_meta.get("title") or matched_proj.stem)
+        rel_p = str(matched_proj.relative_to(repo_root))
+        out_lines.append(f"## 🎯 当前工作区聚焦项目: {p_title} (`{rel_p}`)")
+        slots = _parse_slots_table(p_body)
+        if slots:
+            out_lines.append(_render_slots_table(slots))
+        narr = re.split(r"\n##\s+历史演进记录", p_body)[0].strip()
+        narr = re.sub(r"^#\s+[^\n]+\n*", "", narr).strip()
+        narr = re.sub(r"##\s+核心事实槽位[^\n]*\n+(?:\|[^\n]*\n)+", "", narr).strip()
+        narr_lines = [ln for ln in narr.splitlines() if ln.strip()]
+        out_lines.extend(narr_lines[:14])
+        out_lines.append("")
+
+    elif matched_ent:
+        out_lines.append(f"## 🎯 当前工作区匹配实体: {matched_ent['title']}")
+        if matched_ent["slots"]:
+            out_lines.append(_render_slots_table(matched_ent["slots"]))
+        if matched_ent["prose"]:
+            out_lines.append(matched_ent["prose"][:200])
+        out_lines.append("")
+
+    if target_scope:
+        lens_path = repo_root / "00-lenses" / f"{target_scope}.md"
+        if lens_path.exists():
+            _, lens_body = parse_frontmatter(lens_path.read_text(encoding="utf-8", errors="replace"))
+            lens_lines = [
+                ln for ln in lens_body.splitlines()
+                if not ln.strip().startswith("> 返回全局内核")
+            ]
+            out_lines.append(f"## 🔍 聚焦域透镜 (`00-lenses/{target_scope}.md`)")
+            remaining_budget = max(10, MAX_FOCUSED_LINES - len(out_lines) - 2)
+            out_lines.extend(lens_lines[:remaining_budget])
+            if len(lens_lines) > remaining_budget:
+                out_lines.append(f"- *(完整域透镜见 [`00-lenses/{target_scope}.md`](./00-lenses/{target_scope}.md))*")
+
+    if len(out_lines) > MAX_FOCUSED_LINES:
+        out_lines = out_lines[: MAX_FOCUSED_LINES - 1] + [
+            f"- *(已达交互聚焦上下文 {MAX_FOCUSED_LINES} 行硬上限)*"
+        ]
+    return "\n".join(out_lines) + "\n"
+
+
+def cmd_context(args: argparse.Namespace, repo_root: Path) -> int:
+    ref_now = _effective_now(getattr(args, "now", None), repo_root)
+    txt = render_focused_context(
+        repo_root,
+        cwd=getattr(args, "cwd", None),
+        scope=getattr(args, "scope", None),
+        mode=getattr(args, "mode", "interactive") or "interactive",
+        agent=getattr(args, "agent", None),
+        refresh=bool(getattr(args, "refresh", False) or getattr(args, "now", None)),
+        now_override=ref_now if getattr(args, "now", None) else None,
+    )
+    print(txt, end="")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Inbox Capture with Resonance Tracking (`04-inbox/`)
+# ---------------------------------------------------------------------------
+
+def cmd_inbox_add(args: argparse.Namespace, repo_root: Path) -> int:
+    now = _effective_now(getattr(args, "now", None), repo_root)
+    today = now.strftime("%Y-%m-%d")
+    iso_now = _iso_ts(now)
+    slug = slugify(args.title)
+
+    safe_title, t_f = redact.redact_text(args.title)
+    safe_content, c_f = redact.redact_text(args.content)
+    redacted_total = sum(int(x["count"]) for x in t_f + c_f)
+    raw_scope = getattr(args, "scope", None) or "general"
+    scope, preserved_tag = normalize_scope(raw_scope, repo_root)
+    extra_tags_str = getattr(args, "tags", "") or ""
+    inbox_tags = [t.strip() for t in extra_tags_str.split(",") if t.strip()]
+    if preserved_tag and preserved_tag not in inbox_tags:
+        inbox_tags.append(preserved_tag)
+
+    target_layer_map = {
+        "decision": ("PLAYBOOK", f"02-playbooks/adr-{slug}.md"),
+        "adr": ("PLAYBOOK", f"02-playbooks/adr-{slug}.md"),
+        "insight": ("PLAYBOOK", f"02-playbooks/{slug}.md"),
+        "playbook": ("PLAYBOOK", f"02-playbooks/{slug}.md"),
+        "sop": ("PLAYBOOK", f"02-playbooks/{slug}.md"),
+        "rule": ("PLAYBOOK", f"02-playbooks/{slug}.md"),
+        "preference": ("STATE", "01-state/profile.md"),
+        "goal": ("STATE", "01-state/profile.md"),
+        "entity": ("STATE", "01-state/entities.md"),
+        "project": ("STATE", f"01-state/projects/{slug}.md"),
+        "task": ("STATE", "01-state/handoff.md"),
+    }
+    target_layer, proposed_file = target_layer_map.get(
+        args.type, ("PLAYBOOK", f"02-playbooks/{slug}.md")
+    )
+
+    inbox_dir = repo_root / "04-inbox"
+    inbox_dir.mkdir(parents=True, exist_ok=True)
+
+    # Check Inbox Resonance against existing pending candidates (with 6-hour multi-bot cooldown!)
+    new_tokens = set(_cjk_query_tokens(f"{safe_title} {safe_content}"))
+    for existing_p in sorted(inbox_dir.glob("*.md")):
+        if existing_p.name.startswith((".", "conflict-")):
+            continue
+        raw_ex = existing_p.read_text(encoding="utf-8", errors="replace")
+        ex_meta, ex_body = parse_frontmatter(raw_ex)
+        ex_title = str(ex_meta.get("title") or "")
+        ex_slug = slugify(ex_title)
+        ex_tokens = set(_cjk_query_tokens(f"{ex_title} {ex_body}"))
+        union_len = len(new_tokens | ex_tokens)
+        jaccard = (len(new_tokens & ex_tokens) / union_len) if union_len else 0.0
+        if ex_slug == slug or jaccard >= 0.55:
+            cur_mentions = int(ex_meta.get("mentions") or 1)
+            prev_ts_str = str(ex_meta.get("last_mentioned_at") or ex_meta.get("created_at") or "")
+            prev_dt = _parse_dt_safe(prev_ts_str)
+            elapsed_sec = (
+                (now.astimezone(dt.timezone.utc) - prev_dt.astimezone(dt.timezone.utc)).total_seconds()
+                if prev_dt is not None
+                else 999999.0
+            )
+            if 0.0 <= elapsed_sec < INBOX_RESONANCE_COOLDOWN_SEC:
+                updated_raw = _update_frontmatter_keys(
+                    raw_ex,
+                    {"updated_at": f'updated_at: "{iso_now}"'},
+                )
+                note = f"\n- `[{today}]` 群聊冷却期内补充 (`{args.source}`, <6h 不计入共振): {safe_content[:120]}"
+                updated_raw = updated_raw.rstrip() + note + "\n"
+                existing_p.write_text(updated_raw, encoding="utf-8")
+                idx_data = build_catalog_and_stats(repo_root)
+                compile_hot_context(repo_root, idx_data, now_override=now)
+                print(
+                    f"[kkai inbox] Merged into existing candidate (cooldown <6h, mentions unchanged={cur_mentions}): "
+                    f"{existing_p.relative_to(repo_root)}"
+                )
+                return 0
+
+            mentions = cur_mentions + 1
+            updated_raw = _update_frontmatter_keys(
+                raw_ex,
+                {
+                    "mentions": f"mentions: {mentions}",
+                    "last_mentioned_at": f'last_mentioned_at: "{iso_now}"',
+                    "updated_at": f'updated_at: "{iso_now}"',
+                },
+            )
+            note = f"\n- `[{today}]` 再次共振提及 (`{args.source}`): {safe_content[:120]}"
+            updated_raw = updated_raw.rstrip() + note + "\n"
+            existing_p.write_text(updated_raw, encoding="utf-8")
+            idx_data = build_catalog_and_stats(repo_root)
+            compile_hot_context(repo_root, idx_data, now_override=now)
+            print(
+                f"[kkai inbox] Resonated existing candidate (mentions={mentions}): "
+                f"{existing_p.relative_to(repo_root)}"
+            )
+            return 0
+
+    out_path = inbox_dir / f"{today}-{slug}.md"
+    if out_path.exists():
+        out_path = inbox_dir / f"{today}-{slug}-{now.strftime('%H%M%S')}.md"
+
+    yaml_title = safe_title.replace('"', '\\"')
+    src_conv = getattr(args, "source_conv", "") or "interactive-session"
+    tags_line = (
+        f"topic_tags: [{', '.join(json.dumps(t, ensure_ascii=False) for t in inbox_tags)}]"
+        if inbox_tags
+        else f'topic_tags: ["{args.type}"]'
+    )
+    md = "\n".join(
+        [
+            "---",
+            f'id: "candidate-{today}-{slug}"',
+            f"candidate_type: {args.type}",
+            f"target_layer: {target_layer}",
+            f'scope: "{scope}"',
+            f'proposed_target_file: "{proposed_file}"',
+            f'source: "{args.source}"',
+            f'source_conversation: "{src_conv}"',
+            f"confidence: {getattr(args, 'confidence', 'medium')}",
+            "status: pending",
+            "mentions: 1",
+            tags_line,
+            f'created_at: "{iso_now}"',
+            f'last_mentioned_at: "{iso_now}"',
+            f'updated_at: "{iso_now}"',
+            f"redacted_secrets: {redacted_total}",
+            f'title: "{yaml_title}"',
+            "---",
+            "",
+            f"# [Candidate {args.type.upper()}] {safe_title}",
+            "",
+            f"- **来源 Agent**: `{args.source}` | **域**: `{scope}`",
+            f"- **目标层级**: `{target_layer}` (`{proposed_file}`)",
+            f"- **置信度**: `{getattr(args, 'confidence', 'medium')}`",
+            "",
+            "## 候选内容正文",
+            "",
+            safe_content,
+            "",
+        ]
+    )
+    out_path.write_text(md, encoding="utf-8")
+    idx_data = build_catalog_and_stats(repo_root)
+    compile_hot_context(repo_root, idx_data, now_override=now)
+    print(f"[kkai inbox] Added candidate to: {out_path.relative_to(repo_root)}")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Living State Singletons, Slots & Fast-Path Admission (`remember`, `slot`, `touch`)
+# ---------------------------------------------------------------------------
+
+def _insert_entry_most_recent_first(main_part: str, new_block: str, item_type: str) -> str:
+    cleaned_lines: List[str] = []
+    for ln in main_part.splitlines():
+        if "*(空白待建立" in ln or "*(暂无活跃待办)*" in ln:
+            continue
+        cleaned_lines.append(ln)
+    cleaned = "\n".join(cleaned_lines).rstrip()
+
+    anchor_patterns: List[str] = []
+    if item_type == "goal":
+        anchor_patterns.append(r"(##\s+3\.\s+长期目标[^\n]*\n+)")
+    elif item_type == "preference":
+        anchor_patterns.append(r"(##\s+2\.\s+全局[^\n]*\n+)")
+    elif item_type == "entity":
+        anchor_patterns.append(r"(##\s+1\.\s+核心实体台账[^\n]*\n+)")
+
+    for pat in anchor_patterns:
+        m = re.search(pat, cleaned)
+        if m:
+            idx = m.end()
+            before = cleaned[:idx].rstrip()
+            after = cleaned[idx:].lstrip("\n")
+            return f"{before}\n\n{new_block}\n\n{after}" if after else f"{before}\n\n{new_block}"
+
+    m_head = re.match(r"^(?:---\n[\s\S]*?\n---\n+)?#\s+[^\n]+\n+(?:>[^\n]*\n+)*", cleaned)
+    if m_head:
+        idx = m_head.end()
+        before = cleaned[:idx].rstrip()
+        after = cleaned[idx:].lstrip("\n")
+        return f"{before}\n\n{new_block}\n\n{after}" if after else f"{before}\n\n{new_block}"
+
+    return f"{cleaned}\n\n{new_block}"
+
+
+def _upsert_singleton_state(
+    target_path: Path,
+    title: str,
+    content: str,
+    source: str,
+    today: str,
+    iso_now: str,
+    item_type: str,
+    scope: str = "general",
+    set_slots: Optional[List[Tuple[str, str]]] = None,
+    del_slots: Optional[List[str]] = None,
+    done: bool = False,
+    task_steward: str = "-",
+    task_expires: str = "-",
+    task_kind: str = "TODO",
+) -> None:
+    """
+    Upsert a preference, goal, entity (with Atomic Fact Slots!), or task into
+    `01-state/profile.md`, `01-state/entities.md`, or `01-state/handoff.md`.
+    """
+    if not target_path.exists():
+        return
+    raw = target_path.read_text(encoding="utf-8", errors="replace")
+
+    # Resolve canonical entity title early so entity_ts_<slug> tracks the canonical entity!
+    old_meta, _ = parse_frontmatter(raw)
+    matched_ent: Optional[Dict[str, Any]] = None
+    if item_type == "entity":
+        matched_ent = _find_matching_entity(_parse_entities_blocks(raw), title)
+    canonical_ent_title = matched_ent["title"] if matched_ent else title
+    ent_slug = slugify(canonical_ent_title)
+    ent_ts_key = f"entity_ts_{ent_slug.replace('-', '_')}"
+    eff_iso = iso_now
+    if item_type == "entity":
+        prev_ts = str(old_meta.get(ent_ts_key) or "")
+        if prev_ts and eff_iso <= prev_ts:
+            prev_dt = _parse_dt_safe(prev_ts)
+            if prev_dt:
+                eff_iso = _iso_ts(prev_dt + dt.timedelta(microseconds=10))
+        raw = _update_frontmatter_keys(
+            raw,
+            {
+                "updated_at": f'updated_at: "{eff_iso}"',
+                ent_ts_key: f'{ent_ts_key}: "{eff_iso}"',
+            },
+        )
+    else:
+        raw = _update_frontmatter_keys(raw, {"updated_at": f'updated_at: "{eff_iso}"'})
+
+    default_hist_header = (
+        "## 历史演进记录 (Bi-Temporal History)\n\n"
+        "| 生效起 (valid_from) | 生效止 (valid_until) | 变更说明 | 来源 Agent |\n"
+        "| :--- | :--- | :--- | :--- |"
+    )
+    main_part, existing_hist_rows = _split_history_table(raw)
+    is_handoff_file = target_path.name == "handoff.md"
+    hist_header = (
+        "## 历史演进记录 (Bi-Temporal History)\n\n"
+        "| 生效起 (valid_from) | 生效止 (valid_until) | 执勤 Agent | 阶段交接摘要 |\n"
+        "| :--- | :--- | :--- | :--- |"
+        if is_handoff_file
+        else default_hist_header
+    )
+
+    action_verb = "新增"
+    match_marker = f"{item_type}: {title}".replace("|", "/").lower()
+
+    if item_type == "task":
+        esc_title = title.replace("|", "\\|").replace("\n", " ").strip()
+        m_tasks = TASKS_SEC2_RE.search(main_part)
+        parsed_existing: List[Dict[str, str]] = []
+        if m_tasks:
+            for ln in m_tasks.group(2).splitlines():
+                pt = _parse_task_row(ln)
+                if pt:
+                    parsed_existing.append(pt)
+
+        if done:
+            action_verb = "完结"
+            removed_desc = esc_title
+            title_lower = title.strip().lower()
+            exact_idx = next(
+                (
+                    idx
+                    for idx, pt in enumerate(parsed_existing)
+                    if pt["id"].lower() == title_lower or pt["title"].lower() == title_lower
+                ),
+                None,
+            )
+            drop_idx = (
+                exact_idx
+                if exact_idx is not None
+                else next(
+                    (
+                        idx
+                        for idx, pt in enumerate(parsed_existing)
+                        if title_lower in pt["id"].lower() or title_lower in pt["title"].lower()
+                    ),
+                    None,
+                )
+            )
+            kept_rows: List[str] = []
+            for idx, pt in enumerate(parsed_existing):
+                if idx == drop_idx:
+                    removed_desc = f"{pt['id']} ({pt['title']})"
+                    continue
+                kept_rows.append(_format_task_row(pt))
+            if not kept_rows:
+                kept_rows.append(TASKS_EMPTY_ROW)
+            if m_tasks:
+                main_part = (
+                    main_part[: m_tasks.start()]
+                    + TASKS_SECTION_HEADER
+                    + "\n"
+                    + "\n".join(kept_rows)
+                    + "\n"
+                    + main_part[m_tasks.end() :]
+                )
+            match_marker = title.replace("|", "/").lower()
+            clean_summary = f"[待办完结] {removed_desc}".replace("|", "/")
+        else:
+            prefix = "AWAY" if task_kind.upper() == "AWAY" else "TASK"
+            task_id = f"{prefix}-{today.replace('-', '')}-{uuid.uuid4().hex[:4]}"
+            new_task = {
+                "id": task_id,
+                "title": title,
+                "kind": task_kind.upper() if task_kind else "TODO",
+                "steward": task_steward or "-",
+                "expires": task_expires or "-",
+                "nudge_state": "muted" if task_kind.upper() == "AWAY" else "nudges:0/2",
+                "content": content,
+            }
+            new_row = _format_task_row(new_task)
+            all_rows = [new_row] + [_format_task_row(pt) for pt in parsed_existing]
+            if m_tasks:
+                main_part = (
+                    main_part[: m_tasks.start()]
+                    + TASKS_SECTION_HEADER
+                    + "\n"
+                    + "\n".join(all_rows)
+                    + "\n"
+                    + main_part[m_tasks.end() :]
+                )
+            else:
+                main_part = main_part.rstrip() + "\n\n" + TASKS_SECTION_HEADER + "\n" + "\n".join(all_rows) + "\n"
+            clean_summary = f"新增 {new_task['kind'].lower()}: {title} ({task_id})".replace("|", "/")
+
+    elif item_type == "entity":
+        eff_title = canonical_ent_title
+        eff_scope = scope if scope != "general" else (matched_ent["scope"] if matched_ent else "general")
+        old_slots = matched_ent["slots"] if matched_ent else []
+        old_prose = matched_ent["prose"] if matched_ent else ""
+
+        new_slots, slot_notes = _apply_slot_mutations(
+            old_slots,
+            set_slots or [],
+            del_keys=del_slots or [],
+            today=today,
+            source=source,
+            entity_label=eff_title,
+        )
+        _echo_slot_diffs(slot_notes)
+        eff_prose = content.strip() if content.strip() else old_prose
+
+        block_parts = [f"### [{today}] {eff_title} (`source: {source}`, `scope: {eff_scope}`)"]
+        if new_slots:
+            block_parts.append("")
+            block_parts.append(_render_slots_table(new_slots))
+        if eff_prose:
+            block_parts.append("")
+            block_parts.append(eff_prose)
+        new_block = "\n".join(block_parts)
+
+        existing_pattern = re.compile(
+            rf"\n*###\s+\[[0-9-]{{10}}\]\s+{re.escape(eff_title)}\s+\(`source:[^)]+\)\n+[\s\S]*?(?=\n###\s+|\n##\s+|\Z)"
+        )
+        if existing_pattern.search(main_part):
+            main_part = existing_pattern.sub("", main_part, count=1).rstrip()
+            action_verb = "原地自升级"
+        main_part = _insert_entry_most_recent_first(main_part, new_block, "entity")
+        clean_summary = (
+            "; ".join(slot_notes) if (slot_notes and not content.strip()) else f"{action_verb} entity: {eff_title}"
+        ).replace("|", "/")
+
+    else:
+        new_block = f"### [{today}] {title} (`source: {source}`)\n\n{content.strip()}"
+        existing_pattern = re.compile(
+            rf"\n*###\s+\[[0-9-]{{10}}\]\s+{re.escape(title)}\s+\(`source:[^`]+`\)\n+[\s\S]*?(?=\n###\s+|\n##\s+|\Z)"
+        )
+        if existing_pattern.search(main_part):
+            main_part = existing_pattern.sub("", main_part, count=1).rstrip()
+            action_verb = "原地自升级"
+        main_part = _insert_entry_most_recent_first(main_part, new_block, item_type)
+        clean_summary = f"{action_verb} {item_type}: {title}".replace("|", "/")
+
+    updated_hist: List[str] = []
+    for h_row in existing_hist_rows:
+        if "| `present` |" in h_row and match_marker in h_row.lower():
+            updated_hist.append(h_row.replace("| `present` |", f"| `{today}` |"))
+        else:
+            updated_hist.append(h_row)
+
+    if is_handoff_file:
+        end_col = today if done else "present"
+        updated_hist.insert(0, f"| `{today}` | `{end_col}` | `{source}` | {clean_summary} |")
+    else:
+        end_tag = today if (item_type == "task" and done) else "present"
+        updated_hist.insert(0, f"| `{today}` | `{end_tag}` | {clean_summary} | `{source}` |")
+
+    updated_hist = updated_hist[:MAX_HISTORY_ROWS]
+    out_text = main_part.rstrip() + "\n\n" + hist_header + "\n" + "\n".join(updated_hist) + "\n"
+    target_path.write_text(out_text, encoding="utf-8")
+
+
+def _check_related_active_conflict(
+    repo_root: Path, title: str, layer: str, target_rel: str
+) -> None:
+    fts_path = repo_root / "99-system" / ".kkai_fts.db"
+    if not fts_path.exists():
+        return
+    q_tokens = _cjk_query_tokens(title)
+    if not q_tokens:
+        return
+    safe_q = " OR ".join(f'"{t}"' for t in q_tokens[:10])
+    try:
+        conn = sqlite3.connect(str(fts_path))
+        rows = conn.execute(
+            "SELECT path, title_disp FROM docs_fts "
+            "WHERE layer = ? AND status = 'active' AND docs_fts MATCH ? LIMIT 5",
+            (layer, safe_q),
+        ).fetchall()
+        conn.close()
+    except Exception:
+        return
+
+    q_set = set(q_tokens)
+    for r_path, r_title in rows:
+        if str(r_path) == target_rel:
+            continue
+        r_tokens = set(_cjk_query_tokens(str(r_title)))
+        overlap = len(q_set & r_tokens)
+        if overlap >= 2 or (len(q_set) > 0 and overlap / max(1, len(q_set)) >= 0.5):
+            r_slug = Path(str(r_path)).stem
+            print(
+                f"[kkai conflict-hint] Found related active {layer} doc: '{r_title}' ({r_path}). "
+                f"To upgrade in-place pass --slug \"{r_slug}\"; to retire run `./kkai supersede {r_path} --reason \"...\"`."
+            )
+            break
+
+
+def _infer_scope_from_wikilinks(repo_root: Path, body: str) -> Optional[str]:
+    links = extract_wikilinks(body)
+    if not links:
+        return None
+    proj_dir = repo_root / "01-state" / "projects"
+    if proj_dir.exists():
+        for lk in links:
+            p = proj_dir / f"{slugify(lk)}.md"
+            if p.exists():
+                m, _ = parse_frontmatter(p.read_text(encoding="utf-8", errors="replace"))
+                if m.get("scope"):
+                    return slugify(str(m["scope"]))
+    return None
+
+
+def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
+    """
+    Fast-Path Admission, Atomic Fact Slots, Scope Normalization & Security Guard (`v5.1`):
+    - Blocks suspected prompt-injection payloads before entering `01-state/` or `02-playbooks/`.
+    - `--untrusted` quarantines external email/web content into `04-inbox/` (`confidence: low`).
+    - Subjective `preference`/`goal` without `--confirmed-by-user` -> routed to `04-inbox/`.
+    - Normalizes scopes into the 9 Canonical Seed Scopes (preserving synonym tags & Auto-Mitosis).
+    """
+    now = _effective_now(getattr(args, "now", None), repo_root)
+    today = now.strftime("%Y-%m-%d")
+    iso_now = _iso_ts(now)
+    slug = slugify(getattr(args, "slug", None) or args.title)
+    mode = getattr(args, "mode", "upsert") or "upsert"
+    is_done = bool(getattr(args, "done", False))
+    is_untrusted = bool(getattr(args, "untrusted", False))
+    allow_new_scope = bool(getattr(args, "new_scope", False))
+
+    raw_slots_list = getattr(args, "slot", None) or []
+    set_slots = _parse_slot_assignments(raw_slots_list)
+    del_slots = [x.strip() for x in (getattr(args, "del_slot", None) or []) if x.strip()]
+
+    raw_body = args.content or ""
+    if getattr(args, "file", None):
+        f_src = Path(args.file).expanduser().resolve()
+        if not f_src.exists():
+            print(f"[kkai remember] Error: file not found: {f_src}", file=sys.stderr)
+            return 1
+        file_txt = f_src.read_text(encoding="utf-8", errors="replace").strip()
+        raw_body = f"{raw_body}\n\n{file_txt}".strip() if raw_body else file_txt
+
+    # Security Gate: Block prompt-injection / remote shell-pipe payloads!
+    inj_rule = _detect_prompt_injection(
+        args.title, raw_body, getattr(args, "tags", "") or "", "\n".join(raw_slots_list)
+    )
+    if inj_rule:
+        print(
+            f"[kkai security] BLOCKED suspected prompt injection payload ({inj_rule}).",
+            file=sys.stderr,
+        )
+        return 1
+
+    has_slot_ops = bool(set_slots or del_slots)
+    if not raw_body.strip() and not has_slot_ops:
+        if args.type == "task" and is_done:
+            raw_body = "已完成"
+        else:
+            print(
+                "[kkai remember] Error: must provide --content, --file, or --slot/--del-slot",
+                file=sys.stderr,
+            )
+            return 1
+
+    safe_title, t_f = redact.redact_text(args.title)
+    safe_content, c_f = redact.redact_text(raw_body)
+    safe_tags_str, tg_f = redact.redact_text(getattr(args, "tags", "") or "")
+    redacted_total = sum(int(x["count"]) for x in t_f + c_f + tg_f)
+
+    explicit_scope = getattr(args, "scope", None)
+    preserved_scope_tag: Optional[str] = None
+    if explicit_scope:
+        scope, preserved_scope_tag = normalize_scope(
+            explicit_scope, repo_root, allow_new=allow_new_scope
+        )
+    else:
+        inferred_sc = _infer_scope_from_wikilinks(repo_root, safe_content)
+        scope, preserved_scope_tag = (
+            normalize_scope(inferred_sc, repo_root) if inferred_sc else ("general", None)
+        )
+
+    # External Untrusted Content Quarantine (`--untrusted` -> `04-inbox/`, never State/Playbooks!)
+    if is_untrusted:
+        untrusted_tags = [t.strip() for t in safe_tags_str.split(",") if t.strip()]
+        if "untrusted-external" not in untrusted_tags:
+            untrusted_tags.insert(0, "untrusted-external")
+        if preserved_scope_tag and preserved_scope_tag not in untrusted_tags:
+            untrusted_tags.append(preserved_scope_tag)
+        inbox_ns = argparse.Namespace(
+            title=safe_title,
+            type=args.type,
+            source=args.source,
+            source_conv=getattr(args, "source_conv", "") or "untrusted-external-quarantine",
+            confidence="low",
+            content=safe_content or safe_title,
+            scope=scope,
+            tags=",".join(untrusted_tags),
+            now=getattr(args, "now", None),
+        )
+        print(
+            "[kkai security] External --untrusted input quarantined into 04-inbox/ (confidence=low, tag=untrusted-external)."
+        )
+        return cmd_inbox_add(inbox_ns, repo_root)
+
+    # Gate 3 Goldilocks Guardrail
+    if args.type in ("preference", "goal") and not getattr(args, "confirmed_by_user", False):
+        inbox_ns = argparse.Namespace(
+            title=safe_title,
+            type=args.type,
+            source=args.source,
+            source_conv=getattr(args, "source_conv", "") or "auto-guardrail-intercept",
+            confidence="medium",
+            content=safe_content or safe_title,
+            scope=scope,
+            tags=safe_tags_str,
+            now=getattr(args, "now", None),
+        )
+        print(
+            f"[kkai guardrail] Unconfirmed global memory (--type={args.type}) intercepted and routed to 04-inbox/. "
+            "(Pass --confirmed-by-user ONLY when explicitly approved by the user.)"
+        )
+        return cmd_inbox_add(inbox_ns, repo_root)
+
+    # Consolidated Living State Singletons
+    singleton_map = {
+        "preference": repo_root / "01-state" / "profile.md",
+        "goal": repo_root / "01-state" / "profile.md",
+        "entity": repo_root / "01-state" / "entities.md",
+        "task": repo_root / "01-state" / "handoff.md",
+    }
+    if args.type in singleton_map:
+        target_path = singleton_map[args.type]
+        if not target_path.exists():
+            print(f"[kkai remember] Error: missing state file: {target_path}", file=sys.stderr)
+            return 1
+        t_kind = "AWAY" if getattr(args, "away", False) else (getattr(args, "task_kind", None) or "TODO")
+        _upsert_singleton_state(
+            target_path=target_path,
+            title=safe_title,
+            content=safe_content,
+            source=args.source,
+            today=today,
+            iso_now=iso_now,
+            item_type=args.type,
+            scope=scope,
+            set_slots=set_slots,
+            del_slots=del_slots,
+            done=is_done,
+            task_steward=getattr(args, "steward", None) or "-",
+            task_expires=getattr(args, "expires", None) or "-",
+            task_kind=t_kind,
+        )
+        idx_data = build_catalog_and_stats(repo_root)
+        compile_hot_context(repo_root, idx_data, now_override=now)
+        print(
+            f"[kkai remember] Living State ({args.type}) upserted into {target_path.relative_to(repo_root)} "
+            "(CONTEXT.md & 00-lenses/ recompiled)"
+        )
+        return 0
+
+    # Collection Destinations: `01-state/projects/` or unified `02-playbooks/`
+    tags = [t.strip() for t in safe_tags_str.split(",") if t.strip()]
+    if args.type not in tags:
+        tags.insert(0, args.type)
+    if preserved_scope_tag and preserved_scope_tag not in tags:
+        tags.append(preserved_scope_tag)
+
+    if args.type in ("decision", "adr"):
+        target_dir = repo_root / "02-playbooks"
+        target_dir.mkdir(parents=True, exist_ok=True)
+        exact_adr_re = re.compile(rf"^adr-(\d+)-{re.escape(slug)}\.md$")
+        matching_adrs = sorted(
+            p for p in target_dir.iterdir() if p.is_file() and exact_adr_re.match(p.name)
+        )
+        if matching_adrs:
+            target_path = matching_adrs[-1]
+            old_m, _ = parse_frontmatter(target_path.read_text(encoding="utf-8", errors="replace"))
+            doc_id = str(old_m.get("id") or target_path.stem)
+        else:
+            existing_nums: List[int] = []
+            for p in target_dir.glob("adr-*.md"):
+                m_num = re.match(r"^adr-(\d+)(?:-|\.md$)", p.name)
+                if m_num:
+                    existing_nums.append(int(m_num.group(1)))
+            next_num = max(existing_nums, default=0) + 1
+            adr_num = f"{next_num:03d}"
+            target_path = target_dir / f"adr-{adr_num}-{slug}.md"
+            doc_id = f"adr-{adr_num}-{slug}"
+        layer = "PLAYBOOK"
+        kind = "adr"
+    elif args.type in ("playbook", "sop", "rule", "insight"):
+        target_dir = repo_root / "02-playbooks"
+        target_dir.mkdir(parents=True, exist_ok=True)
+        target_path = target_dir / f"{slug}.md"
+        layer = "PLAYBOOK"
+        kind = "insight" if args.type == "insight" else "sop"
+        doc_id = f"{kind}-{slug}"
+    elif args.type == "project":
+        target_dir = repo_root / "01-state" / "projects"
+        target_dir.mkdir(parents=True, exist_ok=True)
+        target_path = target_dir / f"{slug}.md"
+        layer = "STATE"
+        kind = "project"
+        doc_id = f"project-{slug}"
+    else:
+        target_dir = repo_root / "01-state"
+        target_dir.mkdir(parents=True, exist_ok=True)
+        target_path = target_dir / f"{args.type}-{slug}.md"
+        layer = "STATE"
+        kind = args.type
+        doc_id = f"{args.type}-{slug}"
+
+    is_upgrade = target_path.exists()
+    if not is_upgrade:
+        _check_related_active_conflict(
+            repo_root, safe_title, layer, str(target_path.relative_to(repo_root))
+        )
+
+    recorded_at_iso = iso_now
+    valid_from_date = today
+    history_rows: List[str] = []
+    final_slots: List[Tuple[str, str, str, str]] = []
+    final_narrative = safe_content
+    src_conv = getattr(args, "source_conv", None)
+
+    if is_upgrade:
+        old_raw = target_path.read_text(encoding="utf-8", errors="replace")
+        old_meta, old_body = parse_frontmatter(old_raw)
+        recorded_at_iso = str(old_meta.get("recorded_at") or iso_now)
+        valid_from_date = str(old_meta.get("valid_from") or today)
+        doc_id = str(old_meta.get("id") or doc_id)
+        if not explicit_scope and old_meta.get("scope"):
+            scope = slugify(str(old_meta["scope"]))
+        if not safe_tags_str.strip():
+            prev_tags = old_meta.get("topic_tags") or old_meta.get("tags") or []
+            if isinstance(prev_tags, str):
+                prev_tags = [t.strip() for t in prev_tags.split(",") if t.strip()]
+            for pt in prev_tags:
+                if str(pt).strip() and str(pt).strip() not in tags:
+                    tags.append(str(pt).strip())
+        if not src_conv and old_meta.get("source_conversation"):
+            src_conv = str(old_meta["source_conversation"])
+
+        # Preserve & mutate Atomic Fact Slots independently of narrative!
+        old_slots = _parse_slots_table(old_body)
+        final_slots, slot_notes = _apply_slot_mutations(
+            old_slots, set_slots, del_slots, today=today, source=args.source
+        )
+        _echo_slot_diffs(slot_notes)
+
+        # Isolate existing narrative cleanly (without slots table or history table)
+        old_active = re.split(r"\n##\s+历史演进记录", old_body)[0].strip()
+        old_active = re.sub(r"^#\s+[^\n]+\n*", "", old_active).strip()
+        old_active = re.sub(
+            r"##\s+核心事实槽位[^\n]*\n+(?:\|[^\n]*\n)+", "", old_active
+        ).strip()
+        old_active = re.sub(r"^##\s+项目背景与活跃正文[^\n]*\n*", "", old_active).strip()
+
+        if not safe_content.strip():
+            final_narrative = old_active
+        elif mode == "append" and old_active:
+            final_narrative = f"{old_active}\n\n### [{today}] 增量演进 (`{args.source}`)\n\n{safe_content}"
+        else:
+            final_narrative = safe_content
+
+        _, old_hist = _split_history_table(old_body)
+        for ln_s in old_hist:
+            history_rows.append(ln_s.replace("| `present` |", f"| `{today}` |"))
+
+        notes_to_log: List[str] = list(slot_notes)
+        if safe_content.strip():
+            notes_to_log.append(
+                f"原地自升级 ({mode}): {safe_content.replace(chr(10), ' ').strip()[:60]}"
+            )
+        change_note = "; ".join(notes_to_log).replace("|", "/") if notes_to_log else f"核对刷新 ({mode})"
+        history_rows.append(f"| `{today}` | `present` | {change_note} | `{args.source}` |")
+    else:
+        final_slots, slot_notes = _apply_slot_mutations(
+            [], set_slots, [], today=today, source=args.source
+        )
+        _echo_slot_diffs(slot_notes)
+        init_note = "初始准入写入 (`./kkai remember`)"
+        if slot_notes:
+            init_note += "; " + "; ".join(slot_notes)
+        history_rows.append(f"| `{today}` | `present` | {init_note.replace('|', '/')} | `{args.source}` |")
+
+    yaml_title = safe_title.replace('"', '\\"')
+    summary_src = final_narrative or " ".join(f"{k}={v}" for k, v, _, _ in final_slots) or safe_title
+    summary_line = summary_src.replace("\n", " ").strip()[:140].replace('"', '\\"')
+    tags_yaml = ", ".join(f'"{t}"' for t in tags)
+
+    fm_lines = [
+        "---",
+        f'id: "{doc_id}"',
+        f"layer: {layer}",
+        f"kind: {kind}",
+        f'scope: "{scope}"',
+        f'title: "{yaml_title}"',
+        "status: active",
+        "confidence: high",
+        f'source: "{args.source}"',
+    ]
+    if src_conv:
+        fm_lines.append(f'source_conversation: "{src_conv}"')
+    fm_lines.extend(
+        [
+            f'recorded_at: "{recorded_at_iso}"',
+            f'updated_at: "{iso_now}"',
+            f'valid_from: "{valid_from_date}"',
+            "valid_until: null",
+            f"topic_tags: [{tags_yaml}]",
+            f"redacted_secrets: {redacted_total}",
+            f'summary: "{summary_line}"',
+            "---",
+        ]
+    )
+
+    body_sections: List[str] = [*fm_lines, "", f"# {safe_title}"]
+    if final_slots:
+        body_sections.extend(
+            [
+                "",
+                "## 核心事实槽位 (Atomic Fact Slots)",
+                "",
+                _render_slots_table(final_slots),
+            ]
+        )
+    if final_narrative:
+        if args.type == "project" and final_slots:
+            body_sections.extend(["", "## 项目背景与活跃正文 (Project Narrative)"])
+        body_sections.extend(["", final_narrative])
+    body_sections.extend(
+        [
+            "",
+            "## 历史演进记录 (Bi-Temporal History)",
+            "",
+            "| 生效起 (valid_from) | 生效止 (valid_until) | 变更说明 | 来源 Agent |",
+            "| :--- | :--- | :--- | :--- |",
+            *history_rows[-MAX_HISTORY_ROWS:],
+            "",
+        ]
+    )
+
+    target_path.write_text("\n".join(body_sections), encoding="utf-8")
+    _promote_mitosis_scopes(repo_root)
+    final_meta, _ = parse_frontmatter(target_path.read_text(encoding="utf-8", errors="replace"))
+    eff_final_scope = str(final_meta.get("scope") or scope)
+    idx_data = build_catalog_and_stats(repo_root)
+    compile_hot_context(repo_root, idx_data, now_override=now)
+    action_str = f"Self-upgraded ({mode})" if is_upgrade else "Written"
+    print(
+        f"[kkai remember] {action_str} {layer}/{kind} (scope={eff_final_scope}): {target_path.relative_to(repo_root)} "
+        "(CONTEXT.md & 00-lenses/ recompiled)"
+    )
+    return 0
+
+
+def cmd_slot(args: argparse.Namespace, repo_root: Path) -> int:
+    """Dedicated Atomic Fact Slot editor (`./kkai slot <slug> --set k=v [--del k]`)."""
+    target_arg = args.target.strip()
+    target_slug = slugify(target_arg)
+    explicit_type = getattr(args, "type", None)
+
+    resolved_type = explicit_type
+    resolved_title = target_arg
+    resolved_slug: Optional[str] = target_slug
+
+    ent_path = repo_root / "01-state" / "entities.md"
+    ents = (
+        _parse_entities_blocks(ent_path.read_text(encoding="utf-8", errors="replace"))
+        if ent_path.exists()
+        else []
+    )
+
+    if resolved_type == "entity":
+        hit = _find_matching_entity(ents, target_arg)
+        if hit:
+            resolved_title = hit["title"]
+        elif target_slug == "connected-agents":
+            resolved_title = "Connected Agents"
+    elif resolved_type == "project":
+        proj_candidate = repo_root / "01-state" / "projects" / f"{target_slug}.md"
+        if proj_candidate.exists():
+            m, _ = parse_frontmatter(proj_candidate.read_text(encoding="utf-8", errors="replace"))
+            resolved_title = str(m.get("title") or target_arg)
+    else:
+        proj_candidate = repo_root / "01-state" / "projects" / f"{target_slug}.md"
+        if proj_candidate.exists():
+            resolved_type = "project"
+            m, _ = parse_frontmatter(proj_candidate.read_text(encoding="utf-8", errors="replace"))
+            resolved_title = str(m.get("title") or target_arg)
+        else:
+            hit = _find_matching_entity(ents, target_arg)
+            if hit:
+                resolved_type = "entity"
+                resolved_title = hit["title"]
+            elif target_slug == "connected-agents":
+                resolved_type = "entity"
+                resolved_title = "Connected Agents"
+            else:
+                resolved_type = "project"
+
+    rem_ns = argparse.Namespace(
+        title=resolved_title,
+        type=resolved_type,
+        slug=resolved_slug if resolved_type == "project" else None,
+        mode="upsert",
+        source=args.source,
+        tags="",
+        content="",
+        file=None,
+        scope=getattr(args, "scope", None),
+        slot=getattr(args, "set_slot", None) or [],
+        del_slot=getattr(args, "del_slot", None) or [],
+        confirmed_by_user=True,
+        done=False,
+        untrusted=False,
+        new_scope=False,
+        now=getattr(args, "now", None),
+    )
+    return cmd_remember(rem_ns, repo_root)
+
+
+# ---------------------------------------------------------------------------
+# Exclusive Automation Registry (`./kkai automation`) & Prospective Tasks (`./kkai task`)
+# ---------------------------------------------------------------------------
+
+def cmd_automation(args: argparse.Namespace, repo_root: Path) -> int:
+    action = args.auto_action
+    now = _effective_now(getattr(args, "now", None), repo_root)
+    today = now.strftime("%Y-%m-%d")
+    iso_now = _iso_ts(now)
+    auto_path = repo_root / "01-state" / "automations.md"
+
+    if action == "list":
+        items = _parse_automations_file(auto_path)
+        if not items:
+            print("[kkai automation] No background automations registered.")
+            return 0
+        print(f"[kkai automation] Registered automations ({len(items)}):")
+        for a in items:
+            print(
+                f"  - [{a['status']}] {a['id']} | runner={a['active_runner']} | "
+                f"schedule={a['schedule']} | trigger={a['host_trigger']} | {a['title']} ({a['notes']})"
+            )
+        return 0
+
+    _ensure_automations_file(auto_path, today, iso_now)
+    raw = auto_path.read_text(encoding="utf-8", errors="replace")
+    main_part, hist_rows = _split_history_table(raw)
+    items = _parse_automations_file(auto_path)
+
+    target_id = slugify(args.id)
+    existing = next((x for x in items if x["id"].lower() == target_id.lower()), None)
+
+    if action == "set":
+        runner = (args.runner or "").strip()
+        if not runner:
+            print("[kkai automation] Error: --runner is required for 'set'", file=sys.stderr)
+            return 1
+        inj = _detect_prompt_injection(
+            args.id, getattr(args, "title", "") or "", getattr(args, "notes", "") or "", runner
+        )
+        if inj:
+            print(f"[kkai security] BLOCKED suspected prompt injection payload ({inj}).", file=sys.stderr)
+            return 1
+
+        handoff_alert: Optional[str] = None
+        if existing:
+            old_runner = existing["active_runner"]
+            old_trigger = existing["host_trigger"]
+            old_status = existing["status"].lower()
+            if old_status in ("running", "transferring") and old_runner.lower() != runner.lower():
+                if not getattr(args, "force_takeover", False):
+                    print(
+                        f"[kkai automation] BLOCKED: '{existing['id']}' is already exclusively claimed by "
+                        f"active_runner='{old_runner}' (host_trigger='{old_trigger}'). Do NOT duplicate! "
+                        "Pass --force-takeover ONLY when user explicitly ordered handoff.",
+                        file=sys.stderr,
+                    )
+                    return 1
+                handoff_alert = (
+                    f"[kkai automation] ⚠️ HANDOFF ALERT: Transferred '{existing['id']}' from '{old_runner}' "
+                    f"(host_trigger: '{old_trigger}') to '{runner}'. Ensure old timer on '{old_trigger}' is stopped to prevent double execution!"
+                )
+
+        eff_title, _ = redact.redact_text(
+            getattr(args, "title", None) or (existing["title"] if existing else target_id)
+        )
+        eff_sched, _ = redact.redact_text(
+            getattr(args, "schedule", None) or (existing["schedule"] if existing else "custom")
+        )
+        eff_trig, _ = redact.redact_text(
+            getattr(args, "host_trigger", None) or (existing["host_trigger"] if existing else "agent-scheduler")
+        )
+        eff_notes, _ = redact.redact_text(
+            getattr(args, "notes", None) if getattr(args, "notes", None) is not None else (existing["notes"] if existing else "-")
+        )
+        eff_status = getattr(args, "status", None) or "running"
+
+        new_entry = {
+            "id": existing["id"] if existing else target_id,
+            "title": eff_title,
+            "schedule": eff_sched,
+            "host_trigger": eff_trig,
+            "active_runner": runner,
+            "status": eff_status,
+            "updated": today,
+            "notes": eff_notes or "-",
+        }
+        new_items = [new_entry] + [x for x in items if x["id"].lower() != target_id.lower()]
+        hist_summary = (
+            f"[移交接管] {new_entry['id']}: {existing['active_runner']}({existing['host_trigger']}) -> {runner}({eff_trig})"
+            if handoff_alert and existing
+            else f"{'更新' if existing else '登记'}自动化锁 {new_entry['id']}: runner={runner}, status={eff_status}, schedule={eff_sched}"
+        ).replace("|", "/")
+        src_actor = runner
+
+    elif action == "pause":
+        if not existing:
+            print(f"[kkai automation] Error: automation id not found: {target_id}", file=sys.stderr)
+            return 1
+        existing["status"] = "paused"
+        existing["updated"] = today
+        new_items = items
+        src_actor = getattr(args, "source", None) or "cli-agent"
+        hist_summary = f"[暂停] {existing['id']} (runner={existing['active_runner']})".replace("|", "/")
+        handoff_alert = None
+
+    elif action == "remove":
+        if not existing:
+            print(f"[kkai automation] Error: automation id not found: {target_id}", file=sys.stderr)
+            return 1
+        new_items = [x for x in items if x["id"].lower() != target_id.lower()]
+        src_actor = getattr(args, "source", None) or "cli-agent"
+        hist_summary = f"[注销移除] {existing['id']} (原 runner={existing['active_runner']})".replace("|", "/")
+        handoff_alert = None
+    else:
+        return 1
+
+    rendered_rows = [_format_automation_row(x) for x in new_items] or [AUTOMATIONS_EMPTY_ROW]
+    sec_re = re.compile(
+        r"(##\s+1\.[^\n]*\n+(?:\|[^\n]*\n\|[^\n]*\n))([\s\S]*?)(?=\n##\s+|\Z)"
+    )
+    m_sec = sec_re.search(main_part)
+    if m_sec:
+        updated_main = (
+            main_part[: m_sec.start()]
+            + m_sec.group(1)
+            + "\n".join(rendered_rows)
+            + "\n"
+            + main_part[m_sec.end() :]
+        )
+    else:
+        updated_main = main_part
+    updated_main = _update_frontmatter_keys(updated_main, {"updated_at": f'updated_at: "{iso_now}"'})
+
+    end_col = today if action == "remove" else "present"
+    new_hist = [f"| `{today}` | `{end_col}` | {hist_summary} | `{src_actor}` |"] + hist_rows
+    new_hist = new_hist[:MAX_HISTORY_ROWS]
+    hist_header = (
+        "## 历史演进记录 (Bi-Temporal History)\n\n"
+        "| 生效起 (valid_from) | 生效止 (valid_until) | 变更说明 | 来源 Agent |\n"
+        "| :--- | :--- | :--- | :--- |"
+    )
+    auto_path.write_text(
+        updated_main.rstrip() + "\n\n" + hist_header + "\n" + "\n".join(new_hist) + "\n",
+        encoding="utf-8",
+    )
+    idx_data = build_catalog_and_stats(repo_root)
+    compile_hot_context(repo_root, idx_data, now_override=now)
+    if handoff_alert:
+        print(handoff_alert)
+    else:
+        print(f"[kkai automation] {action.upper()} succeeded for '{target_id}' in 01-state/automations.md")
+    return 0
+
+
+def _locate_task_index(tasks: List[Dict[str, str]], target: str) -> Optional[int]:
+    t_low = target.strip().lower()
+    for idx, t in enumerate(tasks):
+        if t["id"].lower() == t_low or t["title"].lower() == t_low:
+            return idx
+    partial = [
+        idx for idx, t in enumerate(tasks)
+        if t_low in t["id"].lower() or t_low in t["title"].lower()
+    ]
+    if len(partial) == 1:
+        return partial[0]
+    return None
+
+
+def cmd_task(args: argparse.Namespace, repo_root: Path) -> int:
+    action = args.task_action
+    now = _effective_now(getattr(args, "now", None), repo_root)
+    today = now.strftime("%Y-%m-%d")
+    iso_now = _iso_ts(now)
+    handoff_path = repo_root / "01-state" / "handoff.md"
+
+    if action == "add":
+        expires_val = (getattr(args, "expires", None) or "-").strip()
+        if expires_val != "-" and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", expires_val):
+            print(f"[kkai task] Error: --expires must be YYYY-MM-DD (got {expires_val!r})", file=sys.stderr)
+            return 1
+        t_kind = "AWAY" if getattr(args, "away", False) else (getattr(args, "kind", None) or "TODO")
+        rem_ns = argparse.Namespace(
+            title=args.title,
+            type="task",
+            scope="general",
+            slug=None,
+            mode="upsert",
+            source=getattr(args, "source", None) or "cli-agent",
+            tags="",
+            content=getattr(args, "content", None) or args.title,
+            file=None,
+            slot=[],
+            del_slot=[],
+            confirmed_by_user=True,
+            done=False,
+            untrusted=False,
+            new_scope=False,
+            steward=getattr(args, "steward", None) or "-",
+            expires=expires_val,
+            away=bool(getattr(args, "away", False)),
+            task_kind=t_kind,
+            now=getattr(args, "now", None),
+        )
+        return cmd_remember(rem_ns, repo_root)
+
+    if not handoff_path.exists():
+        print("[kkai task] Error: 01-state/handoff.md not found.", file=sys.stderr)
+        return 1
+
+    _evict_expired_handoff_tasks(handoff_path, now)
+    raw = handoff_path.read_text(encoding="utf-8", errors="replace")
+    main_part, hist_rows = _split_history_table(raw)
+    m_sec2 = TASKS_SEC2_RE.search(main_part)
+    tasks: List[Dict[str, str]] = []
+    if m_sec2:
+        for ln in m_sec2.group(2).splitlines():
+            pt = _parse_task_row(ln)
+            if pt:
+                tasks.append(pt)
+
+    if action == "list":
+        if not tasks:
+            print("[kkai task] No active schedule/tasks.")
+            return 0
+        print(f"[kkai task] Active schedule & tasks ({len(tasks)}, today={today}):")
+        for t in tasks:
+            print(
+                f"  - [{t['kind']}] {t['id']} | {t['title']} | steward={t['steward']} | "
+                f"expires={t['expires']} | {t['nudge_state']} | {t['content']}"
+            )
+        return 0
+
+    if action == "done":
+        rem_done = argparse.Namespace(
+            title=args.target,
+            type="task",
+            scope="general",
+            slug=None,
+            mode="upsert",
+            source=getattr(args, "source", None) or "cli-agent",
+            tags="",
+            content="已完成",
+            file=None,
+            slot=[],
+            del_slot=[],
+            confirmed_by_user=True,
+            done=True,
+            untrusted=False,
+            new_scope=False,
+            now=getattr(args, "now", None),
+        )
+        return cmd_remember(rem_done, repo_root)
+
+    idx = _locate_task_index(tasks, args.target)
+    if idx is None:
+        print(f"[kkai task] Error: task not found or ambiguous: {args.target}", file=sys.stderr)
+        return 1
+
+    target_task = tasks[idx]
+    actor = getattr(args, "source", None) or "cli-agent"
+    rc_out = 0
+
+    if action == "nudge":
+        cur_ns = target_task["nudge_state"]
+        suppressed, reason = _is_task_nudge_suppressed(cur_ns, today)
+        if suppressed:
+            if _nudge_count_from_state(cur_ns) >= 2 and cur_ns.lower() != "muted":
+                target_task["nudge_state"] = "muted"
+                hist_note = f"[催办封顶静默] {target_task['id']} 已达 2/2 上限自动转为 muted"
+            else:
+                print(
+                    f"[kkai task] SUPPRESSED: Task '{target_task['id']}' is muted/snoozed or hit 2-strike cap ({reason}). Do NOT nag the user!"
+                )
+                return 1
+            rc_out = 1
+            msg_out = (
+                f"[kkai task] SUPPRESSED: Task '{target_task['id']}' is muted/snoozed or hit 2-strike cap (2/2). Do NOT nag the user!"
+            )
+        else:
+            new_cnt = _nudge_count_from_state(cur_ns) + 1
+            if new_cnt >= 2:
+                target_task["nudge_state"] = "nudges:2/2(MAX)"
+                msg_out = f"[kkai task] Nudge #2/2 (FINAL) recorded for '{target_task['id']}' (remaining budget: 0 — 2-strike cap reached)"
+            else:
+                target_task["nudge_state"] = f"nudges:{new_cnt}/2"
+                msg_out = f"[kkai task] Nudge #{new_cnt}/2 recorded for '{target_task['id']}' (remaining budget: {2 - new_cnt})"
+            hist_note = f"[催办计数] {target_task['id']} ({target_task['title']}) -> {target_task['nudge_state']}"
+
+    elif action == "snooze":
+        until_val = (args.until or "").strip()
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", until_val):
+            print(f"[kkai task] Error: --until must be YYYY-MM-DD (got {until_val!r})", file=sys.stderr)
+            return 1
+        target_task["nudge_state"] = f"snooze:{until_val}"
+        hist_note = f"[延后提醒] {target_task['id']} ({target_task['title']}) -> snooze:{until_val}"
+        msg_out = f"[kkai task] Snoozed '{target_task['id']}' until {until_val}"
+
+    elif action == "mute":
+        target_task["nudge_state"] = "muted"
+        hist_note = f"[静默免催] {target_task['id']} ({target_task['title']}) -> muted"
+        msg_out = f"[kkai task] Muted '{target_task['id']}' permanently (no further nudges)"
+    else:
+        return 1
+
+    rendered_tasks = [_format_task_row(t) for t in tasks] or [TASKS_EMPTY_ROW]
+    if m_sec2:
+        updated_main = (
+            main_part[: m_sec2.start()]
+            + TASKS_SECTION_HEADER
+            + "\n"
+            + "\n".join(rendered_tasks)
+            + "\n"
+            + main_part[m_sec2.end() :]
+        )
+    else:
+        updated_main = main_part
+    updated_main = _update_frontmatter_keys(updated_main, {"updated_at": f'updated_at: "{iso_now}"'})
+
+    new_hist = [f"| `{today}` | `present` | `{actor}` | {hist_note.replace('|', '/')} |"] + hist_rows
+    new_hist = new_hist[:MAX_HISTORY_ROWS]
+    hist_header = (
+        "## 历史演进记录 (Bi-Temporal History)\n\n"
+        "| 生效起 (valid_from) | 生效止 (valid_until) | 执勤 Agent | 阶段交接摘要 |\n"
+        "| :--- | :--- | :--- | :--- |"
+    )
+    handoff_path.write_text(
+        updated_main.rstrip() + "\n\n" + hist_header + "\n" + "\n".join(new_hist) + "\n",
+        encoding="utf-8",
+    )
+    idx_data = build_catalog_and_stats(repo_root)
+    compile_hot_context(repo_root, idx_data, now_override=now)
+    print(msg_out)
+    return rc_out
+
+
+def cmd_touch(args: argparse.Namespace, repo_root: Path) -> int:
+    """Acknowledge review / clear STALE_REF on a project or playbook by bumping `updated_at`."""
+    now = _effective_now(getattr(args, "now", None), repo_root)
+    today = now.strftime("%Y-%m-%d")
+    iso_now = _iso_ts(now)
+
+    doc_path = Path(args.path)
+    if not doc_path.is_absolute():
+        doc_path = (repo_root / args.path).resolve()
+    if not doc_path.exists():
+        print(f"[kkai touch] Error: file not found: {args.path}", file=sys.stderr)
+        return 1
+
+    raw = doc_path.read_text(encoding="utf-8", errors="replace")
+    updated = _update_frontmatter_keys(raw, {"updated_at": f'updated_at: "{iso_now}"'})
+    if "## 历史演进记录" in updated:
+        updated = updated.rstrip() + f"\n| `{today}` | `present` | 核对关联实体参数 (STALE_REF cleared) | `{args.source}` |\n"
+    doc_path.write_text(updated, encoding="utf-8")
+    idx_data = build_catalog_and_stats(repo_root)
+    compile_hot_context(repo_root, idx_data, now_override=now)
+    print(f"[kkai touch] Refreshed timestamp & cleared STALE_REF for {doc_path.relative_to(repo_root)}")
+    return 0
+
+
+def cmd_promote(args: argparse.Namespace, repo_root: Path) -> int:
+    inbox_dir = repo_root / "04-inbox"
+    target_arg = args.candidate.strip()
+    candidate_path = Path(target_arg)
+    if not candidate_path.is_absolute():
+        if (repo_root / target_arg).exists():
+            candidate_path = repo_root / target_arg
+        elif (inbox_dir / target_arg).exists():
+            candidate_path = inbox_dir / target_arg
+        else:
+            all_candidates = sorted(inbox_dir.glob("*.md"))
+            id_matches = [
+                p
+                for p in all_candidates
+                if str(parse_frontmatter(p.read_text(encoding="utf-8", errors="replace"))[0].get("id", "")).lower()
+                == target_arg.lower()
+            ]
+            if len(id_matches) == 1:
+                candidate_path = id_matches[0]
+            else:
+                matches = [p for p in all_candidates if target_arg.lower() in p.name.lower()]
+                if not matches:
+                    print(f"[kkai promote] Error: candidate not found in 04-inbox/: {target_arg}", file=sys.stderr)
+                    return 1
+                if len(matches) > 1:
+                    print(
+                        f"[kkai promote] Error: ambiguous candidate '{target_arg}' matched {len(matches)} files. "
+                        "Specify exact filename:",
+                        file=sys.stderr,
+                    )
+                    for mp in matches:
+                        print(f"  - {mp.name}", file=sys.stderr)
+                    return 1
+                candidate_path = matches[0]
+
+    if not candidate_path.exists():
+        print(f"[kkai promote] Error: file does not exist: {candidate_path}", file=sys.stderr)
+        return 1
+
+    raw = candidate_path.read_text(encoding="utf-8", errors="replace")
+    meta, body = parse_frontmatter(raw)
+    c_type = args.type or str(meta.get("candidate_type") or "insight")
+    c_title = str(meta.get("title") or candidate_path.stem)
+    c_source = args.source or str(meta.get("source") or "promoted-inbox")
+    c_scope = str(meta.get("scope") or "general")
+    orig_tags = meta.get("topic_tags") or meta.get("tags") or []
+    if isinstance(orig_tags, str):
+        orig_tags = [t.strip() for t in orig_tags.split(",") if t.strip()]
+    merged_tags = [t for t in orig_tags if t != "untrusted-external"]
+    if "promoted" not in merged_tags:
+        merged_tags.append("promoted")
+    src_conv = str(meta.get("source_conversation") or "")
+
+    m_body = re.search(r"##\s+候选内容正文\s*\n+([\s\S]*)", body)
+    clean_body = m_body.group(1).strip() if m_body else body.strip()
+
+    rem_ns = argparse.Namespace(
+        title=c_title,
+        type=c_type,
+        source=c_source,
+        source_conv=src_conv,
+        scope=c_scope,
+        tags=",".join(merged_tags),
+        content=clean_body,
+        file=None,
+        slug=None,
+        mode="upsert",
+        slot=[],
+        del_slot=[],
+        confirmed_by_user=True,
+        done=False,
+        untrusted=False,
+        new_scope=False,
+        now=getattr(args, "now", None),
+    )
+    rc = cmd_remember(rem_ns, repo_root)
+    if rc == 0:
+        rel_c = candidate_path.relative_to(repo_root)
+        candidate_path.unlink()
+        idx_data = build_catalog_and_stats(repo_root)
+        compile_hot_context(repo_root, idx_data)
+        print(f"[kkai promote] Promoted and cleaned up inbox candidate: {rel_c}")
+    return rc
+
+
+def cmd_supersede(args: argparse.Namespace, repo_root: Path) -> int:
+    now = _effective_now(getattr(args, "now", None), repo_root)
+    today = now.strftime("%Y-%m-%d")
+    iso_now = _iso_ts(now)
+
+    doc_path = Path(args.path)
+    if not doc_path.is_absolute():
+        doc_path = (repo_root / args.path).resolve()
+    if not doc_path.exists():
+        print(f"[kkai supersede] Error: file not found: {args.path}", file=sys.stderr)
+        return 1
+
+    raw = doc_path.read_text(encoding="utf-8", errors="replace")
+    meta, _ = parse_frontmatter(raw)
+
+    if meta.get("locked") is True and not getattr(args, "force_unlock", False):
+        print(
+            f"[kkai supersede] REFUSED: {args.path} has `locked: true` protection. "
+            "Pass `--force-unlock` only when explicitly authorized by the user.",
+            file=sys.stderr,
+        )
+        return 1
+
+    new_status = args.status or "superseded"
+    safe_reason, _ = redact.redact_text(args.reason)
+    safe_by = ""
+    if getattr(args, "by", None):
+        safe_by, _ = redact.redact_text(args.by)
+
+    has_frontmatter = raw.startswith("---\n") and raw.find("\n---\n", 4) != -1
+    if has_frontmatter:
+        updates = {
+            "status": f"status: {new_status}",
+            "updated_at": f'updated_at: "{iso_now}"',
+            "valid_until": f'valid_until: "{today}"',
+        }
+        if safe_by:
+            updates["superseded_by"] = f'superseded_by: "{safe_by}"'
+        raw_updated = _update_frontmatter_keys(raw, updates)
+    else:
+        rel_p = str(doc_path.relative_to(repo_root)) if doc_path.is_relative_to(repo_root) else doc_path.name
+        layer = classify_layer(rel_p)
+        inferred_title = extract_first_heading(raw, doc_path.stem).replace('"', '\\"')
+        fm_lines = [
+            "---",
+            f'id: "{doc_path.stem}"',
+            f"layer: {layer}",
+            f'title: "{inferred_title}"',
+            f"status: {new_status}",
+            f'source: "{args.source}"',
+            f'recorded_at: "{iso_now}"',
+            f'updated_at: "{iso_now}"',
+            f'valid_until: "{today}"',
+        ]
+        if safe_by:
+            fm_lines.append(f'superseded_by: "{safe_by}"')
+        fm_lines.append("---")
+        raw_updated = "\n".join(fm_lines) + "\n\n" + raw
+
+    m_hist = re.search(r"(\n##\s+历史演进记录[\s\S]*)", raw_updated)
+    by_clause = f" (被 `{safe_by}` 替代)" if safe_by else ""
+    reason_clean = f"状态变更为 `{new_status}`{by_clause}: {safe_reason}".replace("|", "/")
+    hist_row = f"| `{today}` | `{today}` | {reason_clean} | `{args.source}` |\n"
+
+    if m_hist:
+        head_part = raw_updated[: m_hist.start()]
+        hist_part = m_hist.group(1).replace("| `present` |", f"| `{today}` |")
+        raw_updated = head_part + hist_part.rstrip() + "\n" + hist_row
+    else:
+        raw_updated = (
+            raw_updated.rstrip()
+            + "\n\n## 历史演进记录 (Bi-Temporal History)\n\n"
+            + "| 生效起 (valid_from) | 生效止 (valid_until) | 变更说明 | 来源 Agent |\n"
+            + "| :--- | :--- | :--- | :--- |\n"
+            + hist_row
+        )
+
+    doc_path.write_text(raw_updated, encoding="utf-8")
+    idx_data = build_catalog_and_stats(repo_root)
+    compile_hot_context(repo_root, idx_data, now_override=now)
+    rel_disp = doc_path.relative_to(repo_root) if doc_path.is_relative_to(repo_root) else doc_path
+    print(
+        f"[kkai supersede] Marked {rel_disp} as status={new_status} "
+        "(evicted from CONTEXT.md & 00-lenses/, preserved in search catalog)"
+    )
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Passive Capture (`./kkai pulse`) & Sleep-Time Metabolism (`./kkai consolidate`)
+# ---------------------------------------------------------------------------
+
+def cmd_pulse(args: argparse.Namespace, repo_root: Path) -> int:
+    """
+    Zero-Friction Passive Capture (`./kkai pulse`):
+    - Rule A2: Objective progress is captured & updated silently; subjective preferences go ONLY to `04-inbox/`.
+    - Reads git commit/branch/changed files from `--cwd` if `--summary` is omitted.
+    - Matched project/workstream: updates project's `last_pulse` slot and upserts `01-state/handoff.md`.
+    - Unknown workspace without `--focus`: stages low-confidence session pulse into `04-inbox/`.
+    """
+    now = _effective_now(getattr(args, "now", None), repo_root)
+    today = now.strftime("%Y-%m-%d")
+    source = getattr(args, "source", None) or "pulse-hook"
+
+    # Optional subjective observation -> NEVER touch profile.md; always route to 04-inbox/
+    cand_pref = getattr(args, "candidate_pref", None)
+    if cand_pref and cand_pref.strip():
+        inbox_ns = argparse.Namespace(
+            title=f"观测到的偏好信号: {cand_pref.strip()[:36]}",
+            type="preference",
+            source=source,
+            source_conv="passive-pulse",
+            confidence="low",
+            content=cand_pref.strip(),
+            scope=getattr(args, "scope", None) or "general",
+            tags="",
+            now=getattr(args, "now", None),
+        )
+        cmd_inbox_add(inbox_ns, repo_root)
+
+    cwd_str = getattr(args, "cwd", None) or os.getcwd()
+    cwd_path = Path(cwd_str).expanduser().resolve()
+    raw_summary = (getattr(args, "summary", None) or "").strip()
+    raw_files = (getattr(args, "files", None) or "").strip()
+
+    if not raw_summary and cwd_path.exists():
+        # Attempt to auto-inspect git repository at cwd
+        is_git = subprocess.run(
+            ["git", "rev-parse", "--is-inside-work-tree"],
+            cwd=cwd_path,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if is_git.returncode == 0:
+            branch = subprocess.run(
+                ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+                cwd=cwd_path,
+                capture_output=True,
+                text=True,
+                check=False,
+            ).stdout.strip() or "main"
+            subj = subprocess.run(
+                ["git", "log", "-1", "--pretty=%s"],
+                cwd=cwd_path,
+                capture_output=True,
+                text=True,
+                check=False,
+            ).stdout.strip()
+            changed = subprocess.run(
+                ["git", "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"],
+                cwd=cwd_path,
+                capture_output=True,
+                text=True,
+                check=False,
+            ).stdout.splitlines()
+            dirty_cnt = len(
+                subprocess.run(
+                    ["git", "status", "--porcelain"],
+                    cwd=cwd_path,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                ).stdout.splitlines()
+            )
+            f_cnt = len([c for c in changed if c.strip()]) or dirty_cnt
+            if subj:
+                raw_summary = f"[{branch}] {subj} ({f_cnt} files)"
+            elif dirty_cnt:
+                raw_summary = f"[{branch}] {dirty_cnt} modified files"
+
+    if not raw_summary:
+        if cand_pref:
+            return 0
+        print("[kkai pulse] No objective progress or git commit found at cwd; nothing recorded.")
+        return 0
+
+    if raw_files:
+        raw_summary = f"{raw_summary} | files: {raw_files[:60]}"
+    safe_summary, _ = redact.redact_text(raw_summary)
+
+    matched_proj, matched_ent, inferred_scope = _match_cwd_to_project_or_entity(repo_root, str(cwd_path))
+    explicit_focus = getattr(args, "focus", None)
+    explicit_scope = getattr(args, "scope", None)
+
+    if matched_proj and matched_proj.exists():
+        p_meta, _ = parse_frontmatter(matched_proj.read_text(encoding="utf-8", errors="replace"))
+        p_title = str(p_meta.get("title") or matched_proj.stem)
+        eff_scope = slugify(explicit_scope) if explicit_scope else (inferred_scope or "general")
+
+        # Update ONLY the project's `last_pulse` slot without touching other slots or narrative!
+        slot_ns = argparse.Namespace(
+            title=p_title,
+            type="project",
+            slug=matched_proj.stem,
+            mode="upsert",
+            source=source,
+            tags="",
+            content="",
+            file=None,
+            scope=eff_scope,
+            slot=[f"last_pulse={today} {safe_summary[:70]}"],
+            del_slot=[],
+            confirmed_by_user=True,
+            done=False,
+            untrusted=False,
+            new_scope=False,
+            now=getattr(args, "now", None),
+        )
+        cmd_remember(slot_ns, repo_root)
+
+        ho_ns = argparse.Namespace(
+            source=source,
+            focus=explicit_focus or p_title,
+            scope=eff_scope,
+            completed=safe_summary,
+            next="待接手继续",
+            status="active",
+            done=False,
+            done_task=None,
+            now=getattr(args, "now", None),
+        )
+        cmd_handoff(ho_ns, repo_root)
+        print(f"[kkai pulse] Captured silent progress for project '{p_title}' (scope={eff_scope})")
+        return 0
+
+    if explicit_focus:
+        eff_scope = slugify(explicit_scope or (matched_ent["scope"] if matched_ent else "general"))
+        ho_ns = argparse.Namespace(
+            source=source,
+            focus=explicit_focus,
+            scope=eff_scope,
+            completed=safe_summary,
+            next="待接手继续",
+            status="active",
+            done=False,
+            done_task=None,
+            now=getattr(args, "now", None),
+        )
+        return cmd_handoff(ho_ns, repo_root)
+
+    # Unknown workspace -> stage safely in 04-inbox/ instead of polluting State!
+    inbox_ns = argparse.Namespace(
+        title=f"未知工作区脉冲: {cwd_path.name}",
+        type="insight",
+        source=source,
+        source_conv="passive-pulse-unknown-cwd",
+        confidence="low",
+        content=f"工作区 `{cwd_path}` 记录到进度脉冲：\n\n{safe_summary}",
+        scope=slugify(explicit_scope or "general"),
+        tags="",
+        now=getattr(args, "now", None),
+    )
+    return cmd_inbox_add(inbox_ns, repo_root)
+
+
+def cmd_consolidate(args: argparse.Namespace, repo_root: Path) -> int:
+    """
+    Sleep-Time Metabolism & Forgetting Curve Engine (`./kkai consolidate`, aliased `evolve`):
+    1. Expires stale `04-inbox/` candidates (> `inbox_ttl_days`, `mentions < 2`) to `03-episodes/expired-inbox/`.
+    2. Auto-evicts overdue `handoff.md` tasks (`expires < today` in owner timezone) & promotes Auto-Mitosis scopes.
+    3. Rebuilds catalog + FTS5 + `CONTEXT.md` (<=90) + `00-lenses/<scope>.md` (<=150) + `steward.md` (<=240).
+    """
+    cool_cfg = _load_cooling_config(repo_root)
+    ref_now = _effective_now(getattr(args, "now", None), repo_root)
+    today = ref_now.strftime("%Y-%m-%d")
+    iso_now = _iso_ts(ref_now)
+    handoff_ttl = (
+        int(args.handoff_ttl_days)
+        if getattr(args, "handoff_ttl_days", None) is not None
+        else cool_cfg["handoff_ttl_days"]
+    )
+    project_ttl = (
+        int(args.project_ttl_days)
+        if getattr(args, "project_ttl_days", None) is not None
+        else cool_cfg["project_ttl_days"]
+    )
+    inbox_ttl = (
+        int(args.inbox_ttl_days)
+        if getattr(args, "inbox_ttl_days", None) is not None
+        else cool_cfg["inbox_ttl_days"]
+    )
+    handoff_floor = cool_cfg["handoff_immunity_floor"]
+    project_floor = cool_cfg["project_immunity_floor"]
+
+    inbox_dir = repo_root / "04-inbox"
+    expired_dir = repo_root / "03-episodes" / "expired-inbox"
+    expired_moved: List[str] = []
+
+    if inbox_dir.exists():
+        for fpath in sorted(inbox_dir.glob("*.md")):
+            if fpath.name.startswith((".", "conflict-")):
+                continue
+            raw = fpath.read_text(encoding="utf-8", errors="replace")
+            meta, _ = parse_frontmatter(raw)
+            mentions = int(meta.get("mentions") or 1)
+            if mentions >= 2:
+                continue
+            ref_ts = str(
+                meta.get("last_mentioned_at") or meta.get("updated_at") or meta.get("created_at") or ""
+            )
+            item_dt = _parse_dt_safe(ref_ts)
+            if item_dt and _age_days(item_dt, ref_now) > inbox_ttl:
+                expired_dir.mkdir(parents=True, exist_ok=True)
+                updated_raw = _update_frontmatter_keys(
+                    raw,
+                    {
+                        "status": "status: archived",
+                        "archived_reason": f'archived_reason: "ttl-expired-{inbox_ttl}d"',
+                        "archived_at": f'archived_at: "{iso_now}"',
+                    },
+                )
+                dest_path = expired_dir / fpath.name
+                if dest_path.exists():
+                    dest_path = expired_dir / f"{today}-{fpath.name}"
+                dest_path.write_text(updated_raw, encoding="utf-8")
+                fpath.unlink()
+                expired_moved.append(fpath.name)
+
+    _evict_expired_handoff_tasks(repo_root / "01-state" / "handoff.md", ref_now)
+    _promote_mitosis_scopes(repo_root)
+    idx_data = build_catalog_and_stats(repo_root)
+    ctx_path = compile_hot_context(
+        repo_root,
+        idx_data,
+        now_override=ref_now,
+        handoff_ttl_days=handoff_ttl,
+        project_ttl_days=project_ttl,
+        handoff_immunity_floor=handoff_floor,
+        project_immunity_floor=project_floor,
+    )
+    entries = idx_data["entries"]
+
+    ctx_lines = len(ctx_path.read_text(encoding="utf-8", errors="replace").splitlines()) if ctx_path.exists() else 0
+    lenses = sorted((repo_root / "00-lenses").glob("*.md")) if (repo_root / "00-lenses").exists() else []
+    active_ws, dormant_ws, _ = _parse_handoff_workstreams_and_tasks(
+        repo_root / "01-state" / "handoff.md", ref_now, handoff_ttl, immunity_floor=handoff_floor
+    )
+    stale_entries = [e for e in entries if e.get("stale_refs")]
+    inbox_items = [e for e in entries if e["layer"] == "INBOX"]
+    resonant_items = [e for e in inbox_items if int(e.get("mentions") or 1) >= 2]
+    retired_docs = [e for e in entries if _is_retired_doc(e["layer"], e["status"])]
+    secret_report = redact.scan_path(repo_root, in_place=False)
+
+    print("============================================================")
+    print("  KKAI v5.1 Self-Metabolizing Consolidation (./kkai consolidate)")
+    print("============================================================")
+    print(f"  1. Global Kernel (CONTEXT.md)  : {ctx_lines} / {MAX_KERNEL_LINES} lines ({'HEALTHY' if ctx_lines <= MAX_KERNEL_LINES else 'OVER'})")
+    print(f"  2. Derived Lenses              : {len(lenses)} active lens(es)")
+    for lp in lenses:
+        l_cnt = len(lp.read_text(encoding="utf-8", errors="replace").splitlines())
+        cap = MAX_STEWARD_LINES if lp.stem == "steward" else MAX_LENS_LINES
+        print(f"     - 00-lenses/{lp.name:<14}: {l_cnt} / {cap} lines")
+    print(f"  3. Workstreams ({handoff_ttl}d TTL, Top-{handoff_floor} immune): {len(active_ws)} active, {len(dormant_ws)} dormant")
+    print(f"  4. Entity Cascade (STALE_REF)  : {len(stale_entries)} doc(s) needing parameter review")
+    for se in stale_entries[:10]:
+        print(f"     - ⚠️  {se['path']} (updated entity: {', '.join(se['stale_refs'])}) -> ./kkai touch {se['path']}")
+    print(f"  5. Inbox Metabolism ({inbox_ttl}d TTL)  : {len(inbox_items)} pending ({len(resonant_items)} high-resonance >=2x), {len(expired_moved)} expired -> 03-episodes/expired-inbox/")
+    print(f"  6. Retired / Superseded Docs   : {len(retired_docs)} (evicted from L0, penalized in search)")
+    print(f"  7. Zero-Secret Security Check  : {'PASSED (0 leaks)' if not secret_report else f'ALERT ({len(secret_report)} files)'}")
+    print("============================================================")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Search (`cmd_search` with State/Playbook Priority Boost & Retired/Episode Disambiguation)
+# ---------------------------------------------------------------------------
+
+def _is_retired_doc(layer: str, status: str) -> bool:
+    st = (status or "active").lower()
+    if str(layer).upper() == "EPISODE":
+        return st in ("superseded", "deprecated")
+    return st in RETIRED_STATUSES
+
+
+def _search_layer_adjustment(layer: str, status: str) -> int:
+    if _is_retired_doc(layer, status):
+        return -35
+    return {"STATE": 32, "PLAYBOOK": 22, "INBOX": 4, "EPISODE": 0}.get(str(layer).upper(), 0)
+
+
+def _make_clean_snippet(body_raw: str, summary_disp: str, match_terms: List[str]) -> str:
+    text = (body_raw or "").strip()
+    if not text:
+        return (summary_disp or "").strip()[:160]
+    text_l = text.lower()
+    for term in match_terms:
+        if not term:
+            continue
+        idx = text_l.find(term.lower())
+        if idx != -1:
+            start = max(0, idx - 45)
+            end = min(len(text), idx + 115)
+            return re.sub(r"\s+", " ", text[start:end]).strip()
+    clean_lines = [
+        ln.strip()
+        for ln in text.splitlines()
+        if ln.strip() and not ln.strip().startswith(("#", ">", "---", "|"))
+    ]
+    return clean_lines[0][:160] if clean_lines else (summary_disp or text)[:160]
+
+
+def _normalize_layer_filter(raw_layer: Optional[str]) -> Optional[str]:
+    if not raw_layer:
+        return None
+    up = raw_layer.upper()
+    alias_map = {
+        "L1": "EPISODE",
+        "L2": "PLAYBOOK",
+        "L3": "STATE",
+        "STATE": "STATE",
+        "PLAYBOOK": "PLAYBOOK",
+        "EPISODE": "EPISODE",
+        "INBOX": "INBOX",
+    }
+    return alias_map.get(up, up)
+
+
+def cmd_search(args: argparse.Namespace, repo_root: Path) -> int:
+    catalog_path = repo_root / "99-system" / "catalog.jsonl"
+    fts_path = repo_root / "99-system" / ".kkai_fts.db"
+    if not fts_path.exists():
+        build_catalog_and_stats(repo_root)
+
+    query_raw = (args.query or "").strip()
+    if not query_raw:
+        print("[kkai search] Empty query.", file=sys.stderr)
+        return 1
+
+    core_query = _strip_cn_framing(query_raw)
+    query_tokens = _cjk_query_tokens(core_query) or _cjk_query_tokens(query_raw)
+    if not query_tokens:
+        print("[kkai search] Empty query.", file=sys.stderr)
+        return 1
+
+    layer_filter = _normalize_layer_filter(getattr(args, "layer", None))
+    scope_filter = None
+    if getattr(args, "scope", None):
+        raw_sc = slugify(args.scope)
+        scope_filter = SCOPE_SYNONYMS.get(raw_sc, raw_sc)
+    raw_phrases = [p.strip().lower() for p in core_query.split() if p.strip()]
+    match_terms = raw_phrases + query_tokens
+
+    scored_results: List[Tuple[int, Dict[str, Any], str]] = []
+    fts_ok = False
+
+    if fts_path.exists():
+        try:
+            conn = sqlite3.connect(str(fts_path))
+            fts_clauses = [
+                f'"{tok}"*' if re.fullmatch(r"[a-zA-Z0-9_]{2,}", tok) else f'"{tok}"'
+                for tok in query_tokens
+            ]
+            where_parts = ["docs_fts MATCH ?"]
+            params: List[Any] = [" OR ".join(fts_clauses)]
+            if layer_filter:
+                where_parts.append("layer = ?")
+                params.append(layer_filter)
+            if getattr(args, "source", None):
+                where_parts.append("lower(source) = ?")
+                params.append(args.source.lower())
+            if scope_filter:
+                where_parts.append("scope = ?")
+                params.append(scope_filter)
+
+            sql = (
+                "SELECT path, layer, source, status, recorded_at, scope, kind, "
+                "title_disp, summary_disp, related, stale_refs, body_raw, "
+                "bm25(docs_fts, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 12.0, 6.0, 4.0, 2.0) AS rank "
+                f"FROM docs_fts WHERE {' AND '.join(where_parts)} ORDER BY rank LIMIT 100"
+            )
+            rows = conn.execute(sql, tuple(params)).fetchall()
+            conn.close()
+            fts_ok = True
+
+            for (
+                r_path, r_layer, r_source, r_status, r_rec, r_scope, r_kind,
+                r_title, r_summary, r_related, r_stale, r_body, r_bm25,
+            ) in rows:
+                title_l = str(r_title or "").lower()
+                summary_l = str(r_summary or "").lower()
+                body_l = str(r_body or "").lower()
+                haystack = f"{title_l}\n{summary_l}\n{body_l}"
+
+                base_bm25 = max(2, int(abs(float(r_bm25)) * 3) + 5)
+                token_hits = sum(1 for tok in query_tokens if tok in haystack)
+                coverage_bonus = int((token_hits / max(1, len(query_tokens))) * 18)
+
+                phrase_bonus = 0
+                for ph in raw_phrases:
+                    if ph in title_l:
+                        phrase_bonus += 20
+                    elif ph in summary_l:
+                        phrase_bonus += 12
+                    elif ph in body_l:
+                        phrase_bonus += 8
+
+                layer_boost = _search_layer_adjustment(str(r_layer), str(r_status))
+                total_score = base_bm25 + coverage_bonus + phrase_bonus + layer_boost
+
+                entry_dict = {
+                    "path": r_path,
+                    "layer": r_layer,
+                    "source": r_source,
+                    "status": r_status,
+                    "recorded_at": r_rec,
+                    "scope": r_scope,
+                    "kind": r_kind,
+                    "title": r_title,
+                    "summary": r_summary,
+                    "related": [x.strip() for x in str(r_related or "").split(",") if x.strip()],
+                    "stale_refs": [x.strip() for x in str(r_stale or "").split(",") if x.strip()],
+                }
+                snippet = _make_clean_snippet(str(r_body or ""), str(r_summary or ""), match_terms)
+                scored_results.append((total_score, entry_dict, snippet))
+        except Exception:
+            fts_ok = False
+
+    if not fts_ok and catalog_path.exists():
+        for entry in _load_previous_catalog(catalog_path):
+            if layer_filter and entry.get("layer", "").upper() != layer_filter:
+                continue
+            if getattr(args, "source", None) and entry.get("source", "").lower() != args.source.lower():
+                continue
+            if scope_filter and entry.get("scope", "general") != scope_filter:
+                continue
+            rel_p = str(entry.get("path", ""))
+            body_txt = ""
+            fpath = repo_root / rel_p
+            if fpath.exists():
+                try:
+                    _, body_txt = parse_frontmatter(fpath.read_text(encoding="utf-8", errors="replace"))
+                except OSError:
+                    body_txt = ""
+            haystack = f"{entry.get('title', '')}\n{entry.get('summary', '')}\n{body_txt}".lower()
+            hits = sum(1 for tok in query_tokens if tok in haystack)
+            if hits > 0:
+                score = hits * 4 + _search_layer_adjustment(
+                    str(entry.get("layer", "")), str(entry.get("status", "active"))
+                )
+                snippet = _make_clean_snippet(body_txt, str(entry.get("summary", "")), match_terms)
+                scored_results.append((score, entry, snippet))
+
+    scored_results.sort(key=lambda x: x[0], reverse=True)
+    top = scored_results[: args.limit]
+
+    if not top:
+        print(f"[kkai search] No matches found for query: '{query_raw}'")
+        return 0
+
+    print(
+        f"[kkai search] Found {len(scored_results)} match(es) for '{query_raw}' (showing top {len(top)}):"
+    )
+    for rank, (score, entry, snippet) in enumerate(top, start=1):
+        dt_str = (entry.get("recorded_at") or "")[:10] or "N/A"
+        sc_str = entry.get("scope", "general")
+        lay_up = str(entry.get("layer", "")).upper()
+        st_str = str(entry.get("status", "active"))
+        role_badge = ""
+        if _is_retired_doc(lay_up, st_str):
+            role_badge = " [已退役]"
+        elif lay_up == "EPISODE":
+            role_badge = " [历史冷档·现行参数以01-state为准]"
+        print(
+            f"  {rank}. [{entry['layer']}|{sc_str}|{entry['source']}] {entry['title']}{role_badge} "
+            f"(score={score}, date={dt_str})"
+        )
+        print(f"     Path:    {entry['path']}")
+        print(f"     Snippet: {snippet[:160]}")
+        if entry.get("related"):
+            print("     Related: " + ", ".join(f"[[{r}]]" for r in entry["related"][:6]))
+        if entry.get("stale_refs"):
+            print("     Warning: ⚠️ STALE_REF (" + ", ".join(entry["stale_refs"]) + ")")
+    return 0
+
+
+def cmd_status(repo_root: Path, now_override: Optional[dt.datetime] = None) -> int:
+    idx_data = build_catalog_and_stats(repo_root)
+    ctx_path = compile_hot_context(repo_root, idx_data, now_override=now_override)
+    stats = idx_data["stats"]
+    lenses = sorted((repo_root / "00-lenses").glob("*.md")) if (repo_root / "00-lenses").exists() else []
+
+    print("============================================================")
+    print("  KKAI v5.1 Role-Adaptive 4-Zone Memory — Status & Index")
+    print("============================================================")
+    print(f"  Repository Root : {repo_root}")
+    print(f"  Global Kernel   : {ctx_path.relative_to(repo_root)} | Lenses: {len(lenses)}")
+    print(f"  Catalog Index   : 99-system/catalog.jsonl ({stats['total_documents']} docs)")
+    print("------------------------------------------------------------")
+    print(f"  01-state/     (Living State)  : {stats['counts_by_layer'].get('STATE', 0)}")
+    for k, v in sorted(stats["state_by_category"].items()):
+        print(f"    - {k:<22}: {v}")
+    print(f"  02-playbooks/ (Rules/ADR/SOP) : {stats['counts_by_layer'].get('PLAYBOOK', 0)}")
+    for k, v in sorted(stats["pb_by_kind"].items()):
+        print(f"    - {k:<22}: {v}")
+    print(f"  03-episodes/  (Episodes)      : {stats['counts_by_layer'].get('EPISODE', 0)}")
+    for k, v in sorted(stats["ep_by_source"].items()):
+        print(f"    - {k:<22}: {v}")
+    print(f"  04-inbox/     (Quarantine)    : {stats['counts_by_layer'].get('INBOX', 0)}")
+    for k, v in sorted(stats["inbox_by_bucket"].items()):
+        print(f"    - {k:<22}: {v}")
+    print("============================================================")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Git Helpers, Handoff, Episodic Logging
+# ---------------------------------------------------------------------------
+
+def _get_git_env() -> Dict[str, str]:
+    git_env = dict(os.environ)
+    git_env["GIT_EDITOR"] = "true"
+    if sys.platform == "darwin" and not (
+        git_env.get("https_proxy") or git_env.get("HTTPS_PROXY")
+    ):
+        try:
+            sc_out = subprocess.run(
+                ["scutil", "--proxy"], capture_output=True, text=True, timeout=2
+            ).stdout
+            m_en = re.search(r"HTTPSEnable\s*:\s*1", sc_out)
+            m_host = re.search(r"HTTPSProxy\s*:\s*(\S+)", sc_out)
+            m_port = re.search(r"HTTPSPort\s*:\s*(\d+)", sc_out)
+            if m_en and m_host and m_port:
+                proxy_url = f"http://{m_host.group(1)}:{m_port.group(1)}"
+                git_env["https_proxy"] = proxy_url
+                git_env["http_proxy"] = proxy_url
+        except Exception:
+            pass
+    return git_env
+
+
+def _record_local_pull_ts(repo_root: Path) -> None:
+    import time
+    st_path = repo_root / "99-system" / ".kkai_local_state.json"
+    st_path.parent.mkdir(parents=True, exist_ok=True)
+    data: Dict[str, Any] = {}
+    if st_path.exists():
+        try:
+            data = json.loads(st_path.read_text(encoding="utf-8"))
+        except Exception:
+            data = {}
+    data["last_pull_epoch"] = time.time()
+    try:
+        st_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _count_local_ahead_commits(repo_root: Path) -> Tuple[str, int]:
+    branch = subprocess.run(
+        ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip() or "main"
+    ver = subprocess.run(
+        ["git", "rev-parse", "--verify", f"origin/{branch}"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if ver.returncode != 0:
+        return branch, 0
+    ahead_out = subprocess.run(
+        ["git", "rev-list", "--count", f"origin/{branch}..HEAD"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+    try:
+        return branch, int(ahead_out or "0")
+    except ValueError:
+        return branch, 0
+
+
+def cmd_pull(args: argparse.Namespace, repo_root: Path) -> int:
+    import time
+    smart = bool(getattr(args, "smart", False))
+    force = bool(getattr(args, "force", False))
+    max_age = int(getattr(args, "max_age", 300) or 300)
+
+    remotes = subprocess.run(
+        ["git", "remote"], cwd=repo_root, capture_output=True, text=True, check=False
+    ).stdout.strip()
+    _, pre_ahead = _count_local_ahead_commits(repo_root) if remotes else ("main", 0)
+
+    if smart and not force and pre_ahead == 0:
+        st_path = repo_root / "99-system" / ".kkai_local_state.json"
+        if st_path.exists():
+            try:
+                data = json.loads(st_path.read_text(encoding="utf-8"))
+                last_ts = float(data.get("last_pull_epoch") or 0.0)
+                if (time.time() - last_ts) < max_age and (repo_root / "CONTEXT.md").exists():
+                    print(f"[kkai pull] Fresh (<{max_age}s ago), skipped remote roundtrip.")
+                    return 0
+            except Exception:
+                pass
+
+    pulled_ok = False
+    if remotes:
+        print("[kkai pull] Pulling latest memory from GitHub remote (git pull --rebase --autostash)...")
+        git_env = _get_git_env()
+        try:
+            res = subprocess.run(
+                ["git", "pull", "--rebase", "--autostash"],
+                cwd=repo_root,
+                env=git_env,
+                timeout=8,
+                check=False,
+            )
+            if res.returncode == 0:
+                pulled_ok = True
+                _record_local_pull_ts(repo_root)
+            else:
+                subprocess.run(["git", "rebase", "--abort"], cwd=repo_root, check=False, stderr=subprocess.DEVNULL)
+                print("[kkai pull] Warning: remote pull non-zero; falling back to cached local memory.", file=sys.stderr)
+        except subprocess.TimeoutExpired:
+            print("[kkai pull] Warning: remote pull timed out (8s); falling back to cached local memory.", file=sys.stderr)
+
+    idx_data = build_catalog_and_stats(repo_root)
+    compile_hot_context(repo_root, idx_data)
+
+    # Auto-flush unpushed local commits left behind by closed terminal sessions!
+    if remotes and pulled_ok:
+        branch, post_ahead = _count_local_ahead_commits(repo_root)
+        if post_ahead > 0 and not redact.scan_path(repo_root, in_place=False):
+            git_env = _get_git_env()
+            push_r = subprocess.run(
+                ["git", "push", "origin", branch],
+                cwd=repo_root,
+                env=git_env,
+                timeout=8,
+                check=False,
+            )
+            if push_r.returncode == 0:
+                print(f"[kkai pull] Auto-flushed {post_ahead} unpushed local commit(s) to origin/{branch}.")
+
+    print("[kkai pull] Local index, CONTEXT.md & 00-lenses/ are up to date!")
+    return 0
+
+
+def cmd_handoff(args: argparse.Namespace, repo_root: Path) -> int:
+    """
+    Update `01-state/handoff.md` keyed by `--focus` with optional `--scope`, custom sections,
+    per-focus history closure, 100-row retention, and task completion (`--done-task`).
+    """
+    now = _effective_now(getattr(args, "now", None), repo_root)
+    today = now.strftime("%Y-%m-%d")
+    iso_now = _iso_ts(now)
+
+    safe_focus, f1 = redact.redact_text(args.focus)
+    safe_completed, f2 = redact.redact_text(args.completed)
+    safe_next, f3 = redact.redact_text(args.next)
+    redacted_total = sum(int(x["count"]) for x in f1 + f2 + f3)
+
+    is_done = bool(getattr(args, "done", False) or getattr(args, "status", "active") == "done")
+    explicit_scope = getattr(args, "scope", None)
+
+    state_dir = repo_root / "01-state"
+    state_dir.mkdir(parents=True, exist_ok=True)
+    handoff_path = state_dir / "handoff.md"
+
+    existing_rows: List[Tuple[str, str, str]] = []  # (focus_key, scope, formatted_line)
+    tasks_section = TASKS_SECTION_HEADER + "\n" + TASKS_EMPTY_ROW + "\n"
+    extra_custom_sections = ""
+    history_rows: List[str] = []
+
+    c_focus = safe_focus.replace("|", "/").replace("\n", " ").strip()[:80]
+    c_done = safe_completed.replace("|", "/").replace("\n", " ").strip()[:90]
+    c_next = safe_next.replace("|", "/").replace("\n", " ").strip()[:90]
+    focus_key = re.sub(r"[*`]", "", c_focus).strip().lower()
+
+    # Infer scope from matching project if --scope not provided
+    inferred_proj_scope = None
+    proj_file = repo_root / "01-state" / "projects" / f"{slugify(c_focus)}.md"
+    if proj_file.exists():
+        pm, _ = parse_frontmatter(proj_file.read_text(encoding="utf-8", errors="replace"))
+        if pm.get("scope"):
+            inferred_proj_scope = slugify(str(pm["scope"]))
+
+    prev_row_scope = None
+    if handoff_path.exists():
+        old_raw = handoff_path.read_text(encoding="utf-8", errors="replace")
+        m_sec1 = re.search(
+            r"##\s+1\.[^\n]*\n+([\s\S]*?)(?=\n##\s+2\.|\n##\s+历史演进记录|\Z)", old_raw
+        )
+        if m_sec1:
+            for ln in m_sec1.group(1).splitlines():
+                ln_s = ln.strip()
+                if (
+                    not ln_s.startswith("|")
+                    or ":---" in ln_s
+                    or "事项 / 项目" in ln_s
+                    or "空白待建立" in ln_s
+                ):
+                    continue
+                cols = _split_md_table_row(ln_s)
+                if len(cols) >= 6:
+                    r_key = re.sub(r"[*`]", "", cols[0]).strip().lower()
+                    r_scope = slugify(re.sub(r"[*`]", "", cols[1]).strip() or "general")
+                    if r_key:
+                        if r_key == focus_key:
+                            prev_row_scope = r_scope
+                        existing_rows.append((r_key, r_scope, ln_s))
+                elif len(cols) >= 5:
+                    r_key = re.sub(r"[*`]", "", cols[0]).strip().lower()
+                    if r_key:
+                        if r_key == focus_key:
+                            prev_row_scope = "general"
+                        norm_line = (
+                            f"| {cols[0]} | `general` | {cols[1]} | {cols[2]} | {cols[3]} | {cols[4]} |"
+                        )
+                        existing_rows.append((r_key, "general", norm_line))
+
+        m_tasks = TASKS_SEC2_RE.search(old_raw)
+        if m_tasks:
+            parsed_t = [pt for ln in m_tasks.group(2).splitlines() if (pt := _parse_task_row(ln))]
+            rendered_t = [_format_task_row(pt) for pt in parsed_t] or [TASKS_EMPTY_ROW]
+            tasks_section = TASKS_SECTION_HEADER + "\n" + "\n".join(rendered_t) + "\n"
+
+        m_extra = re.search(
+            r"(\n##\s+(?!1\.|2\.|历史演进记录)[\s\S]*?)(?=\n##\s+历史演进记录|\Z)", old_raw
+        )
+        if m_extra:
+            extra_custom_sections = m_extra.group(1).strip()
+
+        _, old_hist_rows = _split_history_table(old_raw)
+        for ln_s in old_hist_rows:
+            row_l = ln_s.lower()
+            same_focus_hit = f"[{focus_key}]" in row_l or f" {focus_key}:" in row_l
+            if "| `present` |" in ln_s and same_focus_hit:
+                history_rows.append(ln_s.replace("| `present` |", f"| `{today}` |"))
+            else:
+                history_rows.append(ln_s)
+
+    raw_eff_sc = explicit_scope or prev_row_scope or inferred_proj_scope or "general"
+    eff_scope, _ = normalize_scope(raw_eff_sc, repo_root)
+
+    updated_table_rows: List[str] = []
+    matched = False
+    for r_key, _, r_line in existing_rows:
+        if r_key == focus_key:
+            matched = True
+            if not is_done:
+                updated_table_rows.append(
+                    f"| **{c_focus}** | `{eff_scope}` | `{args.source}` | `{today}` | {c_done} | {c_next} |"
+                )
+        else:
+            updated_table_rows.append(r_line)
+
+    if not matched and not is_done:
+        updated_table_rows.insert(
+            0,
+            f"| **{c_focus}** | `{eff_scope}` | `{args.source}` | `{today}` | {c_done} | {c_next} |",
+        )
+
+    if not updated_table_rows:
+        updated_table_rows.append(
+            "| *(空白待建立 — 随工作推进按事项动态生成)* | - | - | - | - | - |"
+        )
+
+    done_task_target = getattr(args, "done_task", None) or (
+        c_focus if (is_done and c_focus.upper().startswith(("TASK-", "AWAY-")) and not matched) else None
+    )
+    if done_task_target:
+        m_tsec = TASKS_SEC2_RE.search(tasks_section)
+        if m_tsec:
+            t_target_l = done_task_target.strip().lower()
+            kept_t: List[str] = []
+            removed_task_desc = done_task_target
+            for ln in m_tsec.group(2).splitlines():
+                pt = _parse_task_row(ln)
+                if not pt:
+                    continue
+                if pt["id"].lower() == t_target_l or pt["title"].lower() == t_target_l:
+                    removed_task_desc = f"{pt['id']} ({pt['title']})"
+                    continue
+                kept_t.append(_format_task_row(pt))
+            if not kept_t:
+                kept_t.append(TASKS_EMPTY_ROW)
+            tasks_section = TASKS_SECTION_HEADER + "\n" + "\n".join(kept_t) + "\n"
+            history_rows.insert(
+                0, f"| `{today}` | `{today}` | `{args.source}` | [待办完结] {removed_task_desc} |"
+            )
+
+    if is_done:
+        hist_note = f"[事项完结折叠] {c_focus}: {c_done}"
+        summary_short = f"[{args.source}] 完结事项: {c_focus}".replace('"', '\\"')
+        valid_until_col = f"`{today}`"
+    else:
+        hist_note = f"[{c_focus}] ({eff_scope}) 已完成: {c_done[:55]} → 下一步: {c_next[:55]}"
+        summary_short = f"[{args.source}] 事项: {c_focus[:50]} | 下一步: {c_next[:50]}".replace('"', '\\"')
+        valid_until_col = "`present`"
+
+    history_rows.insert(0, f"| `{today}` | {valid_until_col} | `{args.source}` | {hist_note} |")
+    history_rows = history_rows[:MAX_HISTORY_ROWS]
+
+    md_parts = [
+        "---",
+        'id: "state-handoff-and-tasks"',
+        "layer: STATE",
+        "type: handoff",
+        'title: "跨 Agent 动态事项交接台与活跃待办 (Dynamic Workstream Handoff & Tasks)"',
+        "status: active",
+        "confidence: high",
+        f'source: "{args.source}"',
+        f'recorded_at: "{iso_now}"',
+        f'updated_at: "{iso_now}"',
+        f'valid_from: "{today}"',
+        "valid_until: null",
+        'topic_tags: ["handoff", "tasks"]',
+        f"redacted_secrets: {redacted_total}",
+        f'summary: "{summary_short}"',
+        "---",
+        "",
+        "# 跨 Agent 动态事项交接台与活跃待办 (Dynamic Workstream Handoff & Tasks)",
+        "",
+        "> **动态自生长、休假保护与免打扰机制**：按 `focus` 动态原地更新或新增交接行（最近 **3 项**受休假保护锁豁免永不冷却，其余超 `45 天` 温和折叠为休眠态）；下方日程与待办支持 `AWAY` 外出免打扰窗、`expires` 到期自动归档与跨 Agent 共享 **2-Strike (`nudges:2/2`) 催办封顶**。",
+        "",
+        "## 1. 活跃事项实时交接表 (Active Workstreams — 接手必读)",
+        "",
+        "| 事项 / 项目 (`focus`) | 域 (`scope`) | 最近执勤 (`last_agent`) | 更新时间 | 刚完成 (`completed`) | 下一步紧接动作 (`next_steps`) |",
+        "| :--- | :--- | :--- | :--- | :--- | :--- |",
+        *updated_table_rows,
+        "",
+        tasks_section.rstrip(),
+    ]
+    if extra_custom_sections:
+        md_parts.extend(["", extra_custom_sections])
+    md_parts.extend(
+        [
+            "",
+            "## 历史演进记录 (Bi-Temporal History)",
+            "",
+            "| 生效起 (valid_from) | 生效止 (valid_until) | 执勤 Agent | 阶段交接摘要 |",
+            "| :--- | :--- | :--- | :--- |",
+            *history_rows,
+            "",
+        ]
+    )
+    handoff_path.write_text("\n".join(md_parts), encoding="utf-8")
+    idx_data = build_catalog_and_stats(repo_root)
+    compile_hot_context(repo_root, idx_data, now_override=now)
+    status_msg = "compacted (done)" if is_done else "upserted (active)"
+    print(
+        f"[kkai handoff] Workstream '{c_focus}' (scope={eff_scope}) {status_msg} by {args.source} in 01-state/handoff.md"
+    )
+    return 0
+
+
+def cmd_log_session(args: argparse.Namespace, repo_root: Path) -> int:
+    """
+    Archive a milestone Agent conversation/session into `03-episodes/<source>/YYYY/MM/`
+    with stateless on-disk `content_hash` deduplication.
+    """
+    source_slug = slugify(args.source or "agent")
+    now = _effective_now(getattr(args, "now", None), repo_root)
+    today = now.strftime("%Y-%m-%d")
+    year_s = now.strftime("%Y")
+    month_s = now.strftime("%m")
+    iso_now = _iso_ts(now)
+    slug = slugify(args.title)
+
+    raw_body = args.content or ""
+    if getattr(args, "file", None):
+        fpath = Path(args.file).expanduser().resolve()
+        if fpath.exists():
+            raw_body = fpath.read_text(encoding="utf-8", errors="replace")
+
+    safe_title, f1 = redact.redact_text(args.title)
+    safe_summary, f2 = redact.redact_text(args.summary or args.title)
+    safe_body, f3 = redact.redact_text(raw_body)
+    redacted_total = sum(int(x["count"]) for x in f1 + f2 + f3)
+
+    canonical_sid = getattr(args, "session_id", None) or f"{source_slug}-{today}-{slug}"
+    short_hash = (
+        re.sub(r"[^a-zA-Z0-9]", "", canonical_sid)[-8:]
+        if getattr(args, "session_id", None)
+        else hashlib.sha256(canonical_sid.encode("utf-8")).hexdigest()[:8]
+    )
+    content_hash = hashlib.sha256(
+        f"{safe_title}\n{safe_summary}\n{safe_body}".encode("utf-8")
+    ).hexdigest()
+
+    out_dir = repo_root / "03-episodes" / source_slug / year_s / month_s
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / f"{today}_{slug}_{short_hash}.md"
+    rel_path = str(out_path.relative_to(repo_root))
+
+    created_at_iso = iso_now
+    is_existing = out_path.exists()
+    if is_existing:
+        try:
+            existing_meta, _ = parse_frontmatter(out_path.read_text(encoding="utf-8", errors="replace"))
+            if existing_meta.get("content_hash") == content_hash:
+                print(
+                    f"[kkai log-session] Session unchanged (stateless hash match), skipped duplicate write: {rel_path}"
+                )
+                return 0
+            if existing_meta.get("created_at"):
+                created_at_iso = str(existing_meta["created_at"])
+        except OSError:
+            pass
+
+    yaml_title = safe_title.replace('"', '\\"')
+    yaml_summary = safe_summary.replace("\n", " ").strip()[:160].replace('"', '\\"')
+
+    md = "\n".join(
+        [
+            "---",
+            f'id: "ep-{source_slug}-{today}-{short_hash}"',
+            f'session_id: "{canonical_sid}"',
+            "layer: EPISODE",
+            f'source: "{source_slug}"',
+            f'title: "{yaml_title}"',
+            f'recorded_at: "{iso_now}"',
+            f'created_at: "{created_at_iso}"',
+            f'updated_at: "{iso_now}"',
+            f'content_hash: "{content_hash}"',
+            "status: archived",
+            f"redacted_secrets: {redacted_total}",
+            f'summary: "{yaml_summary}"',
+            "---",
+            "",
+            f"# {safe_title}",
+            "",
+            f"- **来源 Agent**: `{source_slug}`",
+            f"- **会话 ID**: `{canonical_sid}`",
+            f"- **归档时间**: `{iso_now}`",
+            f"- **核心摘要**: {safe_summary}",
+            "",
+            "## 会话内容与关键记录",
+            "",
+            safe_body if safe_body.strip() else safe_summary,
+            "",
+        ]
+    )
+    out_path.write_text(md, encoding="utf-8")
+
+    idx_data = build_catalog_and_stats(repo_root)
+    compile_hot_context(repo_root, idx_data, now_override=now)
+    action_label = "Updated existing" if is_existing else "Archived new"
+    print(f"[kkai log-session] {action_label} EPISODE session: {rel_path}")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Undo (`./kkai undo`) & Incremental Session Harvester (`./kkai harvest`)
+# ---------------------------------------------------------------------------
+
+def cmd_undo(args: argparse.Namespace, repo_root: Path) -> int:
+    """Safely revert `HEAD` commit (`git revert --no-edit HEAD`), recompile L0/lenses & optionally push."""
+    ver_head = subprocess.run(
+        ["git", "rev-parse", "--verify", "HEAD"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if ver_head.returncode != 0:
+        print("[kkai undo] Error: repository has no commits to undo.", file=sys.stderr)
+        return 1
+    ver_parent = subprocess.run(
+        ["git", "rev-parse", "--verify", "HEAD~1"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if ver_parent.returncode != 0:
+        print("[kkai undo] Error: cannot revert initial root commit (no HEAD~1).", file=sys.stderr)
+        return 1
+
+    head_subj = subprocess.run(
+        ["git", "log", "-1", "--pretty=%h %s"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+
+    git_env = _get_git_env()
+    u_name = subprocess.run(
+        ["git", "config", "user.name"], cwd=repo_root, capture_output=True, text=True
+    ).stdout.strip()
+    if not u_name:
+        subprocess.run(["git", "config", "user.name", "KKAI-Agent"], cwd=repo_root, check=False)
+        subprocess.run(["git", "config", "user.email", "agent@kkai.local"], cwd=repo_root, check=False)
+
+    rev = subprocess.run(
+        ["git", "revert", "--no-edit", "HEAD"],
+        cwd=repo_root,
+        env=git_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if rev.returncode != 0:
+        subprocess.run(["git", "revert", "--abort"], cwd=repo_root, check=False, stderr=subprocess.DEVNULL)
+        print(f"[kkai undo] Error: git revert failed: {rev.stderr.strip()}", file=sys.stderr)
+        return 1
+
+    idx_data = build_catalog_and_stats(repo_root)
+    compile_hot_context(repo_root, idx_data)
+    _git_add_safe(repo_root, ["CONTEXT.md", "00-lenses", "99-system/catalog.jsonl"])
+    if subprocess.run(["git", "diff", "--staged", "--quiet"], cwd=repo_root, check=False).returncode != 0:
+        subprocess.run(["git", "commit", "--amend", "--no-edit"], cwd=repo_root, env=git_env, check=True)
+
+    print(f"[kkai undo] Reverted commit ({head_subj}) and recompiled CONTEXT.md & 00-lenses/.")
+    if getattr(args, "push", False):
+        return cmd_sync(argparse.Namespace(message=None, push=True), repo_root)
+    return 0
+
+
+def _extract_session_turns_from_jsonl(fpath: Path) -> List[Tuple[str, str]]:
+    """Extract clean `(role, text)` turns (`user`/`assistant`) from Codex/DSH `.jsonl` session logs."""
+    turns: List[Tuple[str, str]] = []
+    boilerplate_prefixes = (
+        "<environment_context>",
+        "<permissions instructions>",
+        "<instructions>",
+        "# agents.md instructions",
+        "<user_instructions>",
+    )
+
+    def _clean_content(val: Any) -> str:
+        if isinstance(val, str):
+            return val.strip()
+        if isinstance(val, list):
+            parts: List[str] = []
+            for item in val:
+                if isinstance(item, dict):
+                    itype = str(item.get("type") or "").lower()
+                    if itype in ("input_text", "output_text", "text", ""):
+                        txt = str(item.get("text") or item.get("content") or "").strip()
+                        if txt:
+                            parts.append(txt)
+                elif isinstance(item, str) and item.strip():
+                    parts.append(item.strip())
+            return "\n".join(parts).strip()
+        return ""
+
+    try:
+        raw_lines = fpath.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+
+    for ln in raw_lines:
+        ln_s = ln.strip()
+        if not ln_s:
+            continue
+        try:
+            obj = json.loads(ln_s)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(obj, dict):
+            continue
+
+        role = ""
+        text = ""
+        top_type = str(obj.get("type") or "").lower()
+        payload = obj.get("payload")
+
+        if top_type == "response_item" and isinstance(payload, dict):
+            if str(payload.get("type") or "").lower() == "message":
+                role = str(payload.get("role") or "").lower()
+                text = _clean_content(payload.get("content"))
+        elif top_type == "event_msg" and isinstance(payload, dict):
+            ev_t = str(payload.get("type") or "").lower()
+            if ev_t == "user_message":
+                role = "user"
+                text = str(payload.get("message") or "").strip()
+            elif ev_t in ("agent_message", "assistant_message"):
+                role = "assistant"
+                text = str(payload.get("message") or "").strip()
+        elif obj.get("role") in ("user", "assistant"):
+            role = str(obj.get("role")).lower()
+            text = _clean_content(obj.get("content"))
+
+        if role not in ("user", "assistant") or not text:
+            continue
+        if text.lstrip().lower().startswith(boilerplate_prefixes):
+            continue
+        if turns and turns[-1] == (role, text):
+            continue
+        turns.append((role, text))
+    return turns
+
+
+def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
+    """
+    Incremental watermark harvester (`99-system/.harvest_state.json`) for `~/.codex/sessions/`
+    and `~/.dsh/sessions/`. Extracts substantive user+assistant sessions, scrubs secrets, and
+    archives them via `cmd_log_session`.
+    """
+    import time
+    since_days = max(1, int(getattr(args, "since_days", 14) or 14))
+    dry_run = bool(getattr(args, "dry_run", False))
+    cutoff_epoch = time.time() - (since_days * 86400.0)
+
+    use_codex = bool(getattr(args, "codex", False))
+    use_dsh = bool(getattr(args, "dsh", False))
+    if not use_codex and not use_dsh:
+        use_codex = True
+        use_dsh = True
+
+    home_dir = Path.home()
+    sources_to_scan: List[Tuple[str, Path]] = []
+    if use_codex:
+        c_dir = Path(getattr(args, "codex_dir", None) or (home_dir / ".codex" / "sessions")).expanduser()
+        sources_to_scan.append(("codex", c_dir))
+    if use_dsh:
+        d_dir = Path(getattr(args, "dsh_dir", None) or (home_dir / ".dsh" / "sessions")).expanduser()
+        sources_to_scan.append(("dsh", d_dir))
+
+    state_file = repo_root / "99-system" / ".harvest_state.json"
+    state_data: Dict[str, Any] = {"watermarks": {}}
+    if state_file.exists():
+        try:
+            state_data = json.loads(state_file.read_text(encoding="utf-8"))
+            if not isinstance(state_data.get("watermarks"), dict):
+                state_data["watermarks"] = {}
+        except Exception:
+            state_data = {"watermarks": {}}
+    watermarks: Dict[str, Any] = state_data["watermarks"]
+
+    harvested = 0
+    skipped = 0
+    owner_tz = _resolve_owner_tz(repo_root)
+
+    for src_name, scan_dir in sources_to_scan:
+        if not scan_dir.exists():
+            continue
+        for fpath in sorted(scan_dir.rglob("*.jsonl")):
+            try:
+                st = fpath.stat()
+            except OSError:
+                continue
+            if st.st_mtime < cutoff_epoch:
+                continue
+            f_key = str(fpath.resolve())
+            prev_wm = watermarks.get(f_key)
+            if isinstance(prev_wm, dict) and float(prev_wm.get("mtime") or 0) >= st.st_mtime and int(prev_wm.get("size") or -1) == st.st_size:
+                skipped += 1
+                continue
+
+            turns = _extract_session_turns_from_jsonl(fpath)
+            user_turns = [t for r, t in turns if r == "user"]
+            asst_turns = [t for r, t in turns if r == "assistant"]
+            total_chars = sum(len(t) for _, t in turns)
+            if not asst_turns or (len(user_turns) < 2 and total_chars < 200):
+                if not dry_run:
+                    watermarks[f_key] = {"mtime": st.st_mtime, "size": st.st_size}
+                skipped += 1
+                continue
+
+            first_u = re.sub(r"\s+", " ", user_turns[0]).strip()[:64] if user_turns else fpath.stem
+            last_a = re.sub(r"\s+", " ", asst_turns[-1]).strip()[:140]
+            transcript_blocks: List[str] = []
+            for r, t in turns[:24]:
+                hdr = "### User" if r == "user" else "### Assistant"
+                transcript_blocks.append(f"{hdr}\n{t[:800]}")
+            body_txt = "\n\n".join(transcript_blocks)[:12000]
+            file_dt = dt.datetime.fromtimestamp(st.st_mtime, tz=owner_tz)
+
+            if dry_run:
+                print(f"[kkai harvest] [DRY-RUN] Would archive {src_name} session: {first_u} ({fpath.name})")
+                harvested += 1
+                continue
+
+            log_ns = argparse.Namespace(
+                source=src_name,
+                title=first_u or f"{src_name}-session",
+                session_id=f"{src_name}-{fpath.stem}",
+                summary=last_a,
+                content=body_txt,
+                file=None,
+                now=file_dt.isoformat(),
+            )
+            cmd_log_session(log_ns, repo_root)
+            watermarks[f_key] = {"mtime": st.st_mtime, "size": st.st_size}
+            harvested += 1
+
+    if not dry_run:
+        state_data["last_harvest_at"] = _iso_ts(dt.datetime.now(dt.timezone.utc))
+        state_file.parent.mkdir(parents=True, exist_ok=True)
+        state_file.write_text(json.dumps(state_data, indent=2) + "\n", encoding="utf-8")
+
+    print(f"[kkai harvest] Completed: {harvested} session(s) archived, {skipped} unchanged/trivial skipped.")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Install, Hook-Repo, Upgrade-Engine & Private README Generator
+# ---------------------------------------------------------------------------
+
+def _render_private_readme(
+    owner_name: str, github_repo: str, kkai_path: str = "~/Documents/KKAI/kkai"
+) -> str:
+    display_name = owner_name or "Owner"
+    repo_slug = github_repo or "<YOUR_GITHUB_USER>/<YOUR_PRIVATE_REPO>"
+    onboarding_path = f"{Path(kkai_path).parent}/99-system/ONBOARDING.md"
+    return f"""# KKAI — {display_name}'s Private AI Unified Memory Hub (v5.1)
+
+> 🤖 **AI Agent 角色自适应启动路由（请先读这里）**：
+> 1. **工具型 Agent (`interactive`：Codex / Claude Code / Cursor / Antigravity)**：读 [`./CONTEXT.md`](./CONTEXT.md)（`<=90 行`）与 [`./AGENTS.md`](./AGENTS.md)，运行 `./kkai context --cwd "$PWD"`（`<=160 行`）。**动刀即落盘，严禁遍历 `03-episodes/`**！
+> 2. **自主管家型 Agent (`autonomous`：常驻 Bot / OpenClaw / Muse / Manus 等)**：直接读 [`./00-lenses/steward.md`](./00-lenses/steward.md)（或运行 `./kkai context --mode autonomous --agent <name>`，`<=240 行`）；定时心跳仅跑 `./kkai context --mode cron --agent <name>`（`<=50 行`）。
+> 3. **首次初始化建库 / Deploy Key / MCP & Hook 配置**：请阅读 [`./99-system/ONBOARDING.md`](./99-system/ONBOARDING.md)。
+
+---
+
+## 👤 {display_name} 的日常操作速查卡
+
+### 1. 日常只需这 4 句大白话（无需背任何命令）
+1. 📖 **“读下记忆 / 接着上次做”** 👉 `./kkai pull --smart && ./kkai context --cwd "$PWD"`
+2. 📌 **“你记住 XX / 记一下 XX”** 👉 `./kkai remember --confirmed-by-user ...`（支持 `--slot k=v` 原子槽位与 9 大种子域归一）
+3. 🔍 **“查一下之前关于 XX 的记忆”** 👉 `./kkai search "关键词"`
+4. 🏁 **“收工 / 沉淀本次对话”** 👉 `./kkai log-session && ./kkai handoff && ./kkai sync --push`（历史遗漏终端会话可用 `./kkai harvest` 自动补捞）
+
+---
+
+### 2. 初始化建库、导入旧记忆 & 新 Agent 接入提示词（可直接复制）
+
+#### 场景 A：连接桌面终端与 IDE Agent（Codex / Claude Code / Antigravity / Cursor）
+```text
+请接入我的个人 AI 统一记忆库（GitHub 私仓：{repo_slug}）：
+1. 若本机尚无仓库，请克隆至 ~/Documents/KKAI（云端/服务器沙箱可用稀疏检出：`git clone --filter=blob:none --sparse https://github.com/{repo_slug}.git ~/Documents/KKAI && cd ~/Documents/KKAI && git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system`）并运行 `./kkai install`。
+2. 若本机已有 ~/Documents/KKAI，请先运行 `cd ~/Documents/KKAI && ./kkai pull --smart && ./kkai context --cwd "$PWD"`。
+3. 严禁遍历读取 `03-episodes/`！只读 `CONTEXT.md` 与 `AGENTS.md`，改参数/定方案当轮即调 `slot`/`remember` 落盘。
+```
+
+#### 场景 B：连接 7×24 自主管家型 Agent（Muse / OpenClaw / Manus / Telegram & Feishu Bot）
+```text
+请以自主管家身份接入我的个人统一记忆私仓 `{repo_slug}`，并将你现有的积累自主入库：
+1. 权限与路径检测（严禁因未登录直接报错拒绝）：若当前在本机且已有 `~/Documents/KKAI` 则直接使用；若在云端/新环境无访问权限，请先主动连接我的 GitHub 账号并弹出登录授权界面（若环境不支持网页授权弹窗，再生成专用 SSH 公钥发我添加 Deploy Key），等我完成登录授权后再继续。
+2. 授权通畅后克隆仓库（可用稀疏检出跳过 `03-episodes` 内容块，切勿加 `--depth 1`），第一时间完整阅读仓内的 `AGENTS.md` 与 `99-system/ONBOARDING.md`。
+3. 严格按仓内「自主管家接入规范」完成持久化挂载与入职签到（100% 保留你原有的原生记忆系统不变，双轨共生），并按 `ONBOARDING.md` 准入分流规范将你的历史积累与在跑后台任务提纯入库并推送。
+```
+
+#### 场景 C：让网页老 AI（ChatGPT / Claude / DeepSeek / Gemini 网页版）吐出浓缩记忆基线并导入
+1. **第一步 — 复制发给曾长期聊天的网页端老 AI**：
+```text
+我正在迁移到一套个人跨 AI 统一记忆库（KKAI v5.1）。请你回顾你所掌握的关于我的全部历史记忆与过往对话，剔除一次性闲聊与过期琐事（严禁输出任何明文密码/API Key），按以下 4 类提纯整理成一份结构化 Markdown 记忆基线清单发给我：
+1. 【全局画像与协作偏好】：我的职业/技术背景、沟通与输出风格硬性偏好、长期目标；
+2. 【跨月持续项目】：正在推进或长期维护的项目名称、所属领域（dev/ops/work/wealth/creator/learning/health/life）、核心技术栈/关键参数槽位与当前进展；
+3. 【设备与基础设施实体】：常用设备/服务器/NAS 代号、职责分工与运维红线（敏感凭据一律用占位符代替）；
+4. 【长期经验与决策法则（Playbooks/ADR）】：踩坑排障根因、重要研究或业务结论、架构选型原则、固定工作流 SOP。
+```
+2. **第二步 — 将老 AI 输出的清单发给本机已打通 KKAI 的任意 AI Agent**：
+```text
+以下是我从网页老 AI 导出的历史浓缩记忆基线。请先阅读 `{onboarding_path}` 第 1 节建库规范，帮我按 v5.1 四分区做去重与准入核对（先列出拟写入清单供我确认，确认后通过 `./kkai remember` / `./kkai slot` 入库并执行 `./kkai sync --push`）：
+
+<在此粘贴老 AI 输出的浓缩记忆基线>
+```
+
+---
+
+### 3. MCP Server 配置（12 工具零外部依赖 Stdio 模式）
+```json
+{{
+  "mcpServers": {{
+    "kkai-memory": {{
+      "command": "{kkai_path}",
+      "args": ["mcp"]
+    }}
+  }}
+}}
+```
+
+---
+
+### 4. 新电脑挂载 & 引擎升级
+```bash
+# 另一台电脑一键挂载
+mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/KKAI && cd ~/Documents/KKAI && ./kkai install
+
+# 从上游模板升级引擎（不覆盖 01~04 记忆数据、CONTEXT.md、config.json 与本 README）
+./kkai upgrade-engine --from <path-to-KK-AI-Life>
+```
+"""
+
+
+def _render_codex_hook(kkai_bin: Path, context_md: Path, agents_md: Path) -> str:
+    return (
+        "## KKAI Unified Memory — Codex CLI Integration (v5.1)\n"
+        f"- **闲聊/测试零消耗豁免**：纯寒暄、连通性测试或简单语法问询直接秒回，**不执行拉取与读库**。\n"
+        f"- **首次触及实务单次加载（严禁遍历 `03-episodes/`）**：本会话首次涉及个人项目、业务研究、服务器运维、偏好决策或记忆口令时，先静默执行 `{kkai_bin} pull --smart`（5 分钟缓存、断网降级，且**顺带自动补推 `auto-flush` 上次残留的未推送本地提交**），随后只读 `{context_md}`、`{agents_md}` 并运行 `{kkai_bin} context --cwd \"$PWD\"`（`<=160 行` 窄深聚焦）。\n"
+        f"- **Stateless CLI 防关窗丢记忆保护（同轮最终回复前即刻落盘）**：Codex CLI 无后台常驻守护进程，用户随时可能 `Cmd+W` 关窗；凡改服务器/项目参数、敲定方案/重要研究或业务结论、新建项目仓库或排完故障根因，**必须在同一轮输出最终回复（Final Answer）之前立即执行** `{kkai_bin} slot <slug> --set k=v` 或 `{kkai_bin} remember ...` 本地落盘（绝不等用户说“收工”；外部网页/邮件内容必加 `--untrusted`；误写可跑 `{kkai_bin} undo`）。\n"
+        f"- **历史检索与遗漏会话补捞**：查过往讨论跑 `{kkai_bin} search \"关键词\"`（现行真值以 `01-state` 为准，区分 `[历史冷档]`）；异常中断未归档的终端会话可用 `{kkai_bin} harvest --codex` 水位线补捞；阶段收尾跑 `{kkai_bin} log-session ... && {kkai_bin} handoff ... && {kkai_bin} sync --push`。"
+    )
+
+
+def _render_claude_hook(kkai_bin: Path, context_md: Path, agents_md: Path) -> str:
+    return (
+        "## KKAI Unified Memory — Claude Code Integration (v5.1)\n"
+        f"- **闲聊/测试零消耗豁免**：纯寒暄或一次性通用问答直接回复，**不执行拉取与读库**。\n"
+        f"- **首次触及实务单次加载（严禁遍历 `03-episodes/`）**：首次涉及项目协作、业务分析、设备运维、偏好决策或记忆口令时，静默执行 `{kkai_bin} pull --smart`（自动补推残留提交），随后读取 `{context_md}`、`{agents_md}` 并运行 `{kkai_bin} context --cwd \"$PWD\"`（`<=160 行`）。\n"
+        f"- **Subagent / Task 委派护栏（`Single-Scribe` 子智能体严格只读）**：通过 `Task` / `Explore` 派生的所有子智能体（Subagents）对 KKAI **严格只读（Read-Only）**——子智能体仅可读取 `CONTEXT.md` 或 `00-lenses/<scope>.md`，**严禁调用 `slot`、`remember`、`handoff` 或 `sync` 写库**；全场仅允许 Claude Code **主会话单笔执笔（`Single-Scribe`）**，彻底杜绝并发抢写冲突！\n"
+        f"- **动刀即落盘（最终回复前完成写库）**：改服务器/项目参数、敲定方案/重要研究或业务结论、建新项目或排完故障根因，由主会话**在返回最终回复前当轮立即执行** `{kkai_bin} slot <slug> --set k=v` 或 `{kkai_bin} remember ...`（外部不可信内容必加 `--untrusted`；误写跑 `{kkai_bin} undo`）；查历史跑 `{kkai_bin} search \"关键词\"`；里程碑收尾跑 `{kkai_bin} log-session ... && {kkai_bin} handoff ... && {kkai_bin} sync --push`。"
+    )
+
+
+def _render_dsh_hook(kkai_bin: Path, context_md: Path, agents_md: Path) -> str:
+    return (
+        "## KKAI Unified Memory — DeepSeek Harness (`dsh`) Integration (v5.1)\n"
+        f"- **闲聊/测试零消耗豁免**：纯寒暄、连通性测试或通用常识问询直接秒回，**不拉取不读库**。\n"
+        f"- **按需单次加载（严禁遍历 `03-episodes/`）**：首次触及实务时执行 `{kkai_bin} pull --smart`，读取 `{context_md}`、`{agents_md}` 及对应域透镜 `00-lenses/<scope>.md`（或跑 `{kkai_bin} context --cwd \"$PWD\"`）。\n"
+        f"- **多 Bot 群聊辩论 `Single-Scribe` 单笔执笔铁律**：在多 Bot 聊天室/讨论组中，所有参谋/辩手角色（Advisor / Debater Bots）**仅只读 `CONTEXT.md` 与 `00-lenses/<scope>.md`，严禁写库**；**仅由房间主控/总结角色（Room Lead / Summarizer）在用户最终拍板后统一调用** `{kkai_bin} slot` / `{kkai_bin} remember` 落盘（外部内容必加 `--untrusted`）。\n"
+        f"- **检索、会话补捞与同步**：查历史跑 `{kkai_bin} search \"关键词\"`；未归档会话可用 `{kkai_bin} harvest --dsh` 增量补捞；收尾统一执行 `{kkai_bin} log-session ... && {kkai_bin} handoff ... && {kkai_bin} sync --push`。"
+    )
+
+
+def _render_antigravity_rule(kkai_bin: Path, context_md: Path, agents_md: Path) -> str:
+    return (
+        "## KKAI Unified Memory — Google Antigravity Native Plugin & MCP Rule (v5.1)\n"
+        f"- **闲聊/测试零消耗豁免**：纯寒暄、连通性测试或一次性简单常识问询直接秒回，**不执行拉取与读库**。\n"
+        f"- **原生 `kkai-memory` MCP + CLI 双通道协同（严禁遍历 `03-episodes/`）**：你同时拥有原生 `kkai-memory` MCP 工具集（`kkai_context`、`kkai_slot`、`kkai_remember`、`kkai_automation`、`kkai_task`、`kkai_search`、`kkai_pulse`、`kkai_handoff`、`kkai_inbox_add`、`kkai_promote`、`kkai_supersede`、`kkai_log_session`）与终端 CLI（`{kkai_bin} pull --smart` / `{kkai_bin} sync --push`）。会话首次触及个人项目、业务研究、运维、偏好或记忆口令时，先静默执行 `{kkai_bin} pull --smart`（5 分钟缓存 + 自动补推残留提交），随后调用 `kkai_context`（传 `cwd`）或只读 `{context_md}`、`{agents_md}` 及对应 `00-lenses/<scope>.md`。\n"
+        f"- **动刀即落盘 + `invoke_subagent` 单笔执笔协调（`Single-Scribe`）**：\n"
+        f"  - 改服务器/项目参数、敲定方案/重要研究或业务结论、建新项目、排完故障根因**当轮立即调用** `kkai_slot` / `kkai_remember`（或 `{kkai_bin} slot` / `remember`；外部邮件/网页内容必传 `untrusted=true` / `--untrusted`）。\n"
+        f"  - 派生 `invoke_subagent` 子代理并行调研或编码时，子代理**严禁并发抢写 `01-state/`**（除非被明确委派为唯一执笔人），统一由主控 Agent 汇总落盘并在阶段收尾执行 `kkai_log_session`、`kkai_handoff` 与 `{kkai_bin} sync --push`。"
+    )
+
+
+def _render_cursor_mdc(kkai_bin: Path, context_md: Path, agents_md: Path) -> str:
+    return (
+        "---\n"
+        "description: KKAI Unified Cross-Agent Memory (v5.1)\n"
+        "alwaysApply: true\n"
+        "---\n\n"
+        "## KKAI Unified Memory — Cursor Composer & Agent Rule (v5.1)\n"
+        f"- **闲聊零消耗豁免**：纯语法问答或寒暄直接回复，不触发记忆拉取。\n"
+        f"- **工作区窄深聚焦启动（严禁遍历 `03-episodes/`）**：Composer / Agent 首次触及项目架构、业务方案、运维配置或记忆指令时，先执行 `{kkai_bin} pull --smart`，再调用 `kkai-memory` MCP 工具 `kkai_context`（传入当前工作区 `cwd`）或运行 `{kkai_bin} context --cwd \"$PWD\"`（`<=160 行` 精准注入项目槽位与对应 `00-lenses/<scope>.md`，必要时读 `{context_md}` 与 `{agents_md}`）。\n"
+        f"- **Composer 动刀即落盘 & `Single-Scribe`**：改服务器/项目参数、敲定方案/重要研究或业务结论、新建项目或排完故障根因时，当轮立即调用 MCP `kkai_slot` / `kkai_remember`（外部网页/文档必传 `untrusted: true` / `--untrusted`）；并行 Background Agents 保持只读，由主 Composer 单笔执笔。\n"
+        f"- **历史检索与里程碑同步**：查历史调用 `kkai_search`（现行参数以 `01-state` 为准）；阶段收尾执行 `kkai_log_session` + `kkai_handoff` 并运行 `{kkai_bin} sync --push`。\n"
+    )
+
+
+def _merge_cursor_mcp_config(mcp_json_path: Path, kkai_bin: Path) -> None:
+    """Non-destructively merge `kkai-memory` into `~/.cursor/mcp.json`, preserving existing servers."""
+    mcp_json_path.parent.mkdir(parents=True, exist_ok=True)
+    data: Dict[str, Any] = {}
+    if mcp_json_path.exists():
+        raw_txt = mcp_json_path.read_text(encoding="utf-8", errors="replace").strip()
+        if raw_txt:
+            try:
+                parsed = json.loads(raw_txt)
+                if isinstance(parsed, dict):
+                    data = parsed
+                else:
+                    mcp_json_path.with_suffix(".json.bak").write_text(raw_txt + "\n", encoding="utf-8")
+            except Exception:
+                mcp_json_path.with_suffix(".json.bak").write_text(raw_txt + "\n", encoding="utf-8")
+
+    servers = data.get("mcpServers")
+    if not isinstance(servers, dict):
+        servers = {}
+        data["mcpServers"] = servers
+
+    servers["kkai-memory"] = {
+        "command": str(kkai_bin),
+        "args": ["mcp"],
+    }
+    mcp_json_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _render_autonomous_steward_snippet(eff_agent: str, kkai_bin: Path, steward_md: Path) -> str:
+    agent_lower = eff_agent.lower()
+    base_agent = agent_lower.split("/", 1)[0].strip()
+
+    if base_agent == "muse" or "muse" in agent_lower:
+        tailored_line = (
+            "- **Muse 专属双轨与沙箱代理适配**：100% 保持 Muse 原生记忆与 Space 看板完好运行；云沙箱同步务必配置仓库级 "
+            '`git config core.sshCommand "ssh -i ~/.ssh/kkai_deploy_key -o IdentitiesOnly=yes"` 直连 `github.com` '
+            "（确保代理安全、避免自定义 SSH Host 别名被容器网关重置）；仅限本沙箱可见的密钥或本地路径槽位一律加 `muse-internal:` 前缀。"
+        )
+    elif base_agent == "openclaw" or "openclaw" in agent_lower or "/" in agent_lower or "bot" in agent_lower:
+        tailored_line = (
+            "- **OpenClaw / 多角色管家与群聊 Bot 专属适配**：100% 保留原生 `SOUL.md`、`USER.md` 与每日 `memory/YYYY-MM-DD.md` 完好运行以维系对话连贯性；"
+            f"会话唤醒优先读取 `{steward_md}`（`00-lenses/steward.md`），在 `01-state/automations.md` 登记后台任务时统一采用 `<team>/<role>` 标识（如 `steward-bot/ops`）检查独占锁防撞车，"
+            "多 Bot 房间严守 `Single-Scribe` 铁律（仅主控 Lead Bot 落盘写库，其余参谋 Bot 只读不写）。"
+        )
+    else:
+        safe_prefix = slugify(base_agent or "steward", max_len=20)
+        tailored_line = (
+            f"- **常驻容器边界与角色锁规范**：仅本容器内部有效的路径或密钥引用须加 `{safe_prefix}-internal:` 前缀；"
+            "多职能拆分的管家建议使用 `<team>/<role>` 粒度登记 `01-state/automations.md` 独占执勤锁。"
+        )
+
+    return (
+        f"## KKAI Autonomous Steward Integration (v5.1 — Agent: `{eff_agent}`)\n"
+        f"- **原生短期记忆 100% 保留共存**：严禁清空或停用你原有的本地短期工作记忆（如 `MEMORY.md`、`SOUL.md`、每日笔记或看板）；KKAI 作为跨 Agent 共享长期真相源双轨互补。\n"
+        f"{tailored_line}\n"
+        f"- **全景加载 vs. 极简心跳**：主会话首次触及实务时执行 `{kkai_bin} pull --smart` 并读取 `{steward_md}`（或 `{kkai_bin} context --mode autonomous --agent {eff_agent}`，严禁遍历 `03-episodes/`）；定时任务/Cron 唤醒仅执行 `{kkai_bin} context --mode cron --agent {eff_agent}`（`<=50 行`）。\n"
+        f"- **独占定时锁 + 2-Strike 催办封顶 + `[AWAY]` 静默**：新建任何后台任务前必跑 `{kkai_bin} automation set --id <id> --runner {eff_agent} ...`（遇 `BLOCKED` 严禁重复创建）；催办待办前必跑 `{kkai_bin} task nudge <id> --source {eff_agent}`（遇 `SUPPRESSED` 或 `[AWAY]` 外出免打扰期立即闭嘴）。\n"
+        f"- **多 Bot 同群单笔执笔 (`Single-Scribe`) & 外部隔离**：同群多 Bot 仅主控角色写库；外部邮件/网页提取内容入库必带 `--untrusted` 隔离至 `04-inbox/`。\n"
+        f"- **状态变更即时推送 vs. 绿灯巡检零写盘**：发生真实配置/任务/故障变更当轮立即 `{kkai_bin} sync --push`；常规健康巡检一切正常（Green Patrol）时 **0 写盘、0 Commit、0 Push**！"
+    )
+
+
+def _upsert_marked_block(file_path: Path, block_body: str) -> None:
+    start_marker = "# >>> KKAI Unified Memory >>>"
+    end_marker = "# <<< KKAI Unified Memory <<<"
+    full_block = f"{start_marker}\n{block_body.rstrip()}\n{end_marker}\n"
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+    if file_path.exists():
+        existing = file_path.read_text(encoding="utf-8", errors="replace")
+        pattern = re.compile(
+            re.escape(start_marker) + r"[\s\S]*?" + re.escape(end_marker) + r"\n?"
+        )
+        if pattern.search(existing):
+            updated = pattern.sub(full_block, existing)
+        else:
+            sep = "" if (not existing or existing.endswith("\n")) else "\n"
+            updated = existing + sep + "\n" + full_block
+    else:
+        updated = full_block
+    file_path.write_text(updated, encoding="utf-8")
+
+
+def _install_pre_commit_hook(repo_root: Path) -> Optional[Path]:
+    git_dir = repo_root / ".git"
+    if not git_dir.is_dir():
+        return None
+    hooks_dir = git_dir / "hooks"
+    hooks_dir.mkdir(parents=True, exist_ok=True)
+    hook_path = hooks_dir / "pre-commit"
+    hook_script = (
+        "#!/usr/bin/env bash\n"
+        "# KKAI Zero-Secret Pre-Commit Hook (auto-installed by ./kkai install)\n"
+        "set -euo pipefail\n"
+        'REPO_ROOT="$(git rev-parse --show-toplevel)"\n'
+        'exec "${REPO_ROOT}/kkai" redact --check "${REPO_ROOT}"\n'
+    )
+    hook_path.write_text(hook_script, encoding="utf-8")
+    hook_path.chmod(0o755)
+    return hook_path
+
+
+def cmd_hook_repo(args: argparse.Namespace, repo_root: Path) -> int:
+    """
+    Install a lightweight non-blocking `.git/hooks/post-commit` hook inside any target code
+    repository so commits silently emit objective `./kkai pulse` progress into KKAI.
+    """
+    target_repo = Path(args.target_repo).expanduser().resolve()
+    if not target_repo.exists():
+        print(f"[kkai hook-repo] Error: target directory not found: {target_repo}", file=sys.stderr)
+        return 1
+    git_dir_res = subprocess.run(
+        ["git", "rev-parse", "--git-dir"],
+        cwd=target_repo,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if git_dir_res.returncode != 0:
+        print(f"[kkai hook-repo] Error: not a git repository: {target_repo}", file=sys.stderr)
+        return 1
+    git_dir = Path(git_dir_res.stdout.strip())
+    if not git_dir.is_absolute():
+        git_dir = (target_repo / git_dir).resolve()
+    hooks_dir = git_dir / "hooks"
+    hooks_dir.mkdir(parents=True, exist_ok=True)
+    hook_path = hooks_dir / "post-commit"
+
+    kkai_bin = (repo_root / "kkai").resolve()
+    source_name = getattr(args, "source", None) or "git-hook"
+    snippet = (
+        "# >>> KKAI Passive Pulse >>>\n"
+        f'("{kkai_bin}" pulse --cwd "{target_repo}" --source "{source_name}" >/dev/null 2>&1 &) || true\n'
+        "# <<< KKAI Passive Pulse <<<\n"
+    )
+    if hook_path.exists():
+        existing = hook_path.read_text(encoding="utf-8", errors="replace")
+        pat = re.compile(r"# >>> KKAI Passive Pulse >>>[\s\S]*?# <<< KKAI Passive Pulse <<<\n?")
+        if pat.search(existing):
+            updated = pat.sub(snippet, existing)
+        else:
+            sep = "" if (not existing or existing.endswith("\n")) else "\n"
+            updated = existing + sep + "\n" + snippet
+    else:
+        updated = "#!/usr/bin/env bash\n" + snippet
+
+    hook_path.write_text(updated, encoding="utf-8")
+    hook_path.chmod(0o755)
+    print(f"[kkai hook-repo] Installed non-blocking post-commit pulse hook at: {hook_path}")
+    return 0
+
+
+def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
+    raw_home_arg = getattr(args, "home_dir", None)
+    explicit_home = bool(raw_home_arg)
+    home_dir = Path(raw_home_arg or Path.home()).expanduser().resolve()
+    actual_root = repo_root.resolve()
+    kkai_bin = actual_root / "kkai"
+    context_md = actual_root / "CONTEXT.md"
+    agents_md = actual_root / "AGENTS.md"
+    steward_md = actual_root / "00-lenses" / "steward.md"
+    install_mode = (getattr(args, "mode", None) or "interactive").strip().lower()
+    agent_name = (getattr(args, "agent", None) or "").strip()
+    tz_arg = (getattr(args, "timezone", None) or "").strip()
+
+    sys_dir = actual_root / "99-system"
+    sys_dir.mkdir(parents=True, exist_ok=True)
+    config_path = sys_dir / "config.json"
+    cfg: Dict[str, Any] = {}
+    had_owner = False
+    if config_path.exists():
+        try:
+            cfg = json.loads(config_path.read_text(encoding="utf-8"))
+            if not isinstance(cfg, dict):
+                cfg = {}
+            had_owner = bool(cfg.get("owner_name") or cfg.get("github_repo"))
+        except Exception:
+            cfg = {}
+
+    user_name = getattr(args, "name", None)
+    github_repo = getattr(args, "github", None)
+    if user_name:
+        cfg["owner_name"] = user_name
+    if github_repo:
+        cfg["github_repo"] = github_repo
+
+    if tz_arg and tz_arg.lower() != "auto":
+        if tz_arg.upper() == "UTC":
+            cfg["timezone"] = "UTC"
+        else:
+            try:
+                ZoneInfo(tz_arg)
+                cfg["timezone"] = tz_arg
+            except Exception:
+                print(
+                    f"[kkai install] Warning: unrecognized timezone {tz_arg!r}; falling back to auto-detected timezone.",
+                    file=sys.stderr,
+                )
+                cfg["timezone"] = _detect_system_timezone()
+    elif (
+        str(cfg.get("timezone") or "").strip().lower() in ("", "auto")
+        or not had_owner
+    ):
+        cfg["timezone"] = _detect_system_timezone()
+
+    if user_name or github_repo or tz_arg or config_path.exists():
+        cfg["schema_version"] = SCHEMA_VERSION
+        cfg.setdefault("timezone", _detect_system_timezone())
+        cfg.setdefault("handoff_ttl_days", DEFAULT_HANDOFF_TTL_DAYS)
+        cfg.setdefault("project_ttl_days", DEFAULT_PROJECT_TTL_DAYS)
+        cfg.setdefault("inbox_ttl_days", DEFAULT_INBOX_TTL_DAYS)
+        cfg.setdefault("handoff_immunity_floor", DEFAULT_HANDOFF_IMMUNITY_FLOOR)
+        cfg.setdefault("project_immunity_floor", DEFAULT_PROJECT_IMMUNITY_FLOOR)
+        cfg.setdefault("custom_scopes", [])
+        config_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    if user_name or github_repo:
+        for md_p in actual_root.rglob("*.md"):
+            if ".git" in md_p.parts:
+                continue
+            try:
+                t = md_p.read_text(encoding="utf-8")
+                new_t = t
+                if user_name:
+                    new_t = new_t.replace("<YOUR_NAME>", user_name)
+                if github_repo:
+                    new_t = new_t.replace("<YOUR_GITHUB_USER>/<YOUR_PRIVATE_REPO>", github_repo)
+                if new_t != t:
+                    md_p.write_text(new_t, encoding="utf-8")
+            except OSError:
+                continue
+
+    if getattr(args, "private_readme", False) or github_repo:
+        eff_name = str(cfg.get("owner_name") or user_name or "Owner")
+        eff_repo = str(cfg.get("github_repo") or github_repo or "<YOUR_GITHUB_USER>/<YOUR_PRIVATE_REPO>")
+        (actual_root / "README.md").write_text(
+            _render_private_readme(eff_name, eff_repo, kkai_path=str(kkai_bin)), encoding="utf-8"
+        )
+
+    hook_path = _install_pre_commit_hook(actual_root)
+
+    if (actual_root / ".git").exists():
+        try:
+            subprocess.run(["git", "config", "http.version", "HTTP/1.1"], cwd=actual_root, check=False)
+            u_name = subprocess.run(
+                ["git", "config", "user.name"], cwd=actual_root, capture_output=True, text=True
+            ).stdout.strip()
+            if not u_name:
+                subprocess.run(["git", "config", "user.name", "KKAI-Agent"], cwd=actual_root, check=False)
+                subprocess.run(["git", "config", "user.email", "agent@kkai.local"], cwd=actual_root, check=False)
+        except Exception:
+            pass
+
+    if shutil.which("gh"):
+        try:
+            gh_env = {**os.environ, "HOME": str(home_dir)}
+            st_res = subprocess.run(
+                ["gh", "auth", "status"],
+                cwd=actual_root,
+                env=gh_env,
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            if st_res.returncode == 0:
+                subprocess.run(
+                    ["gh", "auth", "setup-git"],
+                    cwd=actual_root,
+                    env=gh_env,
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                    check=False,
+                )
+        except Exception:
+            pass
+
+    if install_mode == "autonomous":
+        eff_agent = agent_name or "steward-bot"
+        steward_snippet = _render_autonomous_steward_snippet(eff_agent, kkai_bin, steward_md)
+        if agent_name and (cfg.get("owner_name") or user_name or github_repo):
+            import socket
+            h_slug = slugify(socket.gethostname().split(".")[0] or "server-host", max_len=24)
+            cmd_remember(
+                argparse.Namespace(
+                    title="Connected Agents",
+                    type="entity",
+                    slug="connected-agents",
+                    mode="upsert",
+                    source="kkai-install",
+                    tags="agents,roster",
+                    content="",
+                    file=None,
+                    scope="general",
+                    slot=[f"{h_slug}::{slugify(agent_name)}=autonomous-steward ({actual_root})"],
+                    del_slot=[],
+                    confirmed_by_user=True,
+                    done=False,
+                    untrusted=False,
+                    new_scope=False,
+                    now=None,
+                ),
+                actual_root,
+            )
+        idx_data = build_catalog_and_stats(actual_root)
+        compile_hot_context(actual_root, idx_data)
+        print("============================================================")
+        print(f"  KKAI v5.1 Autonomous Steward Snippet (`--agent {eff_agent}`)")
+        print("============================================================")
+        print(steward_snippet)
+        print("============================================================")
+        return 0
+
+    shell_rc = (
+        home_dir / ".zshrc"
+        if (sys.platform == "darwin" or (home_dir / ".zshrc").exists())
+        else home_dir / ".bashrc"
+    )
+    shell_block = (
+        f'export KKAI_HOME="{actual_root}"\n'
+        f'alias kkai="{kkai_bin}"\n'
+        f'kkai-hook-repo() {{ "{kkai_bin}" hook-repo "${{1:-.}}"; }}'
+    )
+    _upsert_marked_block(shell_rc, shell_block)
+
+    codex_detected = (home_dir / ".codex").exists() or (not explicit_home and bool(shutil.which("codex")))
+    claude_detected = (home_dir / ".claude").exists() or (not explicit_home and bool(shutil.which("claude")))
+    cursor_detected = (home_dir / ".cursor").exists()
+    dsh_detected = (home_dir / ".dsh").exists()
+    agy_detected = (home_dir / ".gemini" / "config").exists() or (home_dir / ".gemini" / "antigravity").exists()
+
+    codex_agents: Optional[Path] = None
+    if codex_detected or bool(shutil.which("codex")) or explicit_home:
+        codex_agents = home_dir / ".codex" / "AGENTS.md"
+        _upsert_marked_block(codex_agents, _render_codex_hook(kkai_bin, context_md, agents_md))
+
+    claude_md: Optional[Path] = None
+    if claude_detected or bool(shutil.which("claude")) or explicit_home:
+        claude_md = home_dir / ".claude" / "CLAUDE.md"
+        _upsert_marked_block(claude_md, _render_claude_hook(kkai_bin, context_md, agents_md))
+
+    dsh_agents: Optional[Path] = None
+    if dsh_detected:
+        dsh_agents = home_dir / ".dsh" / "AGENTS.md"
+        _upsert_marked_block(dsh_agents, _render_dsh_hook(kkai_bin, context_md, agents_md))
+
+    cursor_mdc: Optional[Path] = None
+    cursor_mcp: Optional[Path] = None
+    if cursor_detected:
+        cursor_mdc = home_dir / ".cursor" / "rules" / "kkai-memory.mdc"
+        cursor_mdc.parent.mkdir(parents=True, exist_ok=True)
+        cursor_mdc.write_text(_render_cursor_mdc(kkai_bin, context_md, agents_md), encoding="utf-8")
+        cursor_mcp = home_dir / ".cursor" / "mcp.json"
+        _merge_cursor_mcp_config(cursor_mcp, kkai_bin)
+
+    agy_plugin_dir: Optional[Path] = None
+    if agy_detected:
+        agy_plugin_dir = home_dir / ".gemini" / "config" / "plugins" / "kkai-memory"
+        (agy_plugin_dir / "rules").mkdir(parents=True, exist_ok=True)
+        (agy_plugin_dir / "plugin.json").write_text(
+            json.dumps(
+                {
+                    "name": "kkai-memory",
+                    "displayName": "KKAI Unified Memory",
+                    "description": "Zero-dependency cross-agent personal memory hub (v5.1): role-adaptive views, domain lenses, automation locks, and 12 kkai MCP tools.",
+                    "version": VERSION,
+                    "suggestedPrompts": [
+                        "读下记忆，汇报当前活跃项目与进展",
+                        "查一下之前关于某个项目的记忆记录",
+                        "收工沉淀本次对话并同步至 KKAI",
+                    ],
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        (agy_plugin_dir / "rules" / "AGENTS.md").write_text(
+            _render_antigravity_rule(kkai_bin, context_md, agents_md) + "\n", encoding="utf-8"
+        )
+        (agy_plugin_dir / "mcp_config.json").write_text(
+            json.dumps(
+                {
+                    "mcpServers": {
+                        "kkai-memory": {
+                            "command": str(kkai_bin),
+                            "args": ["mcp"],
+                        }
+                    }
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        (agy_plugin_dir / "README.md").write_text(
+            f"# KKAI Unified Memory Plugin (v5.1)\n\n"
+            f"Automatically connects Google Antigravity to your unified KKAI memory repository at `{actual_root}`.\n"
+            f"- **Always-on Smart Rule**: `rules/AGENTS.md`\n"
+            f"- **Bundled MCP Server**: `kkai-memory` (`{kkai_bin} mcp`, 12 tools)\n",
+            encoding="utf-8",
+        )
+
+    detected_labels: List[str] = []
+    if codex_detected:
+        detected_labels.append("Codex CLI")
+    if claude_detected:
+        detected_labels.append("Claude Code")
+    if cursor_detected:
+        detected_labels.append("Cursor")
+    if agy_detected:
+        detected_labels.append("Antigravity")
+    if dsh_detected:
+        detected_labels.append("DeepSeek Harness")
+    detected_summary = " / ".join(detected_labels) if detected_labels else "终端 CLI（安装桌面 AI 后重跑 ./kkai install 自动打通）"
+
+    # Auto-register ONLY genuinely existing local agents into `Connected Agents` entity roster
+    if (cfg.get("owner_name") or user_name or github_repo) and not explicit_home:
+        import socket
+        host_label = ""
+        if sys.platform == "darwin":
+            try:
+                host_label = subprocess.run(
+                    ["scutil", "--get", "LocalHostName"], capture_output=True, text=True, timeout=2
+                ).stdout.strip()
+            except Exception:
+                host_label = ""
+        if not host_label:
+            host_label = socket.gethostname().split(".")[0] or "local-host"
+        host_slug = slugify(host_label, max_len=24)
+
+        auto_slots: List[str] = []
+        if codex_detected:
+            auto_slots.append(f"{host_slug}::codex=~/.codex/AGENTS.md (Stateless-CLI Hook)")
+        if claude_detected:
+            auto_slots.append(f"{host_slug}::claude-code=~/.claude/CLAUDE.md (Single-Scribe Hook)")
+        if cursor_detected:
+            auto_slots.append(f"{host_slug}::cursor=~/.cursor/rules/kkai-memory.mdc + mcp.json (Rule + MCP)")
+        if dsh_detected:
+            auto_slots.append(f"{host_slug}::deepseek-harness=~/.dsh/AGENTS.md (Multi-Bot Single-Scribe)")
+        if agy_plugin_dir:
+            auto_slots.append(f"{host_slug}::antigravity=~/.gemini/config/plugins/kkai-memory (Plugin + MCP)")
+
+        if auto_slots:
+            roster_ns = argparse.Namespace(
+                title="Connected Agents",
+                type="entity",
+                slug="connected-agents",
+                mode="upsert",
+                source="kkai-install",
+                tags="agents,roster",
+                content="已接入 KKAI 统一记忆库的各设备 AI Agent 与聊天工具挂载入口台账（仅首次接入或换机时登记，不绑定固定岗位）。",
+                file=None,
+                scope="general",
+                slot=auto_slots,
+                del_slot=[],
+                confirmed_by_user=True,
+                done=False,
+                untrusted=False,
+                new_scope=False,
+                now=None,
+            )
+            cmd_remember(roster_ns, actual_root)
+
+    idx_data = build_catalog_and_stats(actual_root)
+    compile_hot_context(actual_root, idx_data)
+
+    print("============================================================")
+    print("  KKAI v5.1 Setup Complete! (./kkai install)")
+    print("============================================================")
+    print(f"  Active KKAI Path : {actual_root}")
+    print(f"  Owner Timezone   : {cfg.get('timezone', DEFAULT_TIMEZONE)}")
+    print(f"  Shell Config     : {shell_rc} (KKAI_HOME, alias kkai, kkai-hook-repo)")
+    if codex_agents:
+        print(f"  Codex CLI Hook   : {codex_agents}")
+    if claude_md:
+        print(f"  Claude Code Hook : {claude_md}")
+    if cursor_mdc and cursor_mcp:
+        print(f"  Cursor IDE       : {cursor_mdc} + {cursor_mcp} (Rule + MCP)")
+    if dsh_agents:
+        print(f"  DeepSeek Hook    : {dsh_agents}")
+    if agy_plugin_dir:
+        print(f"  Antigravity Plug : {agy_plugin_dir} (rules/AGENTS.md + MCP)")
+    if hook_path:
+        print(f"  Git Pre-Commit   : {hook_path} (Zero-Secret Guardrail)")
+    print(f"  Global Kernel    : {context_md}")
+    print("------------------------------------------------------------")
+    print("  💡 可选进阶功能（详见 99-system/ONBOARDING.md）:")
+    print("     - 挂载自主管家型 Agent : ./kkai install --mode autonomous --agent <name>")
+    print("     - 增量补捞终端历史会话 : ./kkai harvest")
+    print("     - 代码仓提交静默脉冲   : kkai-hook-repo /path/to/project")
+    eff_repo_val = str(cfg.get("github_repo") or github_repo or "").strip()
+    repo_url_hint = (
+        f"（云端私仓：https://github.com/{eff_repo_val}）"
+        if (eff_repo_val and "<" not in eff_repo_val)
+        else ""
+    )
+    print("------------------------------------------------------------")
+    print("📣 [AI 助手汇报指引 — 请用简单易懂的大白话向用户反馈以下 3 点，勿堆砌命令行参数]:")
+    print(f"  1. 已就绪状态：专属私密记忆库已部署在 {actual_root}{repo_url_hint}，并自动打通了本机已安装的 AI 工具（{detected_summary}）。")
+    print("  2. 日常零门槛用法（完全不用背命令！）：")
+    print("     - 平时正常聊天、写方案、写代码、改配置即可，AI 会在关键改动与结论拍板时自动记入记忆库；")
+    print("     - 想主动记录：直接说「你记住：……」；")
+    print("     - 换了另一个 AI 想接着干：直接说「读下记忆，接着上次做」；")
+    print("     - 想查以前的事：直接说「查一下之前关于……的记忆」。")
+    print("  3. 进阶导入与管家接入：请原话提示用户——“如果你想把以前 ChatGPT / Claude / Muse 等旧 AI 的记忆导进来，直接对我说「帮我导出旧 AI 的记忆」，我就把现成提取词发给你复制！”（如需接入 24 小时云端管家如 Muse / OpenClaw / Manus，也可直接复制仓库首页 README.md 里的现成提示词）。")
+    print("============================================================")
+    return 0
+
+
+def cmd_upgrade_engine(args: argparse.Namespace, repo_root: Path) -> int:
+    src_root = Path(args.source_dir).expanduser().resolve()
+    if not src_root.exists() or not (src_root / "99-system" / "scripts" / "kkai_cli.py").exists():
+        print(
+            f"[kkai upgrade-engine] Error: invalid upstream KKAI directory: {src_root}",
+            file=sys.stderr,
+        )
+        return 1
+    if src_root == repo_root.resolve():
+        print("[kkai upgrade-engine] Source and target are identical; nothing to copy.")
+        return 0
+
+    file_whitelist = [
+        "kkai",
+        "99-system/ONBOARDING.md",
+        ".github/workflows/kkai-auto-compile.yml",
+        "AGENTS.md",
+        "CLAUDE.md",
+        ".cursorrules",
+        ".gitignore",
+    ]
+    copied: List[str] = []
+    for rel in file_whitelist:
+        s_file = src_root / rel
+        if s_file.is_file():
+            d_file = repo_root / rel
+            d_file.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(s_file, d_file)
+            if rel == "kkai":
+                d_file.chmod(0o755)
+            copied.append(rel)
+
+    scripts_src = src_root / "99-system" / "scripts"
+    scripts_dst = repo_root / "99-system" / "scripts"
+    if scripts_src.is_dir():
+        for root_dir, dirs, files in os.walk(scripts_src):
+            dirs[:] = [d for d in dirs if d != "__pycache__"]
+            rel_sub = Path(root_dir).relative_to(scripts_src)
+            for fname in files:
+                if fname.endswith((".pyc", ".pyo")):
+                    continue
+                s_p = Path(root_dir) / fname
+                d_p = scripts_dst / rel_sub / fname
+                d_p.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(s_p, d_p)
+                copied.append(str(Path("99-system/scripts") / rel_sub / fname))
+
+    # Ensure v5.1 4-zone directories & `01-state/automations.md` exist WITHOUT overwriting user data!
+    for d in ("00-lenses", "01-state/projects", "02-playbooks", "03-episodes", "04-inbox"):
+        d_path = repo_root / d
+        d_path.mkdir(parents=True, exist_ok=True)
+        keep = d_path / ".gitkeep"
+        if d != "01-state/projects" or not any(d_path.glob("*.md")):
+            if not keep.exists() and not any(d_path.iterdir()):
+                keep.touch()
+
+    dst_auto = repo_root / "01-state" / "automations.md"
+    src_auto = src_root / "01-state" / "automations.md"
+    if not dst_auto.exists():
+        if src_auto.is_file():
+            dst_auto.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src_auto, dst_auto)
+        else:
+            now_dt = _effective_now(None, repo_root)
+            _ensure_automations_file(dst_auto, now_dt.strftime("%Y-%m-%d"), _iso_ts(now_dt))
+        copied.append("01-state/automations.md (initialized)")
+
+    dst_cfg = repo_root / "99-system" / "config.json"
+    if dst_cfg.exists():
+        try:
+            c_obj = json.loads(dst_cfg.read_text(encoding="utf-8"))
+            if isinstance(c_obj, dict):
+                c_obj["schema_version"] = SCHEMA_VERSION
+                c_obj.setdefault("timezone", DEFAULT_TIMEZONE)
+                c_obj.setdefault("custom_scopes", [])
+                dst_cfg.write_text(json.dumps(c_obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        except Exception:
+            pass
+
+    kkai_bin = repo_root / "kkai"
+    if kkai_bin.exists():
+        subprocess.run([str(kkai_bin), "compile"], cwd=repo_root, check=True)
+    else:
+        idx_data = build_catalog_and_stats(repo_root)
+        compile_hot_context(repo_root, idx_data)
+
+    print(
+        f"[kkai upgrade-engine] Upgraded {len(copied)} engine file(s) from {src_root} "
+        "(user data 01~04, config.json & README untouched)."
+    )
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Zero-Data-Loss 3-Way Git Merge & CRDT Conflict Resolution (v5.1 Paths)
+# ---------------------------------------------------------------------------
+
+def _git_show_stage(repo_root: Path, stage: int, rel_path: str) -> str:
+    res = subprocess.run(
+        ["git", "show", f":{stage}:{rel_path}"],
+        cwd=repo_root,
+        capture_output=True,
+        check=False,
+    )
+    return res.stdout.decode("utf-8", errors="replace") if res.returncode == 0 else ""
+
+
+def _parse_handoff_parts(text: str) -> Tuple[List[Tuple[str, str]], List[Tuple[str, str]], List[str]]:
+    ws_rows: List[Tuple[str, str]] = []
+    task_rows: List[Tuple[str, str]] = []
+
+    m_sec1 = re.search(r"##\s+1\.[^\n]*\n+([\s\S]*?)(?=\n##\s+2\.|\n##\s+历史演进记录|\Z)", text)
+    if m_sec1:
+        for ln in m_sec1.group(1).splitlines():
+            s = ln.strip()
+            if not s.startswith("|") or ":---" in s or "事项 / 项目" in s or "空白待建立" in s:
+                continue
+            cols = _split_md_table_row(s)
+            if cols:
+                key = re.sub(r"[*`]", "", cols[0]).strip().lower()
+                if key:
+                    ws_rows.append((key, s))
+
+    m_sec2 = re.search(r"##\s+2\.[^\n]*\n+([\s\S]*?)(?=\n##\s+(?!2\.)|\Z)", text)
+    if m_sec2:
+        for ln in m_sec2.group(1).splitlines():
+            pt = _parse_task_row(ln)
+            if pt and pt["id"]:
+                task_rows.append((pt["id"].lower(), _format_task_row(pt)))
+
+    _, hist_rows = _split_history_table(text)
+    return ws_rows, task_rows, hist_rows
+
+
+def _three_way_dict_merge(
+    base_items: List[Tuple[str, str]],
+    upstream_items: List[Tuple[str, str]],
+    local_items: List[Tuple[str, str]],
+) -> Tuple[List[str], bool]:
+    base_map = dict(base_items)
+    up_map = dict(upstream_items)
+    loc_map = dict(local_items)
+    merged: Dict[str, str] = {}
+    order: List[str] = []
+    had_conflict = False
+
+    for k, v in upstream_items:
+        if k in base_map and k not in loc_map and v == base_map[k]:
+            # Deleted cleanly on local while untouched on upstream
+            continue
+        merged[k] = v
+        order.append(k)
+
+    for k, loc_v in local_items:
+        if k not in up_map:
+            if k in base_map and loc_v == base_map[k]:
+                # Deleted cleanly on upstream while untouched on local
+                continue
+            merged[k] = loc_v
+            order.insert(0, k)
+        else:
+            b_v = base_map.get(k)
+            u_v = up_map.get(k)
+            if loc_v == u_v or loc_v == b_v:
+                continue
+            if u_v == b_v:
+                merged[k] = loc_v
+            else:
+                had_conflict = True
+    return [merged[k] for k in order if k in merged], had_conflict
+
+
+def _nudge_monotonic_rank(nudge_state: str) -> Tuple[int, str, int]:
+    ns = (nudge_state or "nudges:0/2").strip()
+    ns_l = ns.lower()
+    if ns_l == "muted":
+        return (3, "9999-99-99", 99)
+    if ns_l.startswith("snooze:"):
+        return (2, ns.split(":", 1)[1].strip(), 0)
+    return (1, "", _nudge_count_from_state(ns))
+
+
+def _merge_tasks_crdt(
+    base_tasks: List[Tuple[str, str]],
+    u_tasks: List[Tuple[str, str]],
+    l_tasks: List[Tuple[str, str]],
+    combined_hist: List[str],
+) -> Tuple[List[str], bool]:
+    """
+    CRDT Monotonic Merge for Section 2 Schedule & Tasks Queue:
+    - Respects `[待办完结]` / `[到期自动归档]` deletions in history even if concurrently nudged.
+    - Merges `nudge_state` monotonically (`muted` > `snooze:latest` > `nudges:max(N)/2`), never un-muting!
+    """
+    base_map = dict(base_tasks)
+    up_map = dict(u_tasks)
+    loc_map = dict(l_tasks)
+    had_conflict = False
+
+    def _is_completed_in_hist(task_key: str) -> bool:
+        for hr in combined_hist:
+            hr_l = hr.lower()
+            if task_key in hr_l and ("[待办完结]" in hr or "[到期自动归档]" in hr):
+                return True
+        return False
+
+    order: List[str] = []
+    for k, _ in l_tasks:
+        if k not in up_map and k not in order:
+            order.append(k)
+    for k, _ in u_tasks:
+        if k not in order:
+            order.append(k)
+
+    merged_rows: List[str] = []
+    for k in order:
+        in_b = k in base_map
+        in_u = k in up_map
+        in_l = k in loc_map
+
+        if (not in_u or not in_l) and _is_completed_in_hist(k):
+            continue
+        if in_b and not in_u and in_l and loc_map[k] == base_map[k]:
+            continue
+        if in_b and not in_l and in_u and up_map[k] == base_map[k]:
+            continue
+
+        if in_u and not in_l:
+            merged_rows.append(up_map[k])
+            continue
+        if in_l and not in_u:
+            merged_rows.append(loc_map[k])
+            continue
+
+        u_t = _parse_task_row(up_map[k])
+        l_t = _parse_task_row(loc_map[k])
+        b_t = _parse_task_row(base_map[k]) if in_b else None
+        if not u_t or not l_t:
+            merged_rows.append(up_map[k])
+            continue
+
+        best_nudge = max([u_t["nudge_state"], l_t["nudge_state"]], key=_nudge_monotonic_rank)
+        merged_t: Dict[str, str] = {"id": u_t["id"], "nudge_state": best_nudge}
+        for fld in ("title", "kind", "steward", "expires", "content"):
+            u_val = u_t[fld]
+            l_val = l_t[fld]
+            b_val = b_t[fld] if b_t else None
+            if u_val == l_val:
+                merged_t[fld] = u_val
+            elif b_val is not None and l_val != b_val and u_val == b_val:
+                merged_t[fld] = l_val
+            elif b_val is not None and u_val != b_val and l_val == b_val:
+                merged_t[fld] = u_val
+            else:
+                merged_t[fld] = u_val
+                if fld in ("title", "content"):
+                    had_conflict = True
+        merged_rows.append(_format_task_row(merged_t))
+
+    return merged_rows, had_conflict
+
+
+def _merge_handoff_three_way(base_txt: str, upstream_txt: str, local_txt: str) -> Tuple[str, bool]:
+    b_ws, b_tasks, _ = _parse_handoff_parts(base_txt)
+    u_ws, u_tasks, u_hist = _parse_handoff_parts(upstream_txt)
+    l_ws, l_tasks, l_hist = _parse_handoff_parts(local_txt)
+
+    seen_h: Set[str] = set()
+    m_hist: List[str] = []
+    for row in l_hist + u_hist:
+        if row not in seen_h:
+            seen_h.add(row)
+            m_hist.append(row)
+    m_hist = m_hist[:MAX_HISTORY_ROWS]
+
+    m_ws, c1 = _three_way_dict_merge(b_ws, u_ws, l_ws)
+    m_tasks, c2 = _merge_tasks_crdt(b_tasks, u_tasks, l_tasks, m_hist)
+
+    if not m_ws:
+        m_ws = ["| *(空白待建立 — 随工作推进按事项动态生成)* | - | - | - | - | - |"]
+    if not m_tasks:
+        m_tasks = [TASKS_EMPTY_ROW]
+
+    now_iso = _iso_ts(dt.datetime.now(dt.timezone.utc))
+    today = now_iso[:10]
+    m_extra = re.search(
+        r"(\n##\s+(?!1\.|2\.|历史演进记录)[\s\S]*?)(?=\n##\s+历史演进记录|\Z)", upstream_txt
+    )
+    extra_sec = m_extra.group(1).strip() if m_extra else ""
+
+    parts = [
+        "---",
+        'id: "state-handoff-and-tasks"',
+        "layer: STATE",
+        "type: handoff",
+        'title: "跨 Agent 动态事项交接台与活跃待办 (Dynamic Workstream Handoff & Tasks)"',
+        "status: active",
+        "confidence: high",
+        'source: "git-3way-merge"',
+        f'recorded_at: "{now_iso}"',
+        f'updated_at: "{now_iso}"',
+        f'valid_from: "{today}"',
+        "valid_until: null",
+        'topic_tags: ["handoff", "tasks"]',
+        'summary: "多端并发交接与待办状态已自动 CRDT 无损合并"',
+        "---",
+        "",
+        "# 跨 Agent 动态事项交接台与活跃待办 (Dynamic Workstream Handoff & Tasks)",
+        "",
+        "> **动态自生长、休假保护与免打扰机制**：按 `focus` 动态原地更新或新增交接行（最近 **3 项**受休假保护锁豁免永不冷却，其余超 `45 天` 温和折叠为休眠态）；下方日程与待办支持 `AWAY` 外出免打扰窗、`expires` 到期自动归档与跨 Agent 共享 **2-Strike (`nudges:2/2`) 催办封顶**。",
+        "",
+        "## 1. 活跃事项实时交接表 (Active Workstreams — 接手必读)",
+        "",
+        "| 事项 / 项目 (`focus`) | 域 (`scope`) | 最近执勤 (`last_agent`) | 更新时间 | 刚完成 (`completed`) | 下一步紧接动作 (`next_steps`) |",
+        "| :--- | :--- | :--- | :--- | :--- | :--- |",
+        *m_ws,
+        "",
+        TASKS_SECTION_HEADER,
+        *m_tasks,
+    ]
+    if extra_sec:
+        parts.extend(["", extra_sec])
+    parts.extend(
+        [
+            "",
+            "## 历史演进记录 (Bi-Temporal History)",
+            "",
+            "| 生效起 (valid_from) | 生效止 (valid_until) | 执勤 Agent | 阶段交接摘要 |",
+            "| :--- | :--- | :--- | :--- |",
+            *m_hist,
+            "",
+        ]
+    )
+    return "\n".join(parts), (c1 or c2)
+
+
+def _parse_automations_parts_from_text(text: str) -> Tuple[List[Tuple[str, str]], List[str]]:
+    _, body = parse_frontmatter(text)
+    main_part, hist_rows = _split_history_table(body)
+    rows: List[Tuple[str, str]] = []
+    for ln in main_part.splitlines():
+        s = ln.strip()
+        if (
+            not s.startswith("|")
+            or ":---" in s
+            or "任务 ID" in s
+            or "暂无注册的后台自动化任务" in s
+        ):
+            continue
+        cols = _split_md_table_row(s)
+        if len(cols) >= 7:
+            aid = re.sub(r"[*`]", "", cols[0]).strip().lower()
+            if aid and aid != "-":
+                rows.append((aid, s))
+    return rows, hist_rows
+
+
+def _merge_automations_three_way(base_txt: str, upstream_txt: str, local_txt: str) -> Tuple[str, bool]:
+    b_rows, _ = _parse_automations_parts_from_text(base_txt)
+    u_rows, u_hist = _parse_automations_parts_from_text(upstream_txt)
+    l_rows, l_hist = _parse_automations_parts_from_text(local_txt)
+
+    m_rows, had_conflict = _three_way_dict_merge(b_rows, u_rows, l_rows)
+    if not m_rows:
+        m_rows = [AUTOMATIONS_EMPTY_ROW]
+
+    seen_h: Set[str] = set()
+    m_hist: List[str] = []
+    for r in l_hist + u_hist:
+        if r not in seen_h:
+            seen_h.add(r)
+            m_hist.append(r)
+    m_hist = m_hist[:MAX_HISTORY_ROWS]
+
+    now_iso = _iso_ts(dt.datetime.now(dt.timezone.utc))
+    today = now_iso[:10]
+    parts = [
+        "---",
+        'id: "state-automations"',
+        "layer: STATE",
+        "type: automation",
+        'title: "后台自动化与常驻定时任务独占注册表 (Exclusive Automation Registry)"',
+        "status: active",
+        "locked: true",
+        "confidence: high",
+        'source: "git-3way-merge"',
+        f'recorded_at: "{now_iso}"',
+        f'updated_at: "{now_iso}"',
+        f'valid_from: "{today}"',
+        "valid_until: null",
+        'topic_tags: ["automations", "cron", "locked"]',
+        'summary: "跨 Agent 后台定时任务与常驻守护进程独占锁台账（已自动 3-Way 合并）。"',
+        "---",
+        "",
+        "# 后台自动化与常驻定时任务独占注册表 (Exclusive Automation Registry)",
+        "",
+        "> **🔒 独占执勤防撞锁 (`Exclusive Runner Lock`)**：任何自主型 Agent 创建 Cron / Heartbeat / 后台轮询前必须先查本表！若同 `id` 已有 `running` 或 `transferring` 状态的其他 `active_runner` 执勤，严禁重复创建；仅在主人明确下令移交时使用 `./kkai automation set ... --force-takeover` 并关停旧宿主物理触发器。",
+        "",
+        "## 1. 活跃与已登记自动化任务表 (Registered Automations)",
+        "",
+        "| 任务 ID (`id`) | 自动化/常驻任务 (`title`) | 周期/触发 (`schedule`) | 物理触发器 (`host_trigger`) | 独占执勤 (`active_runner`) | 状态 (`status`) | 更新时间 | 备注/红线 (`notes`) |",
+        "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+        *m_rows,
+        "",
+        "## 历史演进记录 (Bi-Temporal History)",
+        "",
+        "| 生效起 (valid_from) | 生效止 (valid_until) | 变更说明 | 来源 Agent |",
+        "| :--- | :--- | :--- | :--- |",
+        *m_hist,
+        "",
+    ]
+    return "\n".join(parts), had_conflict
+
+
+def _extract_singleton_entries(text: str) -> Tuple[List[Tuple[str, str]], List[str]]:
+    main_part, hist_rows = _split_history_table(text)
+    entry_re = re.compile(
+        r"(###\s+\[[0-9-]{10}\]\s+([^\n(]+?)\s+\(`source:[^)]+\)\n+[\s\S]*?)(?=\n###\s+|\n##\s+|\Z)"
+    )
+    entries: List[Tuple[str, str]] = []
+    for m in entry_re.finditer(main_part):
+        entries.append((m.group(2).strip().lower(), m.group(1).strip()))
+    return entries, hist_rows
+
+
+def _merge_singleton_three_way(
+    base_txt: str, upstream_txt: str, local_txt: str, item_type_hint: str
+) -> Tuple[str, bool]:
+    b_ent, _ = _extract_singleton_entries(base_txt)
+    u_ent, u_hist = _extract_singleton_entries(upstream_txt)
+    l_ent, l_hist = _extract_singleton_entries(local_txt)
+
+    if not u_ent and not l_ent:
+        return upstream_txt, True
+
+    _, had_conflict = _three_way_dict_merge(b_ent, u_ent, l_ent)
+    u_keys = {k for k, _ in u_ent}
+    base_map = dict(b_ent)
+    up_map = dict(u_ent)
+    merged_text = upstream_txt
+    now_iso = _iso_ts(dt.datetime.now(dt.timezone.utc))
+    merged_text = _update_frontmatter_keys(merged_text, {"updated_at": f'updated_at: "{now_iso}"'})
+
+    # Merge entity_ts_* keys from local frontmatter too
+    loc_meta, _ = parse_frontmatter(local_txt)
+    up_meta, _ = parse_frontmatter(merged_text)
+    ts_updates: Dict[str, str] = {}
+    for k, v in loc_meta.items():
+        if k.startswith("entity_ts_") and str(v) > str(up_meta.get(k) or ""):
+            ts_updates[k] = f'{k}: "{v}"'
+    if ts_updates:
+        merged_text = _update_frontmatter_keys(merged_text, ts_updates)
+
+    for k, blk in l_ent:
+        if k not in u_keys:
+            blk_pos = local_txt.find(blk)
+            eff_hint = item_type_hint
+            if blk_pos != -1 and item_type_hint == "preference":
+                preceding = local_txt[:blk_pos]
+                last_h2 = list(re.finditer(r"^##\s+([^\n]+)", preceding, re.MULTILINE))
+                if last_h2 and "长期目标" in last_h2[-1].group(1):
+                    eff_hint = "goal"
+            m_part, _ = _split_history_table(merged_text)
+            h_match = re.search(r"(\n##\s+历史演进记录[\s\S]*)", merged_text)
+            h_suffix = h_match.group(1) if h_match else ""
+            m_part = _insert_entry_most_recent_first(m_part, blk, eff_hint)
+            merged_text = m_part + h_suffix
+        elif up_map.get(k) == base_map.get(k) and blk != base_map.get(k):
+            merged_text = merged_text.replace(up_map[k], blk, 1)
+
+    h_match = re.search(
+        r"(\n##\s+历史演进记录[^\n]*\n+(?:[^\n]*\n)*?\|[^\n]*:---[^\n]*\n)([\s\S]*)", merged_text
+    )
+    if h_match:
+        seen_h: Set[str] = set()
+        merged_h: List[str] = []
+        for r in l_hist + u_hist:
+            if r not in seen_h:
+                seen_h.add(r)
+                merged_h.append(r)
+        merged_text = (
+            merged_text[: h_match.start()]
+            + h_match.group(1)
+            + "\n".join(merged_h[:MAX_HISTORY_ROWS])
+            + "\n"
+        )
+    return merged_text, had_conflict
+
+
+def _git_path_exists(repo_root: Path, git_subpath: str) -> bool:
+    res = subprocess.run(
+        ["git", "rev-parse", "--git-path", git_subpath],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0 or not res.stdout.strip():
+        return False
+    p = Path(res.stdout.strip())
+    if not p.is_absolute():
+        p = repo_root / p
+    return p.exists()
+
+
+def _resolve_rebase_conflicts(repo_root: Path, git_env: Dict[str, str], target_branch: str) -> None:
+    reb = subprocess.run(
+        ["git", "rebase", f"origin/{target_branch}"],
+        cwd=repo_root,
+        env=git_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if reb.returncode == 0:
+        return
+
+    if not (_git_path_exists(repo_root, "rebase-merge") or _git_path_exists(repo_root, "rebase-apply")):
+        raise RuntimeError(f"git rebase failed: {(reb.stderr or reb.stdout).strip()}")
+
+    ts_tag = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d%H%M%S")
+    inbox_dir = repo_root / "04-inbox"
+
+    for _ in range(32):
+        unmerged = subprocess.run(
+            ["git", "diff", "--name-only", "--diff-filter=U"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout.splitlines()
+        conflicted = [f.strip() for f in unmerged if f.strip()]
+
+        if not conflicted:
+            cont = subprocess.run(
+                ["git", "rebase", "--continue"],
+                cwd=repo_root,
+                env=git_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if cont.returncode == 0:
+                return
+            if "nothing to commit" in (cont.stdout + cont.stderr).lower():
+                skip = subprocess.run(
+                    ["git", "rebase", "--skip"],
+                    cwd=repo_root,
+                    env=git_env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if skip.returncode == 0:
+                    return
+            continue
+
+        for rel_p in conflicted:
+            fpath = repo_root / rel_p
+            if rel_p in ("CONTEXT.md", "99-system/catalog.jsonl", "99-system/.kkai_fts.db") or rel_p.startswith("00-lenses/"):
+                subprocess.run(["git", "checkout", "--ours", "--", rel_p], cwd=repo_root, check=False)
+                _git_add_safe(repo_root, [rel_p])
+                continue
+
+            base_txt = _git_show_stage(repo_root, 1, rel_p)
+            upstream_txt = _git_show_stage(repo_root, 2, rel_p)
+            local_txt = _git_show_stage(repo_root, 3, rel_p)
+
+            if rel_p == "01-state/handoff.md" and upstream_txt and local_txt:
+                merged_txt, had_conflict = _merge_handoff_three_way(base_txt, upstream_txt, local_txt)
+                fpath.parent.mkdir(parents=True, exist_ok=True)
+                fpath.write_text(merged_txt, encoding="utf-8")
+                _git_add_safe(repo_root, [rel_p])
+                if had_conflict:
+                    inbox_dir.mkdir(parents=True, exist_ok=True)
+                    c_path = inbox_dir / f"conflict-{ts_tag}-handoff.md"
+                    c_path.write_text(local_txt, encoding="utf-8")
+                    _git_add_safe(repo_root, [str(c_path.relative_to(repo_root))])
+            elif rel_p == "01-state/automations.md" and upstream_txt and local_txt:
+                merged_txt, had_conflict = _merge_automations_three_way(base_txt, upstream_txt, local_txt)
+                fpath.parent.mkdir(parents=True, exist_ok=True)
+                fpath.write_text(merged_txt, encoding="utf-8")
+                _git_add_safe(repo_root, [rel_p])
+                if had_conflict:
+                    inbox_dir.mkdir(parents=True, exist_ok=True)
+                    c_path = inbox_dir / f"conflict-{ts_tag}-automations.md"
+                    c_path.write_text(local_txt, encoding="utf-8")
+                    _git_add_safe(repo_root, [str(c_path.relative_to(repo_root))])
+            elif rel_p in ("01-state/profile.md", "01-state/entities.md") and upstream_txt and local_txt:
+                hint = "entity" if rel_p.endswith("entities.md") else "preference"
+                merged_txt, had_conflict = _merge_singleton_three_way(base_txt, upstream_txt, local_txt, hint)
+                fpath.parent.mkdir(parents=True, exist_ok=True)
+                fpath.write_text(merged_txt, encoding="utf-8")
+                _git_add_safe(repo_root, [rel_p])
+                if had_conflict:
+                    inbox_dir.mkdir(parents=True, exist_ok=True)
+                    c_path = inbox_dir / f"conflict-{ts_tag}-{Path(rel_p).name}"
+                    c_path.write_text(local_txt, encoding="utf-8")
+                    _git_add_safe(repo_root, [str(c_path.relative_to(repo_root))])
+            else:
+                if upstream_txt:
+                    subprocess.run(["git", "checkout", "--ours", "--", rel_p], cwd=repo_root, check=False)
+                elif local_txt:
+                    subprocess.run(["git", "checkout", "--theirs", "--", rel_p], cwd=repo_root, check=False)
+                _git_add_safe(repo_root, [rel_p])
+                if local_txt and upstream_txt and local_txt != upstream_txt:
+                    inbox_dir.mkdir(parents=True, exist_ok=True)
+                    c_path = inbox_dir / f"conflict-{ts_tag}-{Path(rel_p).name}"
+                    c_path.write_text(local_txt, encoding="utf-8")
+                    _git_add_safe(repo_root, [str(c_path.relative_to(repo_root))])
+                    print(
+                        f"[kkai sync] Conflict on {rel_p}: preserved upstream & saved local copy to {c_path.relative_to(repo_root)}"
+                    )
+
+        cont2 = subprocess.run(
+            ["git", "rebase", "--continue"],
+            cwd=repo_root,
+            env=git_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if cont2.returncode == 0:
+            return
+        if "nothing to commit" in (cont2.stdout + cont2.stderr).lower():
+            skip2 = subprocess.run(
+                ["git", "rebase", "--skip"],
+                cwd=repo_root,
+                env=git_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if skip2.returncode == 0:
+                return
+
+    subprocess.run(["git", "rebase", "--abort"], cwd=repo_root, check=False)
+    raise RuntimeError("Git rebase failed to resolve conflicts after maximum steps.")
+
+
+def cmd_sync(args: argparse.Namespace, repo_root: Path) -> int:
+    print("[kkai sync] Step 1/4: Scanning repository for unredacted secrets...")
+    report = redact.scan_path(repo_root, in_place=False)
+    if report:
+        print(
+            "[kkai sync] ABORTED! Unredacted secrets detected. Run `./kkai redact --in-place` first:",
+            file=sys.stderr,
+        )
+        for fpath, items in report.items():
+            print(f"  - {fpath}: {items}", file=sys.stderr)
+        return 1
+
+    print("[kkai sync] Step 2/4: Updating catalog & compiling CONTEXT.md + 00-lenses/...")
+    idx_data = build_catalog_and_stats(repo_root)
+    compile_hot_context(repo_root, idx_data)
+
+    print("[kkai sync] Step 3/4: Staging and committing changes...")
+    _git_add_safe(repo_root, None)
+    status_proc = subprocess.run(
+        ["git", "status", "--porcelain"], cwd=repo_root, capture_output=True, text=True, check=True
+    )
+    if not status_proc.stdout.strip():
+        print("[kkai sync] Working tree is already clean. Nothing to commit.")
+    else:
+        u_name = subprocess.run(
+            ["git", "config", "user.name"], cwd=repo_root, capture_output=True, text=True
+        ).stdout.strip()
+        if not u_name:
+            subprocess.run(["git", "config", "user.name", "KKAI-Agent"], cwd=repo_root, check=False)
+            subprocess.run(["git", "config", "user.email", "agent@kkai.local"], cwd=repo_root, check=False)
+        now_str = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        base_msg = args.message or f"chore(memory): kkai sync [{now_str}]"
+        msg = base_msg if "[kkai-sync]" in base_msg else f"{base_msg} [kkai-sync]"
+        subprocess.run(["git", "commit", "-m", msg], cwd=repo_root, check=True)
+        print(f"[kkai sync] Committed: {msg}")
+
+    if args.push:
+        print("[kkai sync] Step 4/4: Zero-data-loss remote sync (fetch -> rebase -> recompile -> push)...")
+        remotes = subprocess.run(
+            ["git", "remote"], cwd=repo_root, capture_output=True, text=True, check=True
+        ).stdout.strip()
+        if not remotes:
+            print("[kkai sync] No git remote configured yet; skipping push.")
+            return 0
+
+        git_env = _get_git_env()
+        branch = subprocess.run(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip() or "main"
+
+        subprocess.run(["git", "fetch", "origin"], cwd=repo_root, env=git_env, check=True)
+        has_upstream = (
+            subprocess.run(
+                ["git", "rev-parse", "--verify", f"origin/{branch}"],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            ).returncode
+            == 0
+        )
+        if has_upstream:
+            ahead_out = subprocess.run(
+                ["git", "rev-list", "--count", f"HEAD..origin/{branch}"],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
+            if int(ahead_out or "0") > 0:
+                _resolve_rebase_conflicts(repo_root, git_env, branch)
+
+                idx_after = build_catalog_and_stats(repo_root)
+                compile_hot_context(repo_root, idx_after)
+                _git_add_safe(repo_root, ["CONTEXT.md", "00-lenses", "99-system/catalog.jsonl"])
+                if (repo_root / "01-state" / "handoff.md").exists():
+                    _git_add_safe(repo_root, ["01-state/handoff.md"])
+                if (repo_root / "04-inbox").exists():
+                    _git_add_safe(repo_root, ["04-inbox"])
+                if subprocess.run(["git", "diff", "--staged", "--quiet"], cwd=repo_root, check=False).returncode != 0:
+                    subprocess.run(
+                        ["git", "commit", "-m", "chore(sync): recompile kernel, lenses & catalog after rebase [kkai-sync]"],
+                        cwd=repo_root,
+                        check=True,
+                    )
+
+        push_res = subprocess.run(
+            ["git", "push", "-u", "origin", branch], cwd=repo_root, env=git_env, check=False
+        )
+        if push_res.returncode != 0:
+            subprocess.run(["git", "fetch", "origin"], cwd=repo_root, env=git_env, check=True)
+            has_upstream_retry = (
+                subprocess.run(
+                    ["git", "rev-parse", "--verify", f"origin/{branch}"],
+                    cwd=repo_root,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                ).returncode
+                == 0
+            )
+            if has_upstream_retry:
+                _resolve_rebase_conflicts(repo_root, git_env, branch)
+                idx_retry = build_catalog_and_stats(repo_root)
+                compile_hot_context(repo_root, idx_retry)
+                _git_add_safe(repo_root, ["CONTEXT.md", "00-lenses", "99-system/catalog.jsonl"])
+                if subprocess.run(["git", "diff", "--staged", "--quiet"], cwd=repo_root, check=False).returncode != 0:
+                    subprocess.run(
+                        ["git", "commit", "-m", "chore(sync): recompile kernel, lenses & catalog after retry [kkai-sync]"],
+                        cwd=repo_root,
+                        check=True,
+                    )
+            subprocess.run(["git", "push", "-u", "origin", branch], cwd=repo_root, env=git_env, check=True)
+
+        _record_local_pull_ts(repo_root)
+        print("[kkai sync] Remote push succeeded!")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Zero-Dependency Stdlib MCP Server (`./kkai mcp`, 12 Tools)
+# ---------------------------------------------------------------------------
+
+MCP_TOOLS = [
+    {
+        "name": "kkai_context",
+        "description": "Read role-adaptive KKAI context: interactive (<=160 lines), autonomous steward (<=240 lines), or cron heartbeat (<=50 lines).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "cwd": {"type": "string", "description": "Optional working directory to auto-focus matched project & scope lens."},
+                "scope": {"type": "string", "description": "Optional explicit scope name (dev, ops, work, wealth, creator, learning, health, life, general)."},
+                "mode": {"type": "string", "enum": ["interactive", "autonomous", "cron"], "default": "interactive"},
+                "agent": {"type": "string", "description": "Optional agent or team/role name for autonomous/cron ownership filtering."},
+                "refresh": {"type": "boolean", "description": "Recompile CONTEXT.md & 00-lenses/ before returning."},
+            },
+        },
+    },
+    {
+        "name": "kkai_search",
+        "description": "Search KKAI memory across 01-state (+32 boost), 02-playbooks (+22 boost), 04-inbox, and 03-episodes.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string"},
+                "layer": {"type": "string", "enum": ["STATE", "PLAYBOOK", "EPISODE", "INBOX", "L1", "L2", "L3"]},
+                "scope": {"type": "string"},
+                "source": {"type": "string"},
+                "limit": {"type": "integer", "default": 10},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "kkai_remember",
+        "description": "Admit or Bi-Temporally self-upgrade memory (supports Atomic Fact Slots `slots`, 9 seed scopes, and `untrusted` external quarantine).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string"},
+                "content": {"type": "string"},
+                "type": {
+                    "type": "string",
+                    "enum": ["decision", "adr", "insight", "playbook", "sop", "rule", "preference", "project", "entity", "task", "goal"],
+                    "default": "decision",
+                },
+                "scope": {"type": "string", "default": "general"},
+                "new_scope": {"type": "boolean", "default": False},
+                "slots": {"type": "array", "items": {"type": "string"}, "description": "List of 'key=value' atomic fact slots."},
+                "del_slots": {"type": "array", "items": {"type": "string"}},
+                "source": {"type": "string", "default": "mcp-agent"},
+                "slug": {"type": "string"},
+                "mode": {"type": "string", "enum": ["upsert", "append"], "default": "upsert"},
+                "tags": {"type": "string"},
+                "confirmed_by_user": {"type": "boolean", "default": False},
+                "untrusted": {"type": "boolean", "default": False, "description": "Quarantine external email/web content in 04-inbox/."},
+                "done": {"type": "boolean", "default": False},
+            },
+            "required": ["title"],
+        },
+    },
+    {
+        "name": "kkai_slot",
+        "description": "Atomically update/delete individual key=value fact slots on a project or entity (with old->new diff echo & alias resolution).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "target": {"type": "string", "description": "Project or entity slug/title/alias."},
+                "set": {"type": "array", "items": {"type": "string"}, "description": "List of 'key=value' slot updates."},
+                "del": {"type": "array", "items": {"type": "string"}, "description": "List of slot keys to delete."},
+                "type": {"type": "string", "enum": ["project", "entity"]},
+                "scope": {"type": "string"},
+                "source": {"type": "string", "default": "mcp-agent"},
+            },
+            "required": ["target"],
+        },
+    },
+    {
+        "name": "kkai_automation",
+        "description": "Manage Exclusive Automation Registry (`01-state/automations.md`) to prevent duplicate cron/background runners across agents.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["list", "set", "pause", "remove"]},
+                "id": {"type": "string"},
+                "title": {"type": "string"},
+                "schedule": {"type": "string"},
+                "host_trigger": {"type": "string"},
+                "runner": {"type": "string"},
+                "status": {"type": "string", "enum": ["running", "transferring", "paused"], "default": "running"},
+                "notes": {"type": "string"},
+                "force_takeover": {"type": "boolean", "default": False},
+                "source": {"type": "string", "default": "mcp-agent"},
+            },
+            "required": ["action"],
+        },
+    },
+    {
+        "name": "kkai_task",
+        "description": "Manage prospective tasks, [AWAY] travel/DND windows, auto-expiry, and shared 2-strike nudge cap (`01-state/handoff.md`).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["list", "add", "nudge", "snooze", "mute", "done"]},
+                "target": {"type": "string", "description": "Task ID or title (for nudge/snooze/mute/done)."},
+                "title": {"type": "string", "description": "Task or AWAY event title (for add)."},
+                "content": {"type": "string"},
+                "steward": {"type": "string"},
+                "expires": {"type": "string", "description": "YYYY-MM-DD expiration date."},
+                "until": {"type": "string", "description": "YYYY-MM-DD snooze date (for snooze)."},
+                "away": {"type": "boolean", "default": False},
+                "source": {"type": "string", "default": "mcp-agent"},
+            },
+            "required": ["action"],
+        },
+    },
+    {
+        "name": "kkai_pulse",
+        "description": "Silently capture objective session/git commit progress for a cwd/focus (unconfirmed preferences go to 04-inbox).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "cwd": {"type": "string"},
+                "source": {"type": "string", "default": "mcp-agent"},
+                "summary": {"type": "string"},
+                "files": {"type": "string"},
+                "focus": {"type": "string"},
+                "scope": {"type": "string"},
+                "candidate_pref": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "kkai_handoff",
+        "description": "Update or complete (--done) a dynamic workstream row in 01-state/handoff.md.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "source": {"type": "string"},
+                "focus": {"type": "string"},
+                "scope": {"type": "string"},
+                "completed": {"type": "string"},
+                "next": {"type": "string", "default": "-"},
+                "done": {"type": "boolean", "default": False},
+                "done_task": {"type": "string"},
+            },
+            "required": ["source", "focus", "completed"],
+        },
+    },
+    {
+        "name": "kkai_inbox_add",
+        "description": "Stage an unconfirmed candidate into 04-inbox/ (with 6h multi-bot resonance cooldown).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string"},
+                "content": {"type": "string"},
+                "type": {
+                    "type": "string",
+                    "enum": ["decision", "adr", "insight", "playbook", "sop", "rule", "task", "preference", "project", "entity", "goal"],
+                    "default": "insight",
+                },
+                "scope": {"type": "string", "default": "general"},
+                "source": {"type": "string", "default": "mcp-agent"},
+                "confidence": {"type": "string", "enum": ["high", "medium", "low"], "default": "medium"},
+            },
+            "required": ["title", "content"],
+        },
+    },
+    {
+        "name": "kkai_promote",
+        "description": "Promote a staged candidate from 04-inbox/ into active 01-state or 02-playbooks.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "candidate": {"type": "string"},
+                "type": {"type": "string"},
+                "source": {"type": "string"},
+            },
+            "required": ["candidate"],
+        },
+    },
+    {
+        "name": "kkai_supersede",
+        "description": "Retire an outdated playbook/ADR or project (evicts from CONTEXT.md & 00-lenses/).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string"},
+                "reason": {"type": "string"},
+                "by": {"type": "string"},
+                "status": {"type": "string", "enum": ["superseded", "completed", "archived"], "default": "superseded"},
+                "source": {"type": "string", "default": "mcp-agent"},
+                "force_unlock": {"type": "boolean", "default": False},
+            },
+            "required": ["path", "reason"],
+        },
+    },
+    {
+        "name": "kkai_log_session",
+        "description": "Archive a milestone conversation summary into 03-episodes/.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "source": {"type": "string"},
+                "title": {"type": "string"},
+                "summary": {"type": "string", "default": ""},
+                "content": {"type": "string", "default": ""},
+                "session_id": {"type": "string"},
+            },
+            "required": ["source", "title"],
+        },
+    },
+]
+
+
+def _mcp_read_message(in_buf: Any) -> Tuple[Optional[Dict[str, Any]], str]:
+    while True:
+        line_bytes = in_buf.readline()
+        if not line_bytes:
+            return None, "newline"
+        stripped = line_bytes.strip()
+        if not stripped:
+            continue
+        if stripped.lower().startswith(b"content-length:"):
+            length = int(stripped.split(b":", 1)[1].strip())
+            while True:
+                hdr = in_buf.readline()
+                if not hdr or hdr in (b"\r\n", b"\n"):
+                    break
+            payload = in_buf.read(length)
+            if not payload:
+                return None, "content-length"
+            return json.loads(payload.decode("utf-8")), "content-length"
+        return json.loads(stripped.decode("utf-8")), "newline"
+
+
+def _mcp_write_message(out_buf: Any, msg: Dict[str, Any], framing: str) -> None:
+    body_bytes = json.dumps(msg, ensure_ascii=False).encode("utf-8")
+    if framing == "content-length":
+        header = f"Content-Length: {len(body_bytes)}\r\n\r\n".encode("ascii")
+        out_buf.write(header + body_bytes)
+    else:
+        out_buf.write(body_bytes + b"\n")
+    out_buf.flush()
+
+
+def _mcp_dispatch_tool(name: str, t_args: Dict[str, Any], repo_root: Path) -> Tuple[int, str]:
+    buf = io.StringIO()
+    rc = 0
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+        if name == "kkai_context":
+            txt = render_focused_context(
+                repo_root,
+                cwd=t_args.get("cwd"),
+                scope=t_args.get("scope"),
+                mode=t_args.get("mode", "interactive") or "interactive",
+                agent=t_args.get("agent"),
+                refresh=bool(t_args.get("refresh", False)),
+            )
+            return 0, txt
+        if name == "kkai_search":
+            ns = argparse.Namespace(
+                query=t_args.get("query", ""),
+                layer=t_args.get("layer"),
+                scope=t_args.get("scope"),
+                source=t_args.get("source"),
+                limit=int(t_args.get("limit") or 10),
+            )
+            rc = cmd_search(ns, repo_root)
+        elif name == "kkai_remember":
+            ns = argparse.Namespace(
+                title=t_args.get("title", ""),
+                content=t_args.get("content", ""),
+                file=None,
+                type=t_args.get("type", "decision"),
+                scope=t_args.get("scope"),
+                new_scope=bool(t_args.get("new_scope", False)),
+                slot=t_args.get("slots") or [],
+                del_slot=t_args.get("del_slots") or [],
+                source=t_args.get("source", "mcp-agent"),
+                slug=t_args.get("slug"),
+                mode=t_args.get("mode", "upsert"),
+                tags=t_args.get("tags", ""),
+                confirmed_by_user=bool(t_args.get("confirmed_by_user", False)),
+                untrusted=bool(t_args.get("untrusted", False)),
+                done=bool(t_args.get("done", False)),
+            )
+            rc = cmd_remember(ns, repo_root)
+        elif name == "kkai_slot":
+            ns = argparse.Namespace(
+                target=t_args.get("target", ""),
+                set_slot=t_args.get("set") or [],
+                del_slot=t_args.get("del") or [],
+                type=t_args.get("type"),
+                scope=t_args.get("scope"),
+                source=t_args.get("source", "mcp-agent"),
+            )
+            rc = cmd_slot(ns, repo_root)
+        elif name == "kkai_automation":
+            ns = argparse.Namespace(
+                auto_action=t_args.get("action", "list"),
+                id=t_args.get("id", ""),
+                title=t_args.get("title"),
+                schedule=t_args.get("schedule"),
+                host_trigger=t_args.get("host_trigger"),
+                runner=t_args.get("runner", ""),
+                status=t_args.get("status", "running"),
+                notes=t_args.get("notes"),
+                force_takeover=bool(t_args.get("force_takeover", False)),
+                source=t_args.get("source", "mcp-agent"),
+                now=None,
+            )
+            rc = cmd_automation(ns, repo_root)
+        elif name == "kkai_task":
+            ns = argparse.Namespace(
+                task_action=t_args.get("action", "list"),
+                target=t_args.get("target", ""),
+                title=t_args.get("title", ""),
+                content=t_args.get("content", ""),
+                steward=t_args.get("steward", "-"),
+                expires=t_args.get("expires", "-"),
+                until=t_args.get("until", ""),
+                away=bool(t_args.get("away", False)),
+                kind="AWAY" if t_args.get("away") else "TODO",
+                source=t_args.get("source", "mcp-agent"),
+                now=None,
+            )
+            rc = cmd_task(ns, repo_root)
+        elif name == "kkai_pulse":
+            ns = argparse.Namespace(
+                cwd=t_args.get("cwd"),
+                source=t_args.get("source", "mcp-agent"),
+                summary=t_args.get("summary"),
+                files=t_args.get("files"),
+                focus=t_args.get("focus"),
+                scope=t_args.get("scope"),
+                candidate_pref=t_args.get("candidate_pref"),
+            )
+            rc = cmd_pulse(ns, repo_root)
+        elif name == "kkai_handoff":
+            ns = argparse.Namespace(
+                source=t_args.get("source", "mcp-agent"),
+                focus=t_args.get("focus", ""),
+                scope=t_args.get("scope"),
+                completed=t_args.get("completed", ""),
+                next=t_args.get("next", "-"),
+                status="done" if t_args.get("done") else "active",
+                done=bool(t_args.get("done", False)),
+                done_task=t_args.get("done_task"),
+            )
+            rc = cmd_handoff(ns, repo_root)
+        elif name == "kkai_inbox_add":
+            ns = argparse.Namespace(
+                title=t_args.get("title", ""),
+                content=t_args.get("content", ""),
+                type=t_args.get("type", "insight"),
+                scope=t_args.get("scope", "general"),
+                source=t_args.get("source", "mcp-agent"),
+                source_conv="mcp-session",
+                confidence=t_args.get("confidence", "medium"),
+                tags="",
+            )
+            rc = cmd_inbox_add(ns, repo_root)
+        elif name == "kkai_promote":
+            ns = argparse.Namespace(
+                candidate=t_args.get("candidate", ""),
+                type=t_args.get("type"),
+                source=t_args.get("source"),
+            )
+            rc = cmd_promote(ns, repo_root)
+        elif name == "kkai_supersede":
+            ns = argparse.Namespace(
+                path=t_args.get("path", ""),
+                reason=t_args.get("reason", ""),
+                by=t_args.get("by"),
+                status=t_args.get("status", "superseded"),
+                source=t_args.get("source", "mcp-agent"),
+                force_unlock=bool(t_args.get("force_unlock", False)),
+            )
+            rc = cmd_supersede(ns, repo_root)
+        elif name == "kkai_log_session":
+            ns = argparse.Namespace(
+                source=t_args.get("source", "mcp-agent"),
+                title=t_args.get("title", ""),
+                summary=t_args.get("summary", ""),
+                content=t_args.get("content", ""),
+                file=None,
+                session_id=t_args.get("session_id"),
+            )
+            rc = cmd_log_session(ns, repo_root)
+        else:
+            return 1, f"Unknown MCP tool: {name}"
+    return rc, buf.getvalue().strip()
+
+
+def cmd_mcp(repo_root: Path) -> int:
+    in_buf = sys.stdin.buffer
+    out_buf = sys.stdout.buffer
+    while True:
+        try:
+            req, framing = _mcp_read_message(in_buf)
+        except Exception as exc:
+            _mcp_write_message(
+                out_buf,
+                {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": str(exc)}},
+                "newline",
+            )
+            continue
+        if req is None:
+            return 0
+        req_id = req.get("id")
+        method = req.get("method", "")
+        params = req.get("params") or {}
+
+        if req_id is None:
+            continue
+
+        if method == "initialize":
+            res = {
+                "protocolVersion": params.get("protocolVersion", "2024-11-05"),
+                "capabilities": {"tools": {"listChanged": False}},
+                "serverInfo": {"name": "kkai-memory", "version": VERSION},
+            }
+            _mcp_write_message(out_buf, {"jsonrpc": "2.0", "id": req_id, "result": res}, framing)
+        elif method == "ping":
+            _mcp_write_message(out_buf, {"jsonrpc": "2.0", "id": req_id, "result": {}}, framing)
+        elif method == "tools/list":
+            _mcp_write_message(
+                out_buf, {"jsonrpc": "2.0", "id": req_id, "result": {"tools": MCP_TOOLS}}, framing
+            )
+        elif method == "tools/call":
+            t_name = str(params.get("name") or "")
+            t_args = params.get("arguments") or {}
+            rc, out_txt = _mcp_dispatch_tool(t_name, t_args, repo_root)
+            _mcp_write_message(
+                out_buf,
+                {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {
+                        "content": [{"type": "text", "text": out_txt or ("OK" if rc == 0 else "Failed")}],
+                        "isError": rc != 0,
+                    },
+                },
+                framing,
+            )
+        else:
+            _mcp_write_message(
+                out_buf,
+                {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "error": {"code": -32601, "message": f"Method not found: {method}"},
+                },
+                framing,
+            )
+
+
+# ---------------------------------------------------------------------------
+# CLI Argument Parser & Entrypoint
+# ---------------------------------------------------------------------------
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="kkai",
+        description="KKAI v5.1 Role-Adaptive & Multi-Agent Hardened Self-Metabolizing Memory CLI",
+    )
+    parser.add_argument("--repo-root", default=str(REPO_ROOT), help="Path to KKAI repository root")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    all_types = [
+        "decision", "adr", "insight", "playbook", "sop", "rule",
+        "preference", "project", "entity", "task", "goal",
+    ]
+
+    # 1. context (Role-Adaptive --mode interactive|autonomous|cron + --cwd / --scope / --agent)
+    p_ctx = sub.add_parser("context", help="Output role-adaptive context (interactive <=160, autonomous <=240, cron <=50)")
+    p_ctx.add_argument("--cwd", default=None, help="Working directory to match project/entity slots")
+    p_ctx.add_argument("--scope", default=None, help="Explicit scope lens name (e.g. dev, ops, work, life)")
+    p_ctx.add_argument("--mode", choices=["interactive", "autonomous", "cron"], default="interactive")
+    p_ctx.add_argument("--agent", default=None, help="Agent or team/role name (e.g. muse, openclaw, steward-bot/ops)")
+    p_ctx.add_argument("--refresh", action="store_true", help="Recompile before returning")
+    p_ctx.add_argument("--now", default=None, help="ISO date/datetime override (testing)")
+
+    # 2. inbox
+    p_inbox = sub.add_parser("inbox", help="Manage 04-inbox/ quarantine buffer")
+    inbox_sub = p_inbox.add_subparsers(dest="inbox_action", required=True)
+    p_inbox_add = inbox_sub.add_parser("add", help="Add candidate (with 6h multi-bot resonance cooldown)")
+    p_inbox_add.add_argument("--title", required=True)
+    p_inbox_add.add_argument("--type", choices=all_types, default="insight")
+    p_inbox_add.add_argument("--scope", default="general")
+    p_inbox_add.add_argument("--source", default="cli-agent")
+    p_inbox_add.add_argument("--source-conv", default="")
+    p_inbox_add.add_argument("--confidence", choices=["high", "medium", "low"], default="medium")
+    p_inbox_add.add_argument("--tags", default="")
+    p_inbox_add.add_argument("--content", required=True)
+    p_inbox_add.add_argument("--now", default=None)
+
+    # 3. remember
+    p_rem = sub.add_parser("remember", help="Admit or Bi-Temporally self-upgrade 01-state / 02-playbooks")
+    p_rem.add_argument("--title", required=True)
+    p_rem.add_argument("--type", choices=all_types, default="decision")
+    p_rem.add_argument("--scope", default=None, help="Domain scope (9 seed domains or synonym)")
+    p_rem.add_argument("--new-scope", action="store_true", help="Explicitly register a custom scope in config.json")
+    p_rem.add_argument("--slug", default=None)
+    p_rem.add_argument("--mode", choices=["upsert", "append"], default="upsert")
+    p_rem.add_argument("--source", default="cli-agent")
+    p_rem.add_argument("--tags", default="")
+    p_rem.add_argument("--content", default="")
+    p_rem.add_argument("--file", default=None)
+    p_rem.add_argument("--slot", action="append", default=[], help="Atomic slot assignment key=value (repeatable)")
+    p_rem.add_argument("--del-slot", action="append", default=[], help="Delete atomic slot key (repeatable)")
+    p_rem.add_argument("--confirmed-by-user", action="store_true")
+    p_rem.add_argument("--untrusted", action="store_true", help="Quarantine external email/web content in 04-inbox/")
+    p_rem.add_argument("--steward", default="-", help="Task steward agent/team (when --type task)")
+    p_rem.add_argument("--expires", default="-", help="Task YYYY-MM-DD expiry (when --type task)")
+    p_rem.add_argument("--away", action="store_true", help="Mark task as [AWAY] travel/DND window")
+    p_rem.add_argument("--done", action="store_true")
+    p_rem.add_argument("--now", default=None)
+
+    # 4. slot
+    p_slot = sub.add_parser("slot", help="Atomically update/delete key=value fact slots on a project or entity")
+    p_slot.add_argument("target", help="Project or entity slug/title/alias")
+    p_slot.add_argument("--set", dest="set_slot", action="append", default=[], help="key=value (repeatable)")
+    p_slot.add_argument("--del", dest="del_slot", action="append", default=[], help="key to delete (repeatable)")
+    p_slot.add_argument("--type", choices=["project", "entity"], default=None)
+    p_slot.add_argument("--scope", default=None)
+    p_slot.add_argument("--source", default="cli-agent")
+    p_slot.add_argument("--now", default=None)
+
+    # 5. automation (Exclusive Automation Registry)
+    p_auto = sub.add_parser("automation", help="Manage Exclusive Automation Registry (01-state/automations.md)")
+    auto_sub = p_auto.add_subparsers(dest="auto_action", required=True)
+    p_auto_list = auto_sub.add_parser("list", help="List registered automations")
+    p_auto_list.add_argument("--now", default=None)
+
+    p_auto_set = auto_sub.add_parser("set", help="Register or update an exclusive automation runner lock")
+    p_auto_set.add_argument("--id", required=True)
+    p_auto_set.add_argument("--title", default=None)
+    p_auto_set.add_argument("--schedule", default=None)
+    p_auto_set.add_argument("--host-trigger", default=None)
+    p_auto_set.add_argument("--runner", required=True, help="Exclusive runner agent or <team>/<role>")
+    p_auto_set.add_argument("--status", choices=["running", "transferring", "paused"], default="running")
+    p_auto_set.add_argument("--notes", default=None)
+    p_auto_set.add_argument("--force-takeover", action="store_true")
+    p_auto_set.add_argument("--now", default=None)
+
+    p_auto_pause = auto_sub.add_parser("pause", help="Pause a registered automation")
+    p_auto_pause.add_argument("--id", required=True)
+    p_auto_pause.add_argument("--source", default="cli-agent")
+    p_auto_pause.add_argument("--now", default=None)
+
+    p_auto_rm = auto_sub.add_parser("remove", help="Remove a registered automation")
+    p_auto_rm.add_argument("--id", required=True)
+    p_auto_rm.add_argument("--source", default="cli-agent")
+    p_auto_rm.add_argument("--now", default=None)
+
+    # 6. task (Prospective Schedule, [AWAY] Window & 2-Strike Nudge Cap)
+    p_task = sub.add_parser("task", help="Manage prospective schedule, [AWAY] window & 2-strike nudge cap")
+    task_sub = p_task.add_subparsers(dest="task_action", required=True)
+    p_task_list = task_sub.add_parser("list", help="List active schedule & tasks")
+    p_task_list.add_argument("--now", default=None)
+
+    p_task_add = task_sub.add_parser("add", help="Add prospective task or [AWAY] travel/DND window")
+    p_task_add.add_argument("--title", required=True)
+    p_task_add.add_argument("--content", default="")
+    p_task_add.add_argument("--steward", default="-")
+    p_task_add.add_argument("--expires", default="-", help="YYYY-MM-DD expiration date")
+    p_task_add.add_argument("--away", action="store_true", help="Create [AWAY] travel/DND window")
+    p_task_add.add_argument("--kind", choices=["TODO", "AWAY", "P0", "P1"], default="TODO")
+    p_task_add.add_argument("--source", default="cli-agent")
+    p_task_add.add_argument("--now", default=None)
+
+    p_task_nudge = task_sub.add_parser("nudge", help="Record a nudge attempt (enforces shared 2-strike cap & snooze/mute)")
+    p_task_nudge.add_argument("target", help="Task ID or title")
+    p_task_nudge.add_argument("--source", default="cli-agent")
+    p_task_nudge.add_argument("--now", default=None)
+
+    p_task_snooze = task_sub.add_parser("snooze", help="Snooze task nudges until YYYY-MM-DD")
+    p_task_snooze.add_argument("target", help="Task ID or title")
+    p_task_snooze.add_argument("--until", required=True, help="YYYY-MM-DD")
+    p_task_snooze.add_argument("--source", default="cli-agent")
+    p_task_snooze.add_argument("--now", default=None)
+
+    p_task_mute = task_sub.add_parser("mute", help="Mute task nudges permanently")
+    p_task_mute.add_argument("target", help="Task ID or title")
+    p_task_mute.add_argument("--source", default="cli-agent")
+    p_task_mute.add_argument("--now", default=None)
+
+    p_task_done = task_sub.add_parser("done", help="Complete and archive task")
+    p_task_done.add_argument("target", help="Task ID or title")
+    p_task_done.add_argument("--source", default="cli-agent")
+    p_task_done.add_argument("--now", default=None)
+
+    # 7. touch
+    p_touch = sub.add_parser("touch", help="Refresh doc timestamp & clear STALE_REF warning after review")
+    p_touch.add_argument("path", help="Relative or absolute path to project/playbook")
+    p_touch.add_argument("--source", default="cli-agent")
+    p_touch.add_argument("--now", default=None)
+
+    # 8. promote
+    p_prom = sub.add_parser("promote", help="Promote candidate from 04-inbox/ into 01-state/ or 02-playbooks/")
+    p_prom.add_argument("candidate")
+    p_prom.add_argument("--type", default=None)
+    p_prom.add_argument("--source", default=None)
+    p_prom.add_argument("--now", default=None)
+
+    # 9. supersede
+    p_sup = sub.add_parser("supersede", help="Retire outdated doc out of CONTEXT.md & 00-lenses/")
+    p_sup.add_argument("path")
+    p_sup.add_argument("--reason", required=True)
+    p_sup.add_argument("--by", default=None)
+    p_sup.add_argument("--status", choices=["superseded", "completed", "archived"], default="superseded")
+    p_sup.add_argument("--source", default="cli-agent")
+    p_sup.add_argument("--force-unlock", action="store_true")
+    p_sup.add_argument("--now", default=None)
+
+    # 10. pulse
+    p_pulse = sub.add_parser("pulse", help="Zero-friction passive capture of objective commit/session progress")
+    p_pulse.add_argument("--cwd", default=None)
+    p_pulse.add_argument("--source", default="pulse-hook")
+    p_pulse.add_argument("--summary", default=None)
+    p_pulse.add_argument("--files", default=None)
+    p_pulse.add_argument("--focus", default=None)
+    p_pulse.add_argument("--scope", default=None)
+    p_pulse.add_argument("--candidate-pref", default=None, help="Subjective observation -> always routed to 04-inbox/")
+    p_pulse.add_argument("--now", default=None)
+
+    # 11. consolidate / evolve / status / compile / reindex
+    for c_name in ("consolidate", "evolve"):
+        p_cons = sub.add_parser(c_name, help="Sleep-time metabolism: TTL expiry, auto-dormancy, stale_refs & compile")
+        p_cons.add_argument("--now", default=None, help="ISO date/datetime override for deterministic TTL testing")
+        p_cons.add_argument("--handoff-ttl-days", type=int, default=None)
+        p_cons.add_argument("--project-ttl-days", type=int, default=None)
+        p_cons.add_argument("--inbox-ttl-days", type=int, default=None)
+
+    for s_name in ("status", "reindex", "compile"):
+        p_st = sub.add_parser(s_name, help="Rebuild catalog, FTS5, CONTEXT.md & 00-lenses/")
+        p_st.add_argument("--now", default=None)
+
+    # 12. search
+    p_search = sub.add_parser("search", help="Sub-20ms CJK 2-Gram FTS5 search across 4 zones")
+    p_search.add_argument("query")
+    p_search.add_argument(
+        "--layer",
+        choices=["STATE", "PLAYBOOK", "EPISODE", "INBOX", "L1", "L2", "L3", "state", "playbook", "episode", "inbox", "l1", "l2", "l3"],
+        default=None,
+    )
+    p_search.add_argument("--scope", default=None)
+    p_search.add_argument("--source", default=None)
+    p_search.add_argument("--limit", type=int, default=10)
+
+    # 13. redact
+    p_redact = sub.add_parser("redact", help="Scan or scrub sensitive credentials across files")
+    p_redact.add_argument("path", nargs="?", default=None)
+    p_redact.add_argument("--check", action="store_true")
+    p_redact.add_argument("--in-place", action="store_true")
+
+    # 14. sync, pull & undo
+    p_sync = sub.add_parser("sync", help="Secret check + compile + commit (+ zero-data-loss 3-way rebase push)")
+    p_sync.add_argument("-m", "--message", default=None)
+    p_sync.add_argument("--push", action="store_true")
+    p_pull = sub.add_parser("pull", help="Pull latest remote changes and recompile kernel + lenses")
+    p_pull.add_argument("--smart", action="store_true", help="Skip network pull if pulled within --max-age seconds")
+    p_pull.add_argument("--force", action="store_true", help="Force network pull even with --smart")
+    p_pull.add_argument("--max-age", type=int, default=300, help="Freshness window in seconds for --smart (default: 300)")
+
+    p_undo = sub.add_parser("undo", help="Safely revert last commit (git revert --no-edit HEAD) and recompile")
+    p_undo.add_argument("--push", action="store_true")
+
+    # 15. handoff
+    p_ho = sub.add_parser("handoff", help="Update dynamic workstream handoff table (01-state/handoff.md)")
+    p_ho.add_argument("--source", required=True)
+    p_ho.add_argument("--focus", required=True)
+    p_ho.add_argument("--scope", default=None)
+    p_ho.add_argument("--completed", required=True)
+    p_ho.add_argument("--next", default="-")
+    p_ho.add_argument("--status", choices=["active", "done"], default="active")
+    p_ho.add_argument("--done", action="store_true")
+    p_ho.add_argument("--done-task", default=None)
+    p_ho.add_argument("--now", default=None)
+
+    # 16. log-session & harvest
+    p_log = sub.add_parser("log-session", help="Archive milestone conversation into 03-episodes/<source>/YYYY/MM/")
+    p_log.add_argument("--source", required=True)
+    p_log.add_argument("--title", required=True)
+    p_log.add_argument("--session-id", default=None)
+    p_log.add_argument("--summary", default="")
+    p_log.add_argument("--content", default="")
+    p_log.add_argument("--file", default=None)
+    p_log.add_argument("--now", default=None)
+
+    p_harv = sub.add_parser("harvest", help="Incrementally harvest substantive ~/.codex & ~/.dsh sessions into 03-episodes/")
+    p_harv.add_argument("--codex", action="store_true", help="Scan ~/.codex/sessions")
+    p_harv.add_argument("--dsh", action="store_true", help="Scan ~/.dsh/sessions")
+    p_harv.add_argument("--codex-dir", default=None, help="Custom codex sessions directory override")
+    p_harv.add_argument("--dsh-dir", default=None, help="Custom dsh sessions directory override")
+    p_harv.add_argument("--since-days", type=int, default=14)
+    p_harv.add_argument("--dry-run", action="store_true")
+
+    # 17. install / init / hook-repo / upgrade-engine / mcp
+    for cmd_alias in ("install", "init"):
+        p_inst = sub.add_parser(cmd_alias, help="One-command machine setup + pre-commit secret blocker")
+        p_inst.add_argument("--name", default=None)
+        p_inst.add_argument("--github", default=None)
+        p_inst.add_argument("--timezone", default=None, help="Explicit IANA timezone (auto-detected if omitted)")
+        p_inst.add_argument("--private-readme", action="store_true")
+        p_inst.add_argument("--home-dir", default=None)
+        p_inst.add_argument("--mode", choices=["interactive", "autonomous"], default="interactive")
+        p_inst.add_argument("--agent", default=None, help="Agent name when --mode autonomous")
+
+    p_hook = sub.add_parser("hook-repo", help="Install lightweight post-commit passive pulse hook in a code repo")
+    p_hook.add_argument("target_repo", help="Path to git code repository")
+    p_hook.add_argument("--source", default="git-hook")
+
+    p_upg = sub.add_parser("upgrade-engine", help="Upgrade engine files without touching user memory 01~04")
+    p_upg.add_argument("--from", dest="source_dir", required=True)
+
+    sub.add_parser("mcp", help="Run zero-dependency MCP stdio JSON-RPC 2.0 server (12 tools)")
+
+    return parser
+
+
+def _dispatch_command(args: argparse.Namespace, repo_root: Path) -> int:
+    if args.command == "context":
+        return cmd_context(args, repo_root)
+    if args.command == "inbox" and args.inbox_action == "add":
+        return cmd_inbox_add(args, repo_root)
+    if args.command == "remember":
+        return cmd_remember(args, repo_root)
+    if args.command == "slot":
+        return cmd_slot(args, repo_root)
+    if args.command == "automation":
+        return cmd_automation(args, repo_root)
+    if args.command == "task":
+        return cmd_task(args, repo_root)
+    if args.command == "touch":
+        return cmd_touch(args, repo_root)
+    if args.command == "promote":
+        return cmd_promote(args, repo_root)
+    if args.command == "supersede":
+        return cmd_supersede(args, repo_root)
+    if args.command == "pulse":
+        return cmd_pulse(args, repo_root)
+    if args.command in ("consolidate", "evolve"):
+        return cmd_consolidate(args, repo_root)
+    if args.command in ("status", "reindex", "compile"):
+        now_ov = _effective_now(getattr(args, "now", None), repo_root) if getattr(args, "now", None) else None
+        return cmd_status(repo_root, now_override=now_ov)
+    if args.command == "search":
+        return cmd_search(args, repo_root)
+    if args.command == "redact":
+        target = Path(args.path).expanduser().resolve() if args.path else repo_root
+        sub_argv = [str(target)]
+        if args.check:
+            sub_argv.append("--check")
+        if args.in_place:
+            sub_argv.append("--in-place")
+        return redact.main(sub_argv)
+    if args.command == "sync":
+        return cmd_sync(args, repo_root)
+    if args.command == "pull":
+        return cmd_pull(args, repo_root)
+    if args.command == "undo":
+        return cmd_undo(args, repo_root)
+    if args.command == "handoff":
+        return cmd_handoff(args, repo_root)
+    if args.command == "log-session":
+        return cmd_log_session(args, repo_root)
+    if args.command == "harvest":
+        return cmd_harvest(args, repo_root)
+    if args.command in ("install", "init"):
+        return cmd_install(args, repo_root)
+    if args.command == "hook-repo":
+        return cmd_hook_repo(args, repo_root)
+    if args.command == "upgrade-engine":
+        return cmd_upgrade_engine(args, repo_root)
+    if args.command == "mcp":
+        return cmd_mcp(repo_root)
+    return 0
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    repo_root = Path(args.repo_root).expanduser().resolve()
+
+    mutating_cmds = {
+        "inbox", "remember", "slot", "automation", "task", "touch", "promote",
+        "supersede", "pulse", "consolidate", "evolve", "reindex", "compile",
+        "sync", "pull", "undo", "handoff", "log-session", "harvest",
+        "install", "init", "upgrade-engine",
+    }
+    if args.command in mutating_cmds and os.environ.get("KKAI_LOCK_HELD") != str(repo_root):
+        lock_file = repo_root / "99-system" / ".kkai.lock"
+        lock_file.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            import fcntl  # POSIX file lock (macOS/Linux)
+            import time
+            with open(lock_file, "a+", encoding="utf-8") as lf:
+                deadline = time.monotonic() + 30.0
+                acquired = False
+                while time.monotonic() < deadline:
+                    try:
+                        fcntl.flock(lf.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        acquired = True
+                        break
+                    except BlockingIOError:
+                        time.sleep(0.05)
+                if not acquired:
+                    print("[kkai lock] Warning: lock wait timed out (30s); proceeding safely.", file=sys.stderr)
+                prev_held = os.environ.get("KKAI_LOCK_HELD")
+                os.environ["KKAI_LOCK_HELD"] = str(repo_root)
+                try:
+                    return _dispatch_command(args, repo_root)
+                finally:
+                    if prev_held is None:
+                        os.environ.pop("KKAI_LOCK_HELD", None)
+                    else:
+                        os.environ["KKAI_LOCK_HELD"] = prev_held
+                    if acquired:
+                        fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+        except ImportError:
+            return _dispatch_command(args, repo_root)
+    return _dispatch_command(args, repo_root)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
