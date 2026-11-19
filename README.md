@@ -59,19 +59,21 @@ cd ~/Documents/KKAI
 | **Cursor IDE** | `~/.cursor/rules/kkai-memory.mdc` + `~/.cursor/mcp.json` | **原生 `.mdc` 规则 + 无损合并 MCP**：写入标准 `alwaysApply` 规则，并将 12 工具 `kkai-memory` MCP 无损合并进 `mcp.json`（100% 保留你原有的其他 MCP 服务） |
 | **Google Antigravity** | `~/.gemini/config/plugins/kkai-memory/` | **原生全局插件双通道协同**：一键部署 `plugin.json` + `rules/AGENTS.md` + `mcp_config.json`，协调 `invoke_subagent` 多子代理严守主控单笔写库 |
 | **DeepSeek Harness** | `~/.dsh/AGENTS.md` | **多 Bot 讨论室 `Single-Scribe` 铁律**：群聊辩论时参谋/辩手只读域透镜，仅房间主控在用户拍板后写库；支持 `harvest --dsh` |
+| **ChatGPT / Claude 网页与手机端**<br>*(GitHub 插件 `connector`)* | `Custom Instructions` + `00-lenses/advisor.md` | **一跳零噪音参谋全景 + 终身免改纯指针**：预编译专属 `advisor.md`（`<=180行` 画像+全项目+SOP 精华，剔除 Cron 轮询干扰），GitHub 插件增量 Commit 交 Actions 云端自动脱敏重编译 |
 | **24/7 自主个人管家**<br>*(Muse / OpenClaw / Manus / Telegram & Feishu Bot)* | `./kkai install --mode autonomous --agent <name>` | **双轨记忆共生 + 独占锁防撞车**：100% 保留管家自带短期记忆（`SOUL.md` / `MEMORY.md` / Space 看板）不变；`automations.md` 独占定时锁防重复巡检；**2-Strike 催办封顶**；`✈️ [AWAY]` 旅途免打扰；绿灯正常巡检 **0 写盘 0 推送** |
 
 ---
 
-### 2. 认知四分区 + 角色自适应三视图架构
+### 2. 认知四分区 + 角色自适应四视图架构
 
-专注项目的工具不需要被生活待办干扰，巡检系统的后台管家也不该遍历几百篇历史闲聊。KKAI 编译器在同一份 Markdown 真相源上，按角色自动裁剪出三套极高信噪比视图（`timezone: "auto"` 自动对齐全球任意宿主机本地时区）：
+专注项目的工具不需要被生活待办干扰，巡检系统的后台管家需要完整定时锁，而网页端对话参谋（ChatGPT / Claude）不该在每次聊天时连翻五六个文件或被 Cron 轮询表淹没。KKAI 编译器在同一份 Markdown 真相源上，按角色自动裁剪出四套极高信噪比视图（`timezone: "auto"` 自动对齐全球任意宿主机本地时区）：
 
 ```mermaid
 flowchart LR
-    subgraph Agents["全谱系 AI 接入 (工具型 & 7×24 管家型)"]
+    subgraph Agents["全谱系三类 AI 接入 (桌面工具 · 24/7 管家 · 云端插件)"]
         IDE["🛠️ Interactive 桌面协作工具<br/>Codex · Claude Code · Cursor · Antigravity<br/>(动刀即落盘 + 子代理只读护栏)"]
         BOT["🧭 Autonomous 24/7 自主管家<br/>Muse · OpenClaw · Manus · Telegram/Feishu Bot<br/>(原生记忆双轨共生 + 绿灯巡检零写盘)"]
+        WEB["🌐 Connector 网页/手机端参谋<br/>ChatGPT · Claude Web/App (GitHub 插件)<br/>(一跳读 advisor.md + Actions 自动重编)"]
     end
 
     subgraph Zones["认知四分区 + 多智能体协同锁"]
@@ -83,19 +85,20 @@ flowchart LR
 
     subgraph Views["角色自适应编译器 (自动探测系统时区)"]
         V1["🟢 CONTEXT.md (<=90行全局路由)<br/>+ context --cwd 窄深聚焦 (<=160行)"]
-        V2["🧭 00-lenses/steward.md (<=240行管家全景)<br/>+ 9 大种子域/自动有丝分裂透镜 <scope>.md (<=150行)"]
-        V3["⏱️ context --mode cron (<=50行极简心跳)"]
+        V2["🌐 00-lenses/advisor.md (<=180行参谋全景)<br/>(一跳含画像+项目+SOP精华 · 零Cron噪音)"]
+        V3["🧭 00-lenses/steward.md (<=240行管家全景)<br/>+ 9 大种子域/有丝分裂透镜 <scope>.md (<=150行)"]
+        V4["⏱️ context --mode cron (<=50行极简心跳)"]
     end
 
-    IDE & BOT --> Z1 & Z2 & Z3 & Z4
-    Z1 & Z2 & Z4 ==> V1 & V2 & V3
+    IDE & BOT & WEB --> Z1 & Z2 & Z3 & Z4
+    Z1 & Z2 & Z4 ==> V1 & V2 & V3 & V4
 ```
 
 👉 **直观效果预览**：点击查看真实编译产出的 [`examples/CONTEXT.example.md`](./examples/CONTEXT.example.md)（包含 `✈️ [AWAY]` 休假免打扰横幅、后台自动化独占摘要、高频共振晋升提示、`STALE_REF` 变更预警与 `00-lenses/` 路由表）。
 
 #### 目录结构速览（开箱即懂）
 - [`CONTEXT.md`](./CONTEXT.md)：**L0 全局认知路由内核**（严格 `<=90 行`），任何 AI 启动秒读全局概况而绝不撑爆上下文。
-- [`00-lenses/`](./00-lenses/)：按 **9 大正交种子域**（`dev | ops | work | wealth | creator | learning | health | life | general`）动态编译的专题透镜（同话题满 `>=3` 项自动有丝分裂生成专属透镜，空域自动隐藏）+ 管家专属 [`00-lenses/steward.md`](./00-lenses/)。
+- [`00-lenses/`](./00-lenses/)：按 **9 大正交种子域**（`dev | ops | work | wealth | creator | learning | health | life | general`）动态编译的专题透镜（同话题满 `>=3` 项自动有丝分裂，空域自动隐藏）+ 对话参谋一跳全景 `00-lenses/advisor.md`（`<=180 行`）+ 管家专属 `00-lenses/steward.md`（`<=240 行`）。
 - [`01-state/`](./01-state/)：**唯一现行真值** — `profile.md`（核心偏好）、`entities.md`（设备/服务台账）、`projects/`（跨月项目原子槽位）、`handoff.md`（接力进度 + 2-Strike 待办）、`automations.md`（后台定时任务独占锁）。
 - [`02-playbooks/`](./02-playbooks/)：**永久沉淀的经验、业务结论与架构决策（ADR / SOP / Insight）** — 休假半年回来也绝不遗忘（`TTL = ∞`）。
 - [`03-episodes/`](./03-episodes/) & [`04-inbox/`](./04-inbox/)：不可变历史会话冷档 + 外部邮件/网页 `--untrusted` 安全检疫隔离区（内置 Prompt Injection 拦截与 **21 类密钥/密码强制脱敏拦截器**）。
@@ -108,7 +111,7 @@ flowchart LR
 | 能力维度 | **KK-AI-Life (v5.1)** | Mem0 / OpenMemory | Zep / Graphiti | Obsidian + 手工笔记 | 原生 `CLAUDE.md` |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **部署成本与隐私** | **0 外部依赖（纯 Python 3 标准库 + 自有 Git 私仓）** | 需向量库 + API 密钥 | 需 Neo4j 图数据库 | 本地目录 + 第三方插件 | 单项目静态文件 |
-| **按 AI 角色分流视图** | **协作窄深 (`<=160行`) + 管家全景 (`<=240行`) + Cron (`<=50行`)** | 无角色区分混推 | 无角色区分 | 无自动裁剪路由 | 不同仓库彼此失忆 |
+| **按 AI 角色分流视图** | **协作窄深 (`<=160行`) + 参谋全景 (`<=180行`) + 管家全景 (`<=240行`) + Cron (`<=50行`)** | 无角色区分混推 | 无角色区分 | 无自动裁剪路由 | 不同仓库彼此失忆 |
 | **每款软件深度适配** | **Codex / Claude / Cursor / Antigravity / 管家专属规则 + 12 工具 MCP** | 通用 API 封装 | 通用 SDK | 依赖手工粘贴 | 仅限单一客户端 |
 | **多 Bot 协同防打架** | **`automations.md` 独占定时锁 + 2-Strike 催办封顶 + `[AWAY]` 免打扰** | 无多管家锁机制 | 无定时防撞机制 | 无法协调后台 Bot | 无跨端协同 |
 | **防失忆与休假保护** | **原子槽位 `[slot-diff]` + `undo` 回滚 + 休假免冷却保护锁 + Git 3-Way CRDT** | 异步摘要易覆写细节 | 依赖 LLM 抽取稳定性 | 易手工遗漏过期文档 | 全量改写易丢参数 |

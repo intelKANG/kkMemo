@@ -9,7 +9,7 @@ generator: "./kkai compile"
 
 # KKAI — L0 全局认知内核与动态路由 (v5.1 Global Kernel)
 
-> 🟢 工具型启动读本文件与 [`./AGENTS.md`](./AGENTS.md)（跑 `./kkai context --cwd "$PWD"`）；自主管家型直接读 [`00-lenses/steward.md`](./00-lenses/steward.md)（严禁遍历 `03-episodes/`）。
+> 🟢 工具型读本文件与 [`./AGENTS.md`](./AGENTS.md)（跑 `./kkai context --cwd "$PWD"`）；自主管家读 [`00-lenses/steward.md`](./00-lenses/steward.md)；对话参谋（ChatGPT/Claude Web）一跳直读 [`00-lenses/advisor.md`](./00-lenses/advisor.md)（严禁遍历 `03-episodes/`）。
 - **实时水位**: State `7` | Playbooks `6` | Episodes `4` | Inbox `1` | Lenses `3`
 - ✈️ **当前外出/免打扰期生效**: **京都秋季休假** (至 `2026-11-24`) — 自动型 Agent 暂停非紧急居家/本机类催办
 - 🤖 **活跃后台自动化 (2 项)**: `ssl-patrol[ops-bot/infra]`, `morning-digest[steward-bot]` — 自动型建定时任务前必查 [`01-state/automations.md`](./01-state/automations.md) 或 [`00-lenses/steward.md`](./00-lenses/steward.md)
@@ -40,6 +40,6 @@ generator: "./kkai compile"
 | `ops` | 1 | 0 | 2 | ⚠️ 1 | [`00-lenses/ops.md`](./00-lenses/ops.md) |
 
 ## 4. `./kkai` v5.1 命令速查 (详见 [`./AGENTS.md`](./AGENTS.md))
-- **视图/同步**: `./kkai context [--mode interactive|autonomous|cron] [--cwd "$PWD"]` | `./kkai pull --smart` | `./kkai sync --push`
+- **视图/同步**: `./kkai context [--mode interactive|autonomous|advisor|cron] [--cwd "$PWD"]` | `./kkai pull --smart` | `./kkai sync --push`
 - **记忆/槽位**: `./kkai remember --type <...> --title "..." [--slot k=v] [--untrusted]` | `./kkai slot <slug> --set k=v` | `./kkai undo`
 - **管家/待办**: `./kkai automation set|list|pause` | `./kkai task add|nudge|snooze|mute|done` | `./kkai search "词"`

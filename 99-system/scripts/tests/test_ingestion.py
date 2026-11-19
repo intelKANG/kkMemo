@@ -863,7 +863,14 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
             "remember", "--type", "project", "--scope", "dev", "--source", "codex",
             "--title", "CoreGateway", "--slug", "core-gateway",
             "--slot", f"path={code_dir}", "--slot", "steward=steward-bot/ops", "--slot", "port=9443",
+            "--slot", "sandbox_key=muse-internal:/tmp/key",
             "--content", "统一 API 网关服务",
+        ])
+        kkai_cli.main([
+            "--repo-root", str(self.tmp_dir),
+            "remember", "--type", "playbook", "--scope", "life", "--source", "chatgpt",
+            "--title", "差旅选房与行程红线 SOP", "--slug", "travel-hotel-sop",
+            "--content", "- 优先选择高楼层安静无烟房\n- 跨时区航班落地当日不排密集会议",
         ])
         kkai_cli.main([
             "--repo-root", str(self.tmp_dir),
@@ -888,6 +895,36 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
         self.assertLessEqual(len(steward_txt.splitlines()), 240)
         self.assertIn("gw-health", steward_txt)
         self.assertIn("edge-gateway", steward_txt)
+
+        # Static `00-lenses/advisor.md` <= 180 lines (1-hop zero-cron-noise conversational advisor panorama)
+        advisor_path = self.tmp_dir / "00-lenses" / "advisor.md"
+        self.assertTrue(advisor_path.exists())
+        advisor_txt = advisor_path.read_text(encoding="utf-8")
+        self.assertLessEqual(len(advisor_txt.splitlines()), 180)
+        self.assertIn("精炼工程化输出", advisor_txt)
+        self.assertIn("CoreGateway", advisor_txt)
+        self.assertIn("9443", advisor_txt)
+        self.assertIn("核对网关上游证书", advisor_txt)
+        self.assertIn("差旅选房与行程红线 SOP", advisor_txt)
+        self.assertIn("优先选择高楼层安静无烟房", advisor_txt)
+        self.assertNotIn("gw-health", advisor_txt)
+        self.assertNotIn("morning-brief", advisor_txt)
+        self.assertNotIn("nudges:", advisor_txt)
+        self.assertNotIn("muse-internal:", advisor_txt)
+
+        # CLI `--mode advisor` & MCP `kkai_context(mode="advisor")`
+        buf_adv = io.StringIO()
+        with contextlib.redirect_stdout(buf_adv):
+            self.assertEqual(
+                kkai_cli.main(["--repo-root", str(self.tmp_dir), "context", "--mode", "advisor"]),
+                0,
+            )
+        self.assertEqual(buf_adv.getvalue(), advisor_txt)
+        mcp_rc, mcp_adv = kkai_cli._mcp_dispatch_tool("kkai_context", {"mode": "advisor"}, self.tmp_dir)
+        self.assertEqual(mcp_rc, 0)
+        self.assertLessEqual(len(mcp_adv.splitlines()), 180)
+        self.assertIn("差旅选房与行程红线 SOP", mcp_adv)
+        self.assertNotIn("gw-health", mcp_adv)
 
         # `--mode interactive` <= 160 lines, focused on CoreGateway without automation lock clutter
         buf_int = io.StringIO()
@@ -1229,6 +1266,7 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
         muse_out = muse_buf.getvalue()
         self.assertIn("core.sshCommand", muse_out)
         self.assertIn("muse-internal:", muse_out)
+        self.assertNotIn("v5.1", muse_out)
 
         oc_buf = io.StringIO()
         with contextlib.redirect_stdout(oc_buf):
@@ -1239,6 +1277,7 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
         oc_out = oc_buf.getvalue()
         self.assertIn("SOUL.md", oc_out)
         self.assertIn("<team>/<role>", oc_out)
+        self.assertNotIn("v5.1", oc_out)
 
         bot_buf = io.StringIO()
         with contextlib.redirect_stdout(bot_buf):
@@ -1250,6 +1289,13 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
         self.assertIn("Single-Scribe", bot_out)
         self.assertIn("00-lenses/steward.md", bot_out)
         self.assertIn("automations.md", bot_out)
+
+        # Verify `AGENTS.md` <= 60 lines and documents the 3rd `connector` archetype + `00-lenses/advisor.md`
+        repo_agents_md = (Path(__file__).resolve().parents[3] / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertLessEqual(len(repo_agents_md.splitlines()), 60)
+        self.assertIn("connector", repo_agents_md)
+        self.assertIn("云端插件型", repo_agents_md)
+        self.assertIn("00-lenses/advisor.md", repo_agents_md)
 
         # 3. Public README -> Private Hub README transition + `timezone: "auto"` resolution + Antigravity `.gemini/antigravity`
         cloned_repo = self.tmp_dir / "alex_private_clone"
@@ -1298,12 +1344,17 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
 
         priv_readme = (cloned_repo / "README.md").read_text(encoding="utf-8")
         self.assertNotIn("Use this template", priv_readme)
+        self.assertNotIn("v5.1", priv_readme)
         self.assertIn("Alex's Private AI Unified Memory Hub", priv_readme)
         self.assertIn("alex/kkai-private", priv_readme)
         self.assertIn(f"{cloned_repo.resolve()}/99-system/ONBOARDING.md", priv_readme)
         self.assertIn("场景 A", priv_readme)
         self.assertIn("场景 B", priv_readme)
         self.assertIn("场景 C", priv_readme)
+        self.assertIn("场景 D", priv_readme)
+        self.assertIn("Custom Instructions", priv_readme)
+        self.assertIn("Only select repositories", priv_readme)
+        self.assertIn("00-lenses/advisor.md", priv_readme)
         self.assertIn("ChatGPT", priv_readme)
 
         # 4. Guard against empty-remote / missing-branch rebase spin in `_resolve_rebase_conflicts`

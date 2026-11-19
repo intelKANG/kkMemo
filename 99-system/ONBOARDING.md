@@ -70,11 +70,11 @@ git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system
 
 ---
 
-## 4. MCP Server 接入（12 工具）与网页连接器权限边界
+## 4. MCP Server 接入（12 工具）与网页/移动端云插件（`connector`）规范
 
 ### 4.1 零依赖 Stdio MCP Server (`./kkai mcp`)
 内置纯 Python 3 标准库实现（双帧兼容），提供 **12 个工具**：
-`kkai_context`（支持 `mode: interactive|autonomous|cron`、`agent`、`cwd`、`scope`）、`kkai_search`、`kkai_remember`（支持 `untrusted`、`slots`）、`kkai_slot`、`kkai_automation`、`kkai_task`、`kkai_pulse`、`kkai_handoff`、`kkai_inbox_add`、`kkai_promote`、`kkai_supersede`、`kkai_log_session`。
+`kkai_context`（支持 `mode: interactive|autonomous|advisor|cron`、`agent`、`cwd`、`scope`）、`kkai_search`、`kkai_remember`（支持 `untrusted`、`slots`）、`kkai_slot`、`kkai_automation`、`kkai_task`、`kkai_pulse`、`kkai_handoff`、`kkai_inbox_add`、`kkai_promote`、`kkai_supersede`、`kkai_log_session`。
 ```json
 {
   "mcpServers": {
@@ -86,9 +86,23 @@ git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system
 }
 ```
 
-### 4.2 网页端连接器诚实边界
-- **具备写/Issue 权限**：启动读 `CONTEXT.md` 与对应 `00-lenses/<scope>.md`；写回可提 `[REMEMBER:<type>:<source>]`、`[HANDOFF:<source>]`、`[SESSION:<source>]` Issue 触发云端自动编译（本地 CLI 的 `[kkai-sync]` 推送会自动跳过冗余云编译）。
-- **只读连接器**：严禁虚构写回成功，收尾时输出单块可复制的 `./kkai` 命令交本地终端执行。
+### 4.2 ChatGPT / Claude 网页与手机端 GitHub 插件（`connector` 双模式 + `00-lenses/advisor.md` 一跳全景）接入指南
+针对无本地 Shell 运行 `./kkai`、每次 GitHub 文件请求耗时 3~5 秒的网页与手机端对话参谋 AI，引擎专门预编译了**零 Cron 轮询噪音的一跳全景视图 `00-lenses/advisor.md`（`<=180 行`：完整画像 + 活跃推进与近期日程 + 全领域项目版图 + 方法论/SOP 精华）**：
+1. **最小权限安全铁律**：在 GitHub 授权页面务必选择 **`Only select repositories` -> 仅勾选你的私有 `KKAI` 仓库**（严禁授予全账号所有代码库读写权限）。
+2. **双模式运行机制**：
+   - **双向读写插件模式（具备文件 Commit 或 Issue 权限）**：会话首次触及实务时，**直接一跳读取 `00-lenses/advisor.md`（若刚建库为空尚未生成则读 `CONTEXT.md`）与 `AGENTS.md`**（深挖单域细节再按需点读 `00-lenses/<scope>.md`，严禁遍历 `03-episodes/`）。写回时**严禁自创目录或手改 `CONTEXT.md`、`00-lenses/**`、`99-system/**` 派生文件**；修改 `01-state/` 前必先读最新全文再沿用既有表格结构增量编辑，新增规则写入 `02-playbooks/<slug>.md`（含标准 YAML Frontmatter）并直接 Commit 至 `main`（或提 `[REMEMBER:<type>:<source>] 标题`、`[HANDOFF:<source>]`、`[SESSION:<source>]` Issue），由云端 GitHub Actions 自动执行脱敏与透镜重编译！
+   - **只读连接器模式**：严禁虚构写回成功，收尾时输出精简摘要或单块可复制的 `./kkai` 命令交本地终端/管家代写。
+3. **终身免维护 `Custom Instructions` 纯指针模板（零硬编码版本号，在 ChatGPT `Personalization -> Custom Instructions` 粘贴一次永久免改）**：
+```text
+我的跨 AI 统一长期记忆库位于 GitHub 私有仓库 `<owner>/<repo>`（你已连接 GitHub 插件）。
+1. 闲聊豁免：纯寒暄、翻译润色或一次性通用常识问答直接回复，不读取仓库。
+2. 一跳全景加载：会话首次触及我的个人项目、业务方案、旅行生活、偏好目标或我说“读下记忆”时，直接通过 GitHub 插件一跳读取仓内 `00-lenses/advisor.md`（零 Cron 噪音的画像+推进事项+全项目+SOP 精华全景；若新库为空尚未生成则读 `CONTEXT.md`）与 `AGENTS.md`（深挖单域细节再按需点读 `00-lenses/<scope>.md`，严禁遍历 `03-episodes/`）。一切读写规则永远以仓内最新 `AGENTS.md` 为唯一准绳。
+3. 云端写回：当我说“你记住…”或敲定重要方案/参数变更/交接进展时，严格遵循仓内 `AGENTS.md` 中 `connector`（云端插件型）规范——严禁自创目录或手改 `CONTEXT.md`/`00-lenses/**`/`99-system/**` 派生文件；改 `01-state/` 文件前必先读取最新全文再增量修改表格行/槽位（绝不覆盖其他 AI 的记录），或新建标准 `02-playbooks/<slug>.md` 直接提交 Commit（云端 GitHub Actions 会自动脱敏并重编全局透镜）；若当前环境无写权限请如实告知并输出摘要，绝不伪造写回成功。
+```
+4. **首次接入一句话签到验证提示词**：
+```text
+请通过 GitHub 插件读取我私有仓库 `<owner>/<repo>` 的 `00-lenses/advisor.md`（若为空仓则读 `CONTEXT.md`）、`AGENTS.md` 与 `01-state/entities.md`，在 `Connected Agents` 实体槽位中增量登记你的入口（保留原有全部槽位不覆盖）并提交 Commit，完成后向我汇报当前活跃事项概况。
+```
 
 ---
 

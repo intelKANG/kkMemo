@@ -41,6 +41,7 @@ VERSION = "5.1.0"
 MAX_KERNEL_LINES = 90
 MAX_LENS_LINES = 150
 MAX_FOCUSED_LINES = 160
+MAX_ADVISOR_LINES = 180
 MAX_STEWARD_LINES = 240
 MAX_CRON_LINES = 50
 MAX_HISTORY_ROWS = 100
@@ -1588,6 +1589,24 @@ def _write_if_changed_ignoring_ts(target_file: Path, content: str) -> None:
     target_file.write_text(content, encoding="utf-8")
 
 
+def _extract_playbook_bullets(body: str, summary: str) -> List[str]:
+    """Extract up to 3 concise, high-signal bullet/prose lines from a playbook body."""
+    main_body = re.split(r"\n##\s+(?:历史演进记录|Bi-Temporal History|Changelog)", body)[0]
+    bullets: List[str] = []
+    sum_norm = (summary or "").strip()
+    for raw_ln in main_body.splitlines():
+        s = raw_ln.strip()
+        if not s or s.startswith(("#", "---", "|", "> ⚠️")):
+            continue
+        clean = re.sub(r"^(?:[-*+]|\d+\.)\s*", "", s).strip()
+        if not clean or clean == sum_norm or PLACEHOLDER_LINE_RE.match(s):
+            continue
+        bullets.append(clean)
+        if len(bullets) >= 3:
+            break
+    return bullets
+
+
 def compile_hot_context(
     repo_root: Path,
     index_data: Optional[Dict[str, Any]] = None,
@@ -1727,6 +1746,7 @@ def compile_hot_context(
             if isinstance(raw_tags, str):
                 raw_tags = [t.strip() for t in raw_tags.split(",") if t.strip()]
             tag_slugs = {slugify(str(t)) for t in raw_tags if str(t).strip()}
+            pb_summary = str(meta.get("summary") or extract_first_heading(body, p.stem))
             item = {
                 "path": rel_p,
                 "fpath": p,
@@ -1736,7 +1756,8 @@ def compile_hot_context(
                 "scope": slugify(str(meta.get("scope") or "general")),
                 "tag_slugs": tag_slugs,
                 "updated_at": ts_str,
-                "summary": str(meta.get("summary") or extract_first_heading(body, p.stem)),
+                "summary": pb_summary,
+                "key_bullets": _extract_playbook_bullets(body, pb_summary),
                 "stale_refs": stale_by_path.get(rel_p, []),
             }
             loaded_pb.append((ts_str, item))
@@ -1766,7 +1787,7 @@ def compile_hot_context(
                 topic_counts[tg] = topic_counts.get(tg, 0) + 1
     mitosis_topics: Set[str] = {
         tg for tg, cnt in topic_counts.items()
-        if cnt >= AUTO_MITOSIS_THRESHOLD and tg not in primary_scopes and tg != "steward"
+        if cnt >= AUTO_MITOSIS_THRESHOLD and tg not in primary_scopes and tg not in ("steward", "advisor")
     }
 
     all_domain_lenses = sorted(primary_scopes | mitosis_topics)
@@ -1985,9 +2006,23 @@ def compile_hot_context(
         )
         _write_if_changed_ignoring_ts(lenses_dir / "steward.md", "\n".join(steward_lines) + "\n")
 
+        advisor_lines = _build_advisor_panorama_lines(
+            repo_root=repo_root,
+            now_iso=now_iso,
+            today=today,
+            profile_path=profile_path,
+            away_windows=away_windows,
+            pending_inbox=pending_inbox,
+            active_ws=active_ws,
+            regular_tasks=regular_tasks,
+            active_projects=active_projects,
+            active_playbooks=active_playbooks,
+        )
+        _write_if_changed_ignoring_ts(lenses_dir / "advisor.md", "\n".join(advisor_lines) + "\n")
+
     expected_lens_stems = {ss["scope"] for ss in scope_stats}
     if has_any_real_state:
-        expected_lens_stems.add("steward")
+        expected_lens_stems.update(("steward", "advisor"))
     for old_lens in lenses_dir.glob("*.md"):
         if old_lens.stem not in expected_lens_stems:
             old_lens.unlink()
@@ -2017,7 +2052,7 @@ def compile_hot_context(
             "",
             "# KKAI — L0 全局认知内核与动态路由 (v5.1 Global Kernel)",
             "",
-            "> 🟢 工具型启动读本文件与 [`./AGENTS.md`](./AGENTS.md)（跑 `./kkai context --cwd \"$PWD\"`）；自主管家型直接读 [`00-lenses/steward.md`](./00-lenses/steward.md)（严禁遍历 `03-episodes/`）。",
+            "> 🟢 工具型读本文件与 [`./AGENTS.md`](./AGENTS.md)（跑 `./kkai context --cwd \"$PWD\"`）；自主管家读 [`00-lenses/steward.md`](./00-lenses/steward.md)；对话参谋（ChatGPT/Claude Web）一跳直读 [`00-lenses/advisor.md`](./00-lenses/advisor.md)（严禁遍历 `03-episodes/`）。",
             "- **实时水位**: "
             f"State `{stats['counts_by_layer'].get('STATE', 0)}` | "
             f"Playbooks `{stats['counts_by_layer'].get('PLAYBOOK', 0)}` | "
@@ -2130,7 +2165,7 @@ def compile_hot_context(
         lines.extend(
             [
                 f"## {sec_num}. `./kkai` v5.1 命令速查 (详见 [`./AGENTS.md`](./AGENTS.md))",
-                "- **视图/同步**: `./kkai context [--mode interactive|autonomous|cron] [--cwd \"$PWD\"]` | `./kkai pull --smart` | `./kkai sync --push`",
+                "- **视图/同步**: `./kkai context [--mode interactive|autonomous|advisor|cron] [--cwd \"$PWD\"]` | `./kkai pull --smart` | `./kkai sync --push`",
                 "- **记忆/槽位**: `./kkai remember --type <...> --title \"...\" [--slot k=v] [--untrusted]` | `./kkai slot <slug> --set k=v` | `./kkai undo`",
                 "- **管家/待办**: `./kkai automation set|list|pause` | `./kkai task add|nudge|snooze|mute|done` | `./kkai search \"词\"`",
                 "",
@@ -2337,6 +2372,153 @@ def _build_steward_panorama_lines(
     return out
 
 
+def _build_advisor_panorama_lines(
+    repo_root: Path,
+    now_iso: str,
+    today: str,
+    profile_path: Path,
+    away_windows: List[Dict[str, str]],
+    pending_inbox: List[Dict[str, Any]],
+    active_ws: List[Dict[str, Any]],
+    regular_tasks: List[Dict[str, str]],
+    active_projects: List[Dict[str, Any]],
+    active_playbooks: List[Dict[str, Any]],
+) -> List[str]:
+    """
+    Build `00-lenses/advisor.md` (`<= 180` lines): 1-hop zero-cron-noise full panorama
+    tailored for Conversational Advisor AIs (`ChatGPT / Claude Web & Mobile` via GitHub Plugin).
+    Strictly excludes `automations.md` cron polling tables and `Connected Agents` hook paths.
+    """
+
+    def _is_noisy_slot(k: str, v: str) -> bool:
+        kl = k.lower().strip()
+        vl = v.lower().strip()
+        if kl in ("ssh", "ssh_port", "ssh_alias", "last_pulse", "steward") or kl.startswith("ssh_"):
+            return True
+        if "-internal:" in vl:
+            return True
+        return False
+
+    def _assemble(
+        prof_cap: int,
+        ws_cap: int,
+        task_cap: int,
+        proj_cap: int,
+        pb_cap: int,
+        pb_bullet_cap: int,
+    ) -> List[str]:
+        al: List[str] = [
+            "---",
+            'id: "lens-advisor"',
+            "layer: LENS",
+            'role: "conversational-advisor"',
+            f'compiled_at: "{now_iso}"',
+            'generator: "./kkai compile"',
+            "---",
+            "",
+            "# KKAI 对话参谋全景视图 (`00-lenses/advisor.md`)",
+            "",
+            f"> 🌐 面向对话/参谋型 AI（ChatGPT / Claude 网页与移动端）一跳零噪音全景 | 本地日历基准: `{today}` | 读写宪章: [`../AGENTS.md`](../AGENTS.md)",
+        ]
+        if away_windows:
+            for aw in away_windows[:3]:
+                exp_disp = f"至 `{aw['expires']}`" if aw["expires"] != "-" else "长期生效"
+                note_part = f" — {aw['content'][:60]}" if (aw["content"] and aw["content"] != "-") else ""
+                al.append(f"- ✈️ 当前近期行程: **{aw['title']}** ({exp_disp}){note_part}")
+        if pending_inbox:
+            for item in pending_inbox[:2]:
+                m_cnt = int(item.get("mentions") or 1)
+                al.append(f"- 💡 待确认候选 (共振 x{m_cnt}): **{item['title']}** (`{item['path']}`)")
+        al.append("")
+
+        # 1. Full Profile, Preferences & Long-Term Goals
+        al.append("## 1. 完整个人画像、协作偏好与长期目标 (01-state/profile.md)")
+        prof_lines = _render_md_excerpt(profile_path, repo_root, max_lines=prof_cap, list_overflow_entries=True)
+        if prof_lines:
+            al.extend(prof_lines[1:] if len(prof_lines) > 1 else prof_lines)
+        else:
+            al.append("- *(暂未录入个人画像偏好)*")
+        al.append("")
+
+        # 2. Active Workstreams & Schedule/Tasks (cleanly WITHOUT nudges:0/2 counters)
+        al.append("## 2. 当前推进事项与近期重要日程/待办 (01-state/handoff.md)")
+        if active_ws:
+            for w in active_ws[:ws_cap]:
+                al.append(
+                    f"- **[{w['scope']}] {w['focus']}** (`{w['updated']}`): 刚完成 {w['completed'][:48]} → 下一步 {w['next'][:48]}"
+                )
+            if len(active_ws) > ws_cap:
+                al.append(f"- *(另有 {len(active_ws) - ws_cap} 项推进事项见 `01-state/handoff.md`)*")
+        if regular_tasks:
+            for t in regular_tasks[:task_cap]:
+                badge = f"{t['kind']}·期限:{t['expires']}" if t["expires"] != "-" else t["kind"]
+                detail = f": {t['content'][:65]}" if (t["content"] and t["content"] != "-") else ""
+                al.append(f"- **[{badge}] {t['title']}**{detail}")
+            if len(regular_tasks) > task_cap:
+                al.append(f"- *(另有 {len(regular_tasks) - task_cap} 项日程/待办见 `01-state/handoff.md`)*")
+        if not active_ws and not regular_tasks:
+            al.append("- *(暂无活跃推进事项与近期日程)*")
+        al.append("")
+
+        # 3. Cross-Domain Active Projects Panorama
+        al.append("## 3. 全领域活跃项目版图一屏总览 (01-state/projects/)")
+        if active_projects:
+            for p in active_projects[:proj_cap]:
+                clean_slots = [
+                    f"`{k}`={v[:34]}"
+                    for k, v, _, _ in p["slots"]
+                    if not _is_noisy_slot(k, v)
+                ][:4]
+                slot_part = f" ({', '.join(clean_slots)})" if clean_slots else ""
+                al.append(f"- **[{p['scope']}] {p['title']}**{slot_part}: {p['summary'][:65]} (`{p['path']}`)")
+            if len(active_projects) > proj_cap:
+                rem = ", ".join(f"`{p['slug']}`({p['title'][:14]})" for p in active_projects[proj_cap:])
+                al.append(f"- **更多活跃项目 ({len(active_projects) - proj_cap})**: {rem}")
+        else:
+            al.append("- *(暂无活跃项目档案)*")
+        al.append("")
+
+        # 4. Playbooks, Decision Principles & SOP Essence
+        al.append("## 4. 长期方法论、决策原则与偏好 SOP 精华 (02-playbooks/)")
+        if active_playbooks:
+            for pb in active_playbooks[:pb_cap]:
+                al.append(
+                    f"- **[{pb['scope']}|{pb['kind'].upper()}] {pb['title']}**: {pb['summary'][:75]} (`{pb['path']}`)"
+                )
+                for bl in (pb.get("key_bullets") or [])[:pb_bullet_cap]:
+                    al.append(f"  - {bl[:95]}")
+            if len(active_playbooks) > pb_cap:
+                rem_pb = ", ".join(f"`{pb['slug']}`" for pb in active_playbooks[pb_cap:])
+                al.append(f"- **更多方法论与决策 ({len(active_playbooks) - pb_cap})**: {rem_pb}")
+        else:
+            al.append("- *(暂无沉淀的方法论与 SOP)*")
+        al.append("")
+
+        al.append(
+            "> 💡 如需查阅某台服务器底层 SSH/端口槽位或后台 Cron 锁，再按需点读 `00-lenses/ops.md` 或 `00-lenses/steward.md`。"
+        )
+        return al
+
+    advisor_tiers = [
+        (45, 8, 10, 14, 12, 2),
+        (32, 6, 8, 12, 10, 2),
+        (22, 5, 6, 10, 8, 1),
+        (14, 4, 5, 8, 6, 1),
+        (8, 3, 4, 6, 5, 0),
+        (5, 2, 3, 4, 3, 0),
+    ]
+    out: List[str] = []
+    for tier in advisor_tiers:
+        out = _assemble(*tier)
+        if len(out) <= MAX_ADVISOR_LINES:
+            break
+    if len(out) > MAX_ADVISOR_LINES:
+        out = out[: MAX_ADVISOR_LINES - 1] + [
+            "> 💡 如需查阅某台服务器底层 SSH/端口槽位或后台 Cron 锁，再按需点读 `00-lenses/ops.md` 或 `00-lenses/steward.md`。"
+        ]
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Dynamic Role-Adaptive Views: `./kkai context [--mode interactive|autonomous|cron]`
 # ---------------------------------------------------------------------------
@@ -2519,6 +2701,7 @@ def render_focused_context(
       - `interactive` (default, <=160 lines): Narrow & deep (`CONTEXT.md` + matched project slots + domain lens,
         omitting autonomous automation lock noise & unrelated life/health clutter when coding).
       - `autonomous` (<=240 lines): Broad Steward Panorama (`00-lenses/steward.md` + optional `--agent` spotlight).
+      - `advisor` (<=180 lines): 1-hop Conversational Advisor Panorama (`00-lenses/advisor.md`, zero cron noise).
       - `cron` (<=50 lines): Ultra-lean heartbeat slice (`[AWAY]` + owned automations + actionable tasks + ops slots).
     """
     eff_mode = (mode or "interactive").strip().lower()
@@ -2526,9 +2709,42 @@ def render_focused_context(
         return render_cron_context(repo_root, agent=agent, now_override=now_override)
 
     ctx_path = repo_root / "CONTEXT.md"
-    if refresh or not ctx_path.exists() or eff_mode == "autonomous":
+    if refresh or not ctx_path.exists() or eff_mode in ("autonomous", "advisor"):
         idx_d = build_catalog_and_stats(repo_root)
         compile_hot_context(repo_root, idx_d, now_override=now_override)
+
+    if eff_mode == "advisor":
+        advisor_file = repo_root / "00-lenses" / "advisor.md"
+        if advisor_file.exists():
+            return advisor_file.read_text(encoding="utf-8", errors="replace")
+        owner_tz = _resolve_owner_tz(repo_root)
+        ref_now = now_override.astimezone(owner_tz) if now_override else dt.datetime.now(owner_tz)
+        today = ref_now.strftime("%Y-%m-%d")
+        idx_d = build_catalog_and_stats(repo_root)
+        cool_cfg = _load_cooling_config(repo_root)
+        active_ws, _, task_rows = _parse_handoff_workstreams_and_tasks(
+            repo_root / "01-state" / "handoff.md", ref_now, cool_cfg["handoff_ttl_days"], cool_cfg["handoff_immunity_floor"]
+        )
+        parsed_tasks = [t for r in task_rows if (t := _parse_task_row(r)) is not None]
+        away_windows = [
+            t for t in parsed_tasks
+            if t["kind"].upper() == "AWAY" and (t["expires"] == "-" or t["expires"] >= today)
+        ]
+        regular_tasks = [t for t in parsed_tasks if t["kind"].upper() != "AWAY"]
+        pending_inbox = [e for e in idx_d["entries"] if e["layer"] == "INBOX"]
+        a_lines = _build_advisor_panorama_lines(
+            repo_root=repo_root,
+            now_iso=idx_d["stats"]["generated_at"],
+            today=today,
+            profile_path=repo_root / "01-state" / "profile.md",
+            away_windows=away_windows,
+            pending_inbox=pending_inbox,
+            active_ws=active_ws,
+            regular_tasks=regular_tasks,
+            active_projects=[],
+            active_playbooks=[],
+        )
+        return "\n".join(a_lines) + "\n"
 
     if eff_mode == "autonomous":
         steward_file = repo_root / "00-lenses" / "steward.md"
@@ -5289,31 +5505,32 @@ def _render_private_readme(
     display_name = owner_name or "Owner"
     repo_slug = github_repo or "<YOUR_GITHUB_USER>/<YOUR_PRIVATE_REPO>"
     onboarding_path = f"{Path(kkai_path).parent}/99-system/ONBOARDING.md"
-    return f"""# KKAI — {display_name}'s Private AI Unified Memory Hub (v5.1)
+    return f"""# KKAI — {display_name}'s Private AI Unified Memory Hub
 
-> 🤖 **AI Agent 角色自适应启动路由（请先读这里）**：
-> 1. **工具型 Agent (`interactive`：Codex / Claude Code / Cursor / Antigravity)**：读 [`./CONTEXT.md`](./CONTEXT.md)（`<=90 行`）与 [`./AGENTS.md`](./AGENTS.md)，运行 `./kkai context --cwd "$PWD"`（`<=160 行`）。**动刀即落盘，严禁遍历 `03-episodes/`**！
-> 2. **自主管家型 Agent (`autonomous`：常驻 Bot / OpenClaw / Muse / Manus 等)**：直接读 [`./00-lenses/steward.md`](./00-lenses/steward.md)（或运行 `./kkai context --mode autonomous --agent <name>`，`<=240 行`）；定时心跳仅跑 `./kkai context --mode cron --agent <name>`（`<=50 行`）。
-> 3. **首次初始化建库 / Deploy Key / MCP & Hook 配置**：请阅读 [`./99-system/ONBOARDING.md`](./99-system/ONBOARDING.md)。
+> 🤖 **AI Agent 三模态自适应启动路由（请先读这里）**：
+> 1. **桌面工具型 (`interactive`：Codex / Claude Code / Cursor / Antigravity)**：读 [`./CONTEXT.md`](./CONTEXT.md)（`<=90 行`）与 [`./AGENTS.md`](./AGENTS.md)，运行 `./kkai context --cwd "$PWD"`（`<=160 行`）。**动刀即落盘，严禁遍历 `03-episodes/`**！
+> 2. **自主管家型 (`autonomous`：常驻 Bot / OpenClaw / Muse / Manus 等)**：直接读 [`./00-lenses/steward.md`](./00-lenses/steward.md)（或运行 `./kkai context --mode autonomous --agent <name>`，`<=240 行`）；定时心跳仅跑 `./kkai context --mode cron --agent <name>`（`<=50 行`）。
+> 3. **云端参谋型 (`connector`：ChatGPT / Claude 网页与手机端 GitHub 插件)**：无本地终端跑 `./kkai`；启动**一跳直读 [`./00-lenses/advisor.md`](./00-lenses/advisor.md)**（`<=180 行` 零 Cron 噪音全貌；若新库为空则读 [`./CONTEXT.md`](./CONTEXT.md)）与 [`./AGENTS.md`](./AGENTS.md)，修改 `01-state/` 必先读全文再增量 Commit（交云端 GitHub Actions 自动脱敏重编透镜，严禁手改派生文件！）。
+> 4. **首次初始化建库 / Deploy Key / 云插件与 MCP 配置**：请阅读 [`./99-system/ONBOARDING.md`](./99-system/ONBOARDING.md)。
 
 ---
 
 ## 👤 {display_name} 的日常操作速查卡
 
 ### 1. 日常只需这 4 句大白话（无需背任何命令）
-1. 📖 **“读下记忆 / 接着上次做”** 👉 `./kkai pull --smart && ./kkai context --cwd "$PWD"`
+1. 📖 **“读下记忆 / 接着上次做”** 👉 `./kkai pull --smart && ./kkai context --cwd "$PWD"`（云插件参谋端直接一跳读 `00-lenses/advisor.md`）
 2. 📌 **“你记住 XX / 记一下 XX”** 👉 `./kkai remember --confirmed-by-user ...`（支持 `--slot k=v` 原子槽位与 9 大种子域归一）
 3. 🔍 **“查一下之前关于 XX 的记忆”** 👉 `./kkai search "关键词"`
 4. 🏁 **“收工 / 沉淀本次对话”** 👉 `./kkai log-session && ./kkai handoff && ./kkai sync --push`（历史遗漏终端会话可用 `./kkai harvest` 自动补捞）
 
 ---
 
-### 2. 初始化建库、导入旧记忆 & 新 Agent 接入提示词（可直接复制）
+### 2. 全场景新 AI 接入 & 旧记忆搬家提示词（终身免改，直接复制）
 
-#### 场景 A：连接桌面终端与 IDE Agent（Codex / Claude Code / Antigravity / Cursor）
+#### 场景 A：连接桌面终端与 IDE Agent（Codex / Claude Code / Cursor / Antigravity）
 ```text
 请接入我的个人 AI 统一记忆库（GitHub 私仓：{repo_slug}）：
-1. 若本机尚无仓库，请克隆至 ~/Documents/KKAI（云端/服务器沙箱可用稀疏检出：`git clone --filter=blob:none --sparse https://github.com/{repo_slug}.git ~/Documents/KKAI && cd ~/Documents/KKAI && git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system`）并运行 `./kkai install`。
+1. 若本机尚无仓库，请执行 mkdir -p ~/Documents 并克隆至 ~/Documents/KKAI（云端/服务器沙箱可用稀疏检出：`git clone --filter=blob:none --sparse https://github.com/{repo_slug}.git ~/Documents/KKAI && cd ~/Documents/KKAI && git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system`），然后运行 `./kkai install`。
 2. 若本机已有 ~/Documents/KKAI，请先运行 `cd ~/Documents/KKAI && ./kkai pull --smart && ./kkai context --cwd "$PWD"`。
 3. 严禁遍历读取 `03-episodes/`！只读 `CONTEXT.md` 与 `AGENTS.md`，改参数/定方案当轮即调 `slot`/`remember` 落盘。
 ```
@@ -5326,18 +5543,32 @@ def _render_private_readme(
 3. 严格按仓内「自主管家接入规范」完成持久化挂载与入职签到（100% 保留你原有的原生记忆系统不变，双轨共生），并按 `ONBOARDING.md` 准入分流规范将你的历史积累与在跑后台任务提纯入库并推送。
 ```
 
-#### 场景 C：让网页老 AI（ChatGPT / Claude / DeepSeek / Gemini 网页版）吐出浓缩记忆基线并导入
-1. **第一步 — 复制发给曾长期聊天的网页端老 AI**：
+#### 场景 C：接入 ChatGPT / Claude 网页与手机端（GitHub 读写插件 · 终身免改自定义指令）
+1. **授权绑定**：在网页/手机端连接 GitHub 插件时选择 `Only select repositories` -> **仅勾选 `{repo_slug}`**。
+2. **粘贴一次永久免改的 `Custom Instructions`（零版本号纯指针，放入 `Personalization -> Custom Instructions`）**：
 ```text
-我正在迁移到一套个人跨 AI 统一记忆库（KKAI v5.1）。请你回顾你所掌握的关于我的全部历史记忆与过往对话，剔除一次性闲聊与过期琐事（严禁输出任何明文密码/API Key），按以下 4 类提纯整理成一份结构化 Markdown 记忆基线清单发给我：
+我的跨 AI 统一长期记忆库位于 GitHub 私有仓库 `{repo_slug}`（你已连接 GitHub 插件）。
+1. 闲聊豁免：纯寒暄、翻译润色或一次性通用常识问答直接回复，不读取仓库。
+2. 一跳全景加载：会话首次触及我的个人项目、业务方案、旅行生活、偏好目标或我说“读下记忆”时，直接通过 GitHub 插件一跳读取仓内 `00-lenses/advisor.md`（零 Cron 噪音的画像+推进事项+全项目+SOP 精华全景；若新库为空尚未生成则读 `CONTEXT.md`）与 `AGENTS.md`（深挖单域细节再按需点读 `00-lenses/<scope>.md`，严禁遍历 `03-episodes/`）。一切读写规则永远以仓内最新 `AGENTS.md` 为唯一准绳。
+3. 云端写回：当我说“你记住…”或敲定重要方案/参数变更/交接进展时，严格遵循仓内 `AGENTS.md` 中 `connector`（云端参谋型）规范——严禁自创目录或手改 `CONTEXT.md`/`00-lenses/**`/`99-system/**` 派生文件；改 `01-state/` 文件前必先读取最新全文再增量修改表格行/槽位（绝不覆盖其他 AI 的记录），或新建标准 `02-playbooks/<slug>.md` 直接提交 Commit（云端 GitHub Actions 会自动脱敏并重编全局透镜）；若当前环境无写权限请如实告知并输出摘要，绝不伪造写回成功。
+```
+3. **首次接入一句话签到提示词（发给已连接 GitHub 插件的网页端 AI）**：
+```text
+请通过 GitHub 插件读取我私有仓库 `{repo_slug}` 的 `00-lenses/advisor.md`（若为空仓则读 `CONTEXT.md`）、`AGENTS.md` 与 `01-state/entities.md`，在 `Connected Agents` 实体槽位中增量登记你的入口（保留原有全部槽位不覆盖）并提交 Commit，完成后向我汇报当前活跃事项概况。
+```
+
+#### 场景 D：让旧 AI 吐出历史浓缩记忆基线（初始化搬家）
+1. **第一步 — 复制发给曾长期聊天的网页端老 AI（如 ChatGPT / Claude / DeepSeek / Gemini）**：
+```text
+我正在迁移到一套个人跨 AI 统一记忆库（KKAI）。请你回顾你所掌握的关于我的全部历史记忆与过往对话，剔除一次性闲聊与过期琐事（严禁输出任何明文密码/API Key），按以下 4 类提纯整理成一份结构化 Markdown 记忆基线清单发给我：
 1. 【全局画像与协作偏好】：我的职业/技术背景、沟通与输出风格硬性偏好、长期目标；
 2. 【跨月持续项目】：正在推进或长期维护的项目名称、所属领域（dev/ops/work/wealth/creator/learning/health/life）、核心技术栈/关键参数槽位与当前进展；
 3. 【设备与基础设施实体】：常用设备/服务器/NAS 代号、职责分工与运维红线（敏感凭据一律用占位符代替）；
 4. 【长期经验与决策法则（Playbooks/ADR）】：踩坑排障根因、重要研究或业务结论、架构选型原则、固定工作流 SOP。
 ```
-2. **第二步 — 将老 AI 输出的清单发给本机已打通 KKAI 的任意 AI Agent**：
+2. **第二步 — 将老 AI 输出的清单发给已打通 KKAI 的本地或云插件 AI**：
 ```text
-以下是我从网页老 AI 导出的历史浓缩记忆基线。请先阅读 `{onboarding_path}` 第 1 节建库规范，帮我按 v5.1 四分区做去重与准入核对（先列出拟写入清单供我确认，确认后通过 `./kkai remember` / `./kkai slot` 入库并执行 `./kkai sync --push`）：
+以下是我从旧 AI 导出的历史浓缩记忆基线。请先阅读 `{onboarding_path}` 第 1 节建库规范，帮我按仓内最新四分区规范做去重与准入核对（先列出拟写入清单供我确认，确认后通过 `./kkai remember` / `./kkai slot` 入库并执行 `./kkai sync --push`）：
 
 <在此粘贴老 AI 输出的浓缩记忆基线>
 ```
@@ -5476,8 +5707,8 @@ def _render_autonomous_steward_snippet(eff_agent: str, kkai_bin: Path, steward_m
         )
 
     return (
-        f"## KKAI Autonomous Steward Integration (v5.1 — Agent: `{eff_agent}`)\n"
-        f"- **原生短期记忆 100% 保留共存**：严禁清空或停用你原有的本地短期工作记忆（如 `MEMORY.md`、`SOUL.md`、每日笔记或看板）；KKAI 作为跨 Agent 共享长期真相源双轨互补。\n"
+        f"## KKAI Autonomous Steward Integration (Agent: `{eff_agent}`)\n"
+        f"- **原生短期记忆 100% 保留共存**：严禁清空或停用你原有的本地短期工作记忆（如 `MEMORY.md`、`SOUL.md`、每日笔记或看板）；KKAI 作为跨 Agent 共享长期真相源双轨互补（详细架构与演进规则永远以仓内最新 `AGENTS.md` 为唯一准绳）。\n"
         f"{tailored_line}\n"
         f"- **全景加载 vs. 极简心跳**：主会话首次触及实务时执行 `{kkai_bin} pull --smart` 并读取 `{steward_md}`（或 `{kkai_bin} context --mode autonomous --agent {eff_agent}`，严禁遍历 `03-episodes/`）；定时任务/Cron 唤醒仅执行 `{kkai_bin} context --mode cron --agent {eff_agent}`（`<=50 行`）。\n"
         f"- **独占定时锁 + 2-Strike 催办封顶 + `[AWAY]` 静默**：新建任何后台任务前必跑 `{kkai_bin} automation set --id <id> --runner {eff_agent} ...`（遇 `BLOCKED` 严禁重复创建）；催办待办前必跑 `{kkai_bin} task nudge <id> --source {eff_agent}`（遇 `SUPPRESSED` 或 `[AWAY]` 外出免打扰期立即闭嘴）。\n"
@@ -5731,7 +5962,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         idx_data = build_catalog_and_stats(actual_root)
         compile_hot_context(actual_root, idx_data)
         print("============================================================")
-        print(f"  KKAI v5.1 Autonomous Steward Snippet (`--agent {eff_agent}`)")
+        print(f"  KKAI Autonomous Steward Snippet (`--agent {eff_agent}`)")
         print("============================================================")
         print(steward_snippet)
         print("============================================================")
@@ -6705,13 +6936,13 @@ def cmd_sync(args: argparse.Namespace, repo_root: Path) -> int:
 MCP_TOOLS = [
     {
         "name": "kkai_context",
-        "description": "Read role-adaptive KKAI context: interactive (<=160 lines), autonomous steward (<=240 lines), or cron heartbeat (<=50 lines).",
+        "description": "Read role-adaptive KKAI context: interactive (<=160 lines), autonomous steward (<=240 lines), conversational advisor (<=180 lines), or cron heartbeat (<=50 lines).",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "cwd": {"type": "string", "description": "Optional working directory to auto-focus matched project & scope lens."},
                 "scope": {"type": "string", "description": "Optional explicit scope name (dev, ops, work, wealth, creator, learning, health, life, general)."},
-                "mode": {"type": "string", "enum": ["interactive", "autonomous", "cron"], "default": "interactive"},
+                "mode": {"type": "string", "enum": ["interactive", "autonomous", "advisor", "cron"], "default": "interactive"},
                 "agent": {"type": "string", "description": "Optional agent or team/role name for autonomous/cron ownership filtering."},
                 "refresh": {"type": "boolean", "description": "Recompile CONTEXT.md & 00-lenses/ before returning."},
             },
@@ -7175,11 +7406,11 @@ def build_parser() -> argparse.ArgumentParser:
         "preference", "project", "entity", "task", "goal",
     ]
 
-    # 1. context (Role-Adaptive --mode interactive|autonomous|cron + --cwd / --scope / --agent)
-    p_ctx = sub.add_parser("context", help="Output role-adaptive context (interactive <=160, autonomous <=240, cron <=50)")
+    # 1. context (Role-Adaptive --mode interactive|autonomous|advisor|cron + --cwd / --scope / --agent)
+    p_ctx = sub.add_parser("context", help="Output role-adaptive context (interactive <=160, autonomous <=240, advisor <=180, cron <=50)")
     p_ctx.add_argument("--cwd", default=None, help="Working directory to match project/entity slots")
     p_ctx.add_argument("--scope", default=None, help="Explicit scope lens name (e.g. dev, ops, work, life)")
-    p_ctx.add_argument("--mode", choices=["interactive", "autonomous", "cron"], default="interactive")
+    p_ctx.add_argument("--mode", choices=["interactive", "autonomous", "advisor", "cron"], default="interactive")
     p_ctx.add_argument("--agent", default=None, help="Agent or team/role name (e.g. muse, openclaw, steward-bot/ops)")
     p_ctx.add_argument("--refresh", action="store_true", help="Recompile before returning")
     p_ctx.add_argument("--now", default=None, help="ISO date/datetime override (testing)")
