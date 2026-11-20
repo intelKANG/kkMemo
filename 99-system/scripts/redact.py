@@ -324,7 +324,11 @@ def redact_text(text: str) -> Tuple[str, List[Dict[str, object]]]:
         val = m.group(2)
         if is_safe_placeholder(val) or val in cn_safe or "、" in val:
             return m.group(0)
-        if prefix.lstrip().startswith("口令") and not re.search(r"[0-9]", val) and re.search(r"[\u4e00-\u9fff]", val):
+        # Pure Chinese prose (e.g. "零密钥：自托管优先") or Chinese interrogatives ("密钥是什么_...") are not secrets
+        if re.search(r"[\u4e00-\u9fff]", val) and (
+            not re.search(r"[A-Za-z0-9]", val)
+            or val.startswith(("什么", "在哪", "怎么", "如何", "没有", "为空", "已禁", "不入", "自托管"))
+        ):
             return m.group(0)
         cn_cnt += 1
         return f"{prefix}[REDACTED:CN_CREDENTIAL]"

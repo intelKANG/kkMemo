@@ -106,14 +106,31 @@ git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system
 请通过 GitHub 插件读取我私有仓库 `<owner>/<repo>` 的 `00-lenses/advisor.md`（若为空仓则读 `CONTEXT.md`）、`AGENTS.md` 与 `01-state/entities.md`，在 `Connected Agents` 实体槽位中增量登记你的入口（保留原有全部槽位不覆盖）并提交 Commit，完成后向我汇报当前活跃事项概况。
 ```
 
+### 4.3 Notion 双向交换区桥接模式（解决 ChatGPT 官方 GitHub 连接器私仓空读问题的实战稳态方案）
+部分云端对话客户端（如消费版 ChatGPT 手机与网页端的内置 GitHub 连接器）对私有 Markdown 仓库存在后端代理返回空的官方缺陷。此时推荐启用 **Notion 官方连接器双向桥接**（手机端与网页端均 100% 稳定读写，零第三方脚本封号风险）：
+1. **建立 Notion 交换区结构**：在 Notion 私人顶层新建分区页面 **`🔄 KKAI 交换区`**（确保在 Notion `Connections` 中授权给 ChatGPT 与后台管家），其下建立两个子页面：
+   - **`🧭 KKAI 参谋全景`（只读镜像）**：存放主库编译的 `00-lenses/advisor.md` 正文（剥离顶部 YAML frontmatter 与重复一级标题），供 ChatGPT 会话首次一跳读取；
+   - **`📥 KKAI 收件箱`（增量缓冲）**：顶部放置说明框与 Markdown 追加模板，底部设 `## 待归档条目` 供 ChatGPT 追加新决策/偏好更正/待办。
+2. **粘贴第一人称自然体 `Custom Instructions`（严禁列举狭窄话题分类，防止大模型“名单外漏查”）**：
+```text
+我已为你连接 Notion，其中「KKAI 交换区」是我的跨 AI 统一长期记忆中转站：
+1. 纯寒暄、纯文本翻译或与我个人完全无关的通用常识直接秒回，无需调用 Notion。
+2. 凡涉及与“我”个人相关的任何事项、需要结合我背景或偏好的讨论，或我说“读下记忆”时（同一会话仅首次读取一次），先去 Notion 读取「KKAI 交换区」下的《KKAI 参谋全景》，对齐我的最新近况、项目与偏好后再回答，不要凭旧印象猜测实时状态。
+3. 当我说“记一下…”或我们在对话中敲定了新的决策、偏好更正、项目进展或待办事项时，把精炼结论（标上当天日期，绝不含密码、密钥或卡号）追加写入「KKAI 交换区」下的《KKAI 收件箱》，不要覆盖已有内容，也不要修改《KKAI 参谋全景》。
+```
+3. **交由常驻管家（`autonomous`）每日自动收割与刷新**：由后台管家通过 `./kkai automation set --id notion-kkai-daily-bridge --runner <steward> --status running` 注册独占锁，每日定时：① 读取《KKAI 收件箱》`## 待归档条目` 经 `./kkai remember / task / slot` 归档入库并仅还原底部为空占位（保留顶部模板）；② 若 `00-lenses/advisor.md` 有更新则刷新《KKAI 参谋全景》（严禁改动父页《KKAI 交换区》以免误删子页引用）；③ 无更新时不写盘不发空跑消息（`AWAY` 外出免打扰期仅静默“某项目未推进”类日常催办，有实质归档进展或同步异常仍正常简报）。
+
 ---
 
-## 5. 无感捕获、历史会话补捞 (`harvest`)、时区与代谢配置
+## 5. 无感捕获、全平台无损冷归档补捞 (`harvest`)、时区与代谢配置
 
-### 5.1 终端会话增量水位线补捞 (`./kkai harvest`) & Git 提交脉冲 (`kkai-hook-repo`)
+### 5.1 全平台会话无损水位线补捞 (`./kkai harvest`) & Git 提交脉冲 (`kkai-hook-repo`)
 ```bash
-# 增量扫描 ~/.codex/sessions 与 ~/.dsh/sessions，自动脱敏并归档实质性技术会话（水位线去重）
-./kkai harvest [--codex] [--dsh] [--since-days 14] [--dry-run]
+# 增量扫描本机 ~/.codex、~/.dsh、~/.claude/projects、~/.gemini/antigravity/brain，零截断脱敏归入 03-episodes/
+./kkai harvest [--codex] [--dsh] [--claude] [--antigravity] [--all-local] [--since-days 30] [--dry-run]
+
+# 导入 OpenAI ChatGPT 官方导出包 (.zip 支持多片 conversations-000.json 或单文件 conversations.json，按 session_id 幂等去重、零截断)
+./kkai harvest --chatgpt /path/to/chatgpt-export.zip
 
 # 为任意代码仓库挂载非阻塞 git post-commit 静默脉冲
 kkai-hook-repo /path/to/your/project

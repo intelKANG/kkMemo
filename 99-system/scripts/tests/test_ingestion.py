@@ -916,7 +916,7 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
         buf_adv = io.StringIO()
         with contextlib.redirect_stdout(buf_adv):
             self.assertEqual(
-                kkai_cli.main(["--repo-root", str(self.tmp_dir), "context", "--mode", "advisor"]),
+                kkai_cli.main(["--repo-root", str(self.tmp_dir), "context", "--mode", "advisor", "--now", "2026-11-20"]),
                 0,
             )
         self.assertEqual(buf_adv.getvalue(), advisor_txt)
@@ -1363,6 +1363,71 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
         subprocess.run(["git", "init", "-b", "main"], cwd=empty_git_repo, check=True, capture_output=True)
         with self.assertRaises(RuntimeError):
             kkai_cli._resolve_rebase_conflicts(empty_git_repo, dict(os.environ), "nonexistent-branch")
+
+    def test_18_lossless_harvest_and_cn_prose_redaction(self) -> None:
+        import zipfile
+        sys.path.insert(0, str(SCRIPT_DIR))
+        import redact as redact_mod
+
+        # 1. Pure Chinese prose & interrogatives must NOT trigger CN_CREDENTIAL false positive
+        t_prose, f_prose = redact_mod.redact_text("数据主权与零密钥：自托管优先；登录密钥是什么_77bf098b")
+        self.assertEqual(len(f_prose), 0)
+        self.assertIn("自托管优先", t_prose)
+
+        # Real ASCII credential after Chinese label MUST still be redacted
+        t_sec, f_sec = redact_mod.redact_text("生产库密码：Sup3rS3cret#99")
+        self.assertEqual(len(f_sec), 1)
+        self.assertNotIn("Sup3rS3cret#99", t_sec)
+
+        # 2. Lossless multi-shard ChatGPT .zip harvest (no 12k/24-turn truncation + idempotent rerun)
+        long_tail = "TAIL_SENTINEL_" + ("深聊完整保留测试内容" * 1800)
+        shard_conv = [
+            {
+                "id": "conv-lossless-001",
+                "title": "长对话零截断归档测试",
+                "create_time": 1763500000.0,
+                "update_time": 1763503600.0,
+                "current_node": "n2",
+                "mapping": {
+                    "n1": {
+                        "id": "n1",
+                        "parent": None,
+                        "message": {
+                            "author": {"role": "user"},
+                            "create_time": 1763500001.0,
+                            "content": {"content_type": "text", "parts": ["第一轮提问"]},
+                        },
+                    },
+                    "n2": {
+                        "id": "n2",
+                        "parent": "n1",
+                        "message": {
+                            "author": {"role": "assistant"},
+                            "create_time": 1763500010.0,
+                            "content": {"content_type": "text", "parts": [long_tail]},
+                        },
+                    },
+                },
+            }
+        ]
+        zpath = self.tmp_dir / "chatgpt_export.zip"
+        with zipfile.ZipFile(zpath, "w") as zf:
+            zf.writestr("conversations-000.json", json.dumps(shard_conv, ensure_ascii=False))
+
+        rc_h1 = kkai_cli.main(["--repo-root", str(self.tmp_dir), "harvest", "--chatgpt", str(zpath)])
+        self.assertEqual(rc_h1, 0)
+        ep_files = list((self.tmp_dir / "03-episodes" / "chatgpt").rglob("*.md"))
+        self.assertEqual(len(ep_files), 1)
+        ep_txt = ep_files[0].read_text(encoding="utf-8")
+        self.assertIn("TAIL_SENTINEL_", ep_txt)
+        self.assertGreater(len(ep_txt), 15000)
+
+        # Idempotent second run skips already-archived session_id
+        out_buf = io.StringIO()
+        with contextlib.redirect_stdout(out_buf):
+            rc_h2 = kkai_cli.main(["--repo-root", str(self.tmp_dir), "harvest", "--chatgpt", str(zpath)])
+        self.assertEqual(rc_h2, 0)
+        self.assertIn("0 session(s) archived, 1 unchanged/trivial skipped", out_buf.getvalue())
 
 
 if __name__ == "__main__":

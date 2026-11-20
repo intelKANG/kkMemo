@@ -5242,8 +5242,9 @@ def cmd_log_session(args: argparse.Namespace, repo_root: Path) -> int:
     )
     out_path.write_text(md, encoding="utf-8")
 
-    idx_data = build_catalog_and_stats(repo_root)
-    compile_hot_context(repo_root, idx_data, now_override=now)
+    if not getattr(args, "skip_recompile", False):
+        idx_data = build_catalog_and_stats(repo_root)
+        compile_hot_context(repo_root, idx_data, now_override=now)
     action_label = "Updated existing" if is_existing else "Archived new"
     print(f"[kkai log-session] {action_label} EPISODE session: {rel_path}")
     return 0
@@ -5392,20 +5393,154 @@ def _extract_session_turns_from_jsonl(fpath: Path) -> List[Tuple[str, str]]:
     return turns
 
 
+def _extract_chatgpt_active_turns(conv: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """Walk OpenAI ChatGPT export DAG (`current_node -> parent -> root`) without prose truncation."""
+    mapping = conv.get("mapping") or {}
+    if not isinstance(mapping, dict) or not mapping:
+        return []
+    pua_re = re.compile(r"[\ue000-\uf8ff]+")
+    chain: List[Dict[str, Any]] = []
+    cur = conv.get("current_node")
+    seen = set()
+    if cur and cur in mapping:
+        while cur and cur in mapping and cur not in seen:
+            seen.add(cur)
+            node = mapping[cur]
+            chain.append(node)
+            cur = node.get("parent")
+        chain.reverse()
+    else:
+        chain = sorted(mapping.values(), key=lambda n: ((n.get("message") or {}).get("create_time") or 0))
+
+    turns: List[Tuple[str, str]] = []
+    skip_types = {"thoughts", "reasoning_recap", "code", "execution_output", "system_error", "user_editable_context"}
+    for node in chain:
+        msg = node.get("message")
+        if not isinstance(msg, dict):
+            continue
+        role = (msg.get("author") or {}).get("role", "")
+        if role not in ("user", "assistant"):
+            continue
+        if (msg.get("metadata") or {}).get("is_visually_hidden_from_conversation"):
+            continue
+        if role == "assistant" and msg.get("recipient", "all") not in ("all", None, ""):
+            continue
+        content = msg.get("content") or {}
+        if not isinstance(content, dict) or content.get("content_type") in skip_types:
+            continue
+        parts = content.get("parts")
+        txt = ""
+        if isinstance(parts, list):
+            chunks = []
+            for p in parts:
+                if isinstance(p, str) and p.strip():
+                    chunks.append(pua_re.sub("", p).strip())
+                elif isinstance(p, dict):
+                    t = p.get("text") or p.get("transcript") or ""
+                    if isinstance(t, str) and t.strip():
+                        chunks.append(pua_re.sub("", t).strip())
+            txt = "\n\n".join(chunks).strip()
+        elif isinstance(content.get("text"), str):
+            txt = pua_re.sub("", content["text"]).strip()
+        if txt:
+            turns.append((role, txt))
+    return turns
+
+
+def _extract_claude_code_turns(fpath: Path) -> Tuple[str, str, List[Tuple[str, str]]]:
+    """Extract lossless user/assistant turns from `~/.claude/projects/*/*.jsonl`."""
+    sys_rem_re = re.compile(r"<system-reminder>[\s\S]*?</system-reminder>", re.S)
+    turns: List[Tuple[str, str]] = []
+    custom_title = ""
+    first_ts = ""
+    try:
+        for raw_ln in fpath.read_text(encoding="utf-8", errors="replace").splitlines():
+            raw_ln = raw_ln.strip()
+            if not raw_ln:
+                continue
+            try:
+                obj = json.loads(raw_ln)
+            except Exception:
+                continue
+            if not first_ts and obj.get("timestamp"):
+                first_ts = str(obj["timestamp"])
+            if obj.get("type") == "custom-title" and obj.get("customTitle"):
+                custom_title = str(obj["customTitle"]).strip()
+                continue
+            otype = obj.get("type")
+            if otype not in ("user", "assistant"):
+                continue
+            content = (obj.get("message") or {}).get("content")
+            txt = ""
+            if isinstance(content, str):
+                txt = sys_rem_re.sub("", content).strip()
+            elif isinstance(content, list):
+                chunks = [
+                    sys_rem_re.sub("", str(b.get("text") or "")).strip()
+                    for b in content
+                    if isinstance(b, dict) and b.get("type") == "text"
+                ]
+                txt = "\n\n".join(c for c in chunks if c).strip()
+            if txt:
+                turns.append((otype, txt))
+    except OSError:
+        pass
+    return custom_title, first_ts, turns
+
+
+def _extract_antigravity_turns(fpath: Path) -> Tuple[str, List[Tuple[str, str]]]:
+    """Extract lossless USER_EXPLICIT + PLANNER_RESPONSE prose from Antigravity transcript.jsonl."""
+    u_re = re.compile(r"<USER_REQUEST>\s*([\s\S]*?)\s*</USER_REQUEST>", re.S)
+    c_re = re.compile(r"<CONTEXT_SUMMARY>[\s\S]*?</CONTEXT_SUMMARY>", re.S)
+    m_re = re.compile(r"<ADDITIONAL_METADATA>[\s\S]*?</ADDITIONAL_METADATA>", re.S)
+    turns: List[Tuple[str, str]] = []
+    first_ts = ""
+    try:
+        for raw_ln in fpath.read_text(encoding="utf-8", errors="replace").splitlines():
+            raw_ln = raw_ln.strip()
+            if not raw_ln:
+                continue
+            try:
+                obj = json.loads(raw_ln)
+            except Exception:
+                continue
+            if not first_ts and obj.get("created_at"):
+                first_ts = str(obj["created_at"])
+            stype = obj.get("type")
+            content = obj.get("content") or ""
+            if stype == "USER_INPUT" and obj.get("source") == "USER_EXPLICIT":
+                m = u_re.search(content)
+                txt = m.group(1).strip() if m else m_re.sub("", c_re.sub("", content)).strip()
+                if txt:
+                    turns.append(("user", txt))
+            elif stype == "PLANNER_RESPONSE" and isinstance(content, str) and content.strip():
+                turns.append(("assistant", content.strip()))
+    except OSError:
+        pass
+    return first_ts, turns
+
+
 def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
     """
-    Incremental watermark harvester (`99-system/.harvest_state.json`) for `~/.codex/sessions/`
-    and `~/.dsh/sessions/`. Extracts substantive user+assistant sessions, scrubs secrets, and
-    archives them via `cmd_log_session`.
+    Lossless watermark & export harvester (`03-episodes/`):
+    - Local session logs: `--codex`, `--dsh`, `--claude`, `--antigravity` (or `--all-local`)
+    - Official OpenAI export archive: `--chatgpt <path/to/export.zip_or_conversations.json>`
+    Preserves full user+assistant dialogue without arbitrary character truncation while scrubbing secrets.
     """
     import time
+    import zipfile
+
     since_days = max(1, int(getattr(args, "since_days", 14) or 14))
     dry_run = bool(getattr(args, "dry_run", False))
     cutoff_epoch = time.time() - (since_days * 86400.0)
 
-    use_codex = bool(getattr(args, "codex", False))
-    use_dsh = bool(getattr(args, "dsh", False))
-    if not use_codex and not use_dsh:
+    chatgpt_src = getattr(args, "chatgpt", None)
+    all_local = bool(getattr(args, "all_local", False))
+    use_codex = bool(getattr(args, "codex", False)) or all_local
+    use_dsh = bool(getattr(args, "dsh", False)) or all_local
+    use_claude = bool(getattr(args, "claude", False)) or all_local
+    use_antigravity = bool(getattr(args, "antigravity", False)) or all_local
+    if not any([chatgpt_src, use_codex, use_dsh, use_claude, use_antigravity]):
         use_codex = True
         use_dsh = True
 
@@ -5417,6 +5552,12 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
     if use_dsh:
         d_dir = Path(getattr(args, "dsh_dir", None) or (home_dir / ".dsh" / "sessions")).expanduser()
         sources_to_scan.append(("dsh", d_dir))
+    if use_claude:
+        cc_dir = Path(getattr(args, "claude_dir", None) or (home_dir / ".claude" / "projects")).expanduser()
+        sources_to_scan.append(("claude-code", cc_dir))
+    if use_antigravity:
+        ag_dir = Path(getattr(args, "antigravity_dir", None) or (home_dir / ".gemini" / "antigravity" / "brain")).expanduser()
+        sources_to_scan.append(("antigravity", ag_dir))
 
     state_file = repo_root / "99-system" / ".harvest_state.json"
     state_data: Dict[str, Any] = {"watermarks": {}}
@@ -5433,10 +5574,87 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
     skipped = 0
     owner_tz = _resolve_owner_tz(repo_root)
 
+    # 1. Optional ChatGPT official export (.zip with conversations-*.json or standalone .json)
+    if chatgpt_src:
+        cg_path = Path(chatgpt_src).expanduser().resolve()
+        if not cg_path.exists():
+            print(f"[kkai harvest] Error: ChatGPT export path not found: {cg_path}", file=sys.stderr)
+            return 1
+        existing_sids: set = set()
+        cg_ep_dir = repo_root / "03-episodes" / "chatgpt"
+        if cg_ep_dir.exists():
+            for ep_f in cg_ep_dir.rglob("*.md"):
+                try:
+                    m_s = re.search(r'^session_id:\s*"([^"]+)"', ep_f.read_text(encoding="utf-8", errors="ignore")[:800], re.M)
+                    if m_s:
+                        existing_sids.add(m_s.group(1))
+                except OSError:
+                    pass
+        convs: List[Dict[str, Any]] = []
+        if zipfile.is_zipfile(cg_path):
+            with zipfile.ZipFile(cg_path) as zf:
+                shard_names = sorted(n for n in zf.namelist() if "conversations" in Path(n).name and n.endswith(".json"))
+                for sn in shard_names:
+                    data = json.loads(zf.read(sn).decode("utf-8"))
+                    if isinstance(data, list):
+                        convs.extend(data)
+        else:
+            data = json.loads(cg_path.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                convs.extend(data)
+
+        for conv in convs:
+            cid = str(conv.get("id") or conv.get("conversation_id") or "")
+            if not cid:
+                cid = hashlib.sha256(json.dumps(conv, sort_keys=True)[:500].encode()).hexdigest()[:16]
+            sid = f"chatgpt-{cid}"
+            if sid in existing_sids:
+                skipped += 1
+                continue
+            turns = _extract_chatgpt_active_turns(conv)
+            if not turns:
+                skipped += 1
+                continue
+            c_ts = conv.get("create_time") or conv.get("update_time")
+            c_dt = (
+                dt.datetime.fromtimestamp(float(c_ts), tz=dt.timezone.utc)
+                if c_ts
+                else dt.datetime.now(dt.timezone.utc)
+            )
+            raw_title = re.sub(r"\s+", " ", str(conv.get("title") or "")).strip()
+            if not raw_title or raw_title.lower() == "new chat":
+                first_u = next((t for r, t in turns if r == "user"), "ChatGPT Session")
+                raw_title = (first_u.splitlines() or ["ChatGPT Session"])[0][:64]
+            last_a = next((t for r, t in reversed(turns) if r == "assistant"), raw_title)
+            summary_s = re.sub(r"\s+", " ", (last_a.splitlines() or [raw_title])[0]).strip()[:140]
+            body_txt = "\n\n".join(
+                f"{'### User' if r == 'user' else '### Assistant'}\n{t}" for r, t in turns
+            )
+            if dry_run:
+                print(f"[kkai harvest] [DRY-RUN] Would archive chatgpt session: {raw_title} ({sid})")
+                harvested += 1
+                continue
+            log_ns = argparse.Namespace(
+                source="chatgpt",
+                title=raw_title,
+                session_id=sid,
+                summary=summary_s,
+                content=body_txt,
+                file=None,
+                now=c_dt.isoformat(),
+                skip_recompile=True,
+            )
+            cmd_log_session(log_ns, repo_root)
+            existing_sids.add(sid)
+            harvested += 1
+
+    # 2. Local CLI / IDE session logs
     for src_name, scan_dir in sources_to_scan:
         if not scan_dir.exists():
             continue
-        for fpath in sorted(scan_dir.rglob("*.jsonl")):
+        pattern = "*/.system_generated/logs/transcript.jsonl" if src_name == "antigravity" else "*.jsonl"
+        files = sorted(scan_dir.glob(pattern) if src_name == "antigravity" else scan_dir.rglob("*.jsonl"))
+        for fpath in files:
             try:
                 st = fpath.stat()
             except OSError:
@@ -5449,44 +5667,55 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
                 skipped += 1
                 continue
 
-            turns = _extract_session_turns_from_jsonl(fpath)
+            custom_title = ""
+            sess_stem = fpath.stem
+            if src_name == "claude-code":
+                custom_title, _, turns = _extract_claude_code_turns(fpath)
+            elif src_name == "antigravity":
+                sess_stem = fpath.parent.parent.parent.name
+                _, turns = _extract_antigravity_turns(fpath)
+            else:
+                turns = _extract_session_turns_from_jsonl(fpath)
+
             user_turns = [t for r, t in turns if r == "user"]
             asst_turns = [t for r, t in turns if r == "assistant"]
             total_chars = sum(len(t) for _, t in turns)
-            if not asst_turns or (len(user_turns) < 2 and total_chars < 200):
+            if not user_turns or (src_name in ("codex", "dsh") and (not asst_turns or (len(user_turns) < 2 and total_chars < 200))):
                 if not dry_run:
                     watermarks[f_key] = {"mtime": st.st_mtime, "size": st.st_size}
                 skipped += 1
                 continue
 
-            first_u = re.sub(r"\s+", " ", user_turns[0]).strip()[:64] if user_turns else fpath.stem
-            last_a = re.sub(r"\s+", " ", asst_turns[-1]).strip()[:140]
-            transcript_blocks: List[str] = []
-            for r, t in turns[:24]:
-                hdr = "### User" if r == "user" else "### Assistant"
-                transcript_blocks.append(f"{hdr}\n{t[:800]}")
-            body_txt = "\n\n".join(transcript_blocks)[:12000]
+            first_u = custom_title or re.sub(r"\s+", " ", (user_turns[0].splitlines() or [sess_stem])[0]).strip()[:64]
+            last_a = re.sub(r"\s+", " ", (asst_turns[-1] if asst_turns else first_u)).strip()[:140]
+            body_txt = "\n\n".join(
+                f"{'### User' if r == 'user' else '### Assistant'}\n{t}" for r, t in turns
+            )
             file_dt = dt.datetime.fromtimestamp(st.st_mtime, tz=owner_tz)
 
             if dry_run:
-                print(f"[kkai harvest] [DRY-RUN] Would archive {src_name} session: {first_u} ({fpath.name})")
+                print(f"[kkai harvest] [DRY-RUN] Would archive {src_name} session: {first_u} ({sess_stem})")
                 harvested += 1
                 continue
 
             log_ns = argparse.Namespace(
                 source=src_name,
                 title=first_u or f"{src_name}-session",
-                session_id=f"{src_name}-{fpath.stem}",
+                session_id=f"{src_name}-{sess_stem}",
                 summary=last_a,
                 content=body_txt,
                 file=None,
                 now=file_dt.isoformat(),
+                skip_recompile=True,
             )
             cmd_log_session(log_ns, repo_root)
             watermarks[f_key] = {"mtime": st.st_mtime, "size": st.st_size}
             harvested += 1
 
     if not dry_run:
+        if harvested > 0:
+            idx_data = build_catalog_and_stats(repo_root)
+            compile_hot_context(repo_root, idx_data)
         state_data["last_harvest_at"] = _iso_ts(dt.datetime.now(dt.timezone.utc))
         state_file.parent.mkdir(parents=True, exist_ok=True)
         state_file.write_text(json.dumps(state_data, indent=2) + "\n", encoding="utf-8")
@@ -5557,6 +5786,15 @@ def _render_private_readme(
 3. **首次接入一句话签到提示词（发给已连接 GitHub 插件的网页端 AI）**：
 ```text
 请通过 GitHub 插件读取我私有仓库 `{repo_slug}` 的 `00-lenses/advisor.md`（若为空仓则读 `CONTEXT.md`）、`AGENTS.md` 与 `01-state/entities.md`，在 `Connected Agents` 实体槽位中增量登记你的入口（保留原有全部槽位不覆盖）并提交 Commit，完成后向我汇报当前活跃事项概况。
+```
+4. **备选稳态通道 — Notion 双向交换区桥接（若客户端内置 GitHub 连接器对私仓返回空）**：
+   - 在 Notion 私人顶层建 **`KKAI 交换区`** 及子页 **`KKAI 参谋全景`**（存放 `00-lenses/advisor.md` 正文）与 **`KKAI 收件箱`**（存放增量待归档条目），由常驻管家每日定时同步收割；
+   - 在 `Personalization -> Custom Instructions` 填入第一人称自然指令：
+```text
+我已为你连接 Notion，其中「KKAI 交换区」是我的跨 AI 统一长期记忆中转站：
+1. 纯寒暄、纯文本翻译或与我个人完全无关的通用常识直接秒回，无需调用 Notion。
+2. 凡涉及与“我”个人相关的任何事项、需要结合我背景或偏好的讨论，或我说“读下记忆”时（同一会话仅首次读取一次），先去 Notion 读取「KKAI 交换区」下的《KKAI 参谋全景》，对齐我的最新近况、项目与偏好后再回答，不要凭旧印象猜测实时状态。
+3. 当我说“记一下…”或我们在对话中敲定了新的决策、偏好更正、项目进展或待办事项时，把精炼结论（标上当天日期，绝不含密码、密钥或卡号）追加写入「KKAI 交换区」下的《KKAI 收件箱》，不要覆盖已有内容，也不要修改《KKAI 参谋全景》。
 ```
 
 #### 场景 D：让旧 AI 吐出历史浓缩记忆基线（初始化搬家）
@@ -6809,7 +7047,11 @@ def _resolve_rebase_conflicts(repo_root: Path, git_env: Dict[str, str], target_b
 
 
 def cmd_sync(args: argparse.Namespace, repo_root: Path) -> int:
-    print("[kkai sync] Step 1/4: Scanning repository for unredacted secrets...")
+    print("[kkai sync] Step 1/4: Updating catalog & compiling CONTEXT.md + 00-lenses/...")
+    idx_data = build_catalog_and_stats(repo_root)
+    compile_hot_context(repo_root, idx_data)
+
+    print("[kkai sync] Step 2/4: Scanning repository for unredacted secrets...")
     report = redact.scan_path(repo_root, in_place=False)
     if report:
         print(
@@ -6819,10 +7061,6 @@ def cmd_sync(args: argparse.Namespace, repo_root: Path) -> int:
         for fpath, items in report.items():
             print(f"  - {fpath}: {items}", file=sys.stderr)
         return 1
-
-    print("[kkai sync] Step 2/4: Updating catalog & compiling CONTEXT.md + 00-lenses/...")
-    idx_data = build_catalog_and_stats(repo_root)
-    compile_hot_context(repo_root, idx_data)
 
     print("[kkai sync] Step 3/4: Staging and committing changes...")
     _git_add_safe(repo_root, None)
@@ -7329,6 +7567,15 @@ def _mcp_dispatch_tool(name: str, t_args: Dict[str, Any], repo_root: Path) -> Tu
 
 
 def cmd_mcp(repo_root: Path) -> int:
+    import importlib.util
+
+    script_file = Path(__file__).resolve()
+    try:
+        loaded_mtime_ns = script_file.stat().st_mtime_ns
+    except OSError:
+        loaded_mtime_ns = 0
+    active_dispatcher = _mcp_dispatch_tool
+
     in_buf = sys.stdin.buffer
     out_buf = sys.stdout.buffer
     while True:
@@ -7364,9 +7611,21 @@ def cmd_mcp(repo_root: Path) -> int:
                 out_buf, {"jsonrpc": "2.0", "id": req_id, "result": {"tools": MCP_TOOLS}}, framing
             )
         elif method == "tools/call":
+            # Auto hot-reload if kkai_cli.py was upgraded on disk since MCP stdio daemon started
+            try:
+                cur_mtime_ns = script_file.stat().st_mtime_ns
+                if cur_mtime_ns != loaded_mtime_ns:
+                    spec = importlib.util.spec_from_file_location("kkai_cli_hot", script_file)
+                    if spec and spec.loader:
+                        hot_mod = importlib.util.module_from_spec(spec)
+                        spec.loader.exec_module(hot_mod)
+                        active_dispatcher = hot_mod._mcp_dispatch_tool
+                        loaded_mtime_ns = cur_mtime_ns
+            except Exception:
+                pass
             t_name = str(params.get("name") or "")
             t_args = params.get("arguments") or {}
-            rc, out_txt = _mcp_dispatch_tool(t_name, t_args, repo_root)
+            rc, out_txt = active_dispatcher(t_name, t_args, repo_root)
             _mcp_write_message(
                 out_buf,
                 {
@@ -7625,11 +7884,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_log.add_argument("--file", default=None)
     p_log.add_argument("--now", default=None)
 
-    p_harv = sub.add_parser("harvest", help="Incrementally harvest substantive ~/.codex & ~/.dsh sessions into 03-episodes/")
+    p_harv = sub.add_parser("harvest", help="Losslessly harvest local CLI/IDE & ChatGPT export sessions into 03-episodes/")
     p_harv.add_argument("--codex", action="store_true", help="Scan ~/.codex/sessions")
     p_harv.add_argument("--dsh", action="store_true", help="Scan ~/.dsh/sessions")
+    p_harv.add_argument("--claude", action="store_true", help="Scan ~/.claude/projects")
+    p_harv.add_argument("--antigravity", action="store_true", help="Scan ~/.gemini/antigravity/brain")
+    p_harv.add_argument("--all-local", action="store_true", help="Scan all local CLI/IDE session directories")
+    p_harv.add_argument("--chatgpt", default=None, help="Path to OpenAI ChatGPT export .zip or conversations.json")
     p_harv.add_argument("--codex-dir", default=None, help="Custom codex sessions directory override")
     p_harv.add_argument("--dsh-dir", default=None, help="Custom dsh sessions directory override")
+    p_harv.add_argument("--claude-dir", default=None, help="Custom claude projects directory override")
+    p_harv.add_argument("--antigravity-dir", default=None, help="Custom antigravity brain directory override")
     p_harv.add_argument("--since-days", type=int, default=14)
     p_harv.add_argument("--dry-run", action="store_true")
 
