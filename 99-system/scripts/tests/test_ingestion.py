@@ -1429,6 +1429,75 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
         self.assertEqual(rc_h2, 0)
         self.assertIn("0 session(s) archived, 1 unchanged/trivial skipped", out_buf.getvalue())
 
+    def test_19_multi_window_dirty_pull_and_project_3way_slot_merge(self) -> None:
+        bare_dir = self.tmp_dir / "multi_dev_origin.git"
+        mac_mini = self.tmp_dir / "mac_mini"
+        macbook = self.tmp_dir / "macbook"
+        subprocess.run(["git", "init", "--bare", "-b", "main", str(bare_dir)], check=True, capture_output=True)
+        subprocess.run(["git", "clone", str(bare_dir), str(mac_mini)], check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "Mini"], cwd=mac_mini, check=True)
+        subprocess.run(["git", "config", "user.email", "mini@kkai.local"], cwd=mac_mini, check=True)
+        _init_v5_blank_repo(mac_mini)
+
+        kkai_cli.main([
+            "--repo-root", str(mac_mini),
+            "remember", "--type", "project", "--scope", "dev", "--slug", "gateway-app",
+            "--title", "Gateway App", "--content", "Unified proxy service",
+            "--slot", "lb_rule=round-robin-v1", "--slot", "port=8443", "--source", "codex",
+        ])
+        self.assertEqual(kkai_cli.main(["--repo-root", str(mac_mini), "sync", "--push", "-m", "init gateway"]), 0)
+
+        subprocess.run(["git", "clone", str(bare_dir), str(macbook)], check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "MacBook"], cwd=macbook, check=True)
+        subprocess.run(["git", "config", "user.email", "mb@kkai.local"], cwd=macbook, check=True)
+
+        # 1. Cross-machine concurrent edits on SAME project (`01-state/projects/gateway-app.md`)
+        kkai_cli.main([
+            "--repo-root", str(mac_mini),
+            "slot", "gateway-app", "--set", "newapi_ver=rc.51", "--set", "maint_ssh_key=ed25519-prod",
+            "--source", "codex",
+        ])
+        self.assertEqual(kkai_cli.main(["--repo-root", str(mac_mini), "sync", "--push", "-m", "mini ops update"]), 0)
+
+        # MacBook concurrently updates `lb_rule` AND adds `rate_limit` + `fallback_model` without pulling first
+        kkai_cli.main([
+            "--repo-root", str(macbook),
+            "slot", "gateway-app", "--set", "lb_rule=sticky-all-models-v2",
+            "--set", "rate_limit=20rpm", "--set", "fallback_model=gpt-sol",
+            "--source", "t3-code",
+        ])
+        self.assertEqual(kkai_cli.main(["--repo-root", str(macbook), "sync", "--push", "-m", "mb audit update"]), 0)
+
+        # Zero conflict-*.md clutter in 04-inbox/, and ALL slots from both machines preserved!
+        conflict_files = list((macbook / "04-inbox").glob("conflict-*"))
+        self.assertEqual(conflict_files, [])
+        merged_proj = (macbook / "01-state" / "projects" / "gateway-app.md").read_text(encoding="utf-8")
+        self.assertIn("rc.51", merged_proj)
+        self.assertIn("ed25519-prod", merged_proj)
+        self.assertIn("sticky-all-models-v2", merged_proj)
+        self.assertIn("20rpm", merged_proj)
+        self.assertIn("gpt-sol", merged_proj)
+        self.assertIn("8443", merged_proj)
+
+        # 2. Same-machine multi-window dirty pull: Window A on mac_mini mutates via MCP without syncing,
+        # while Window B calls `pull --force` when origin/main has MacBook's commit -> zero UU markers!
+        mcp_rc, _ = kkai_cli._mcp_dispatch_tool(
+            "kkai_slot",
+            {"target": "gateway-app", "set": ["local_window_a=active-v1.1"], "source": "antigravity"},
+            mac_mini,
+        )
+        self.assertEqual(mcp_rc, 0)
+        self.assertEqual(kkai_cli.main(["--repo-root", str(mac_mini), "pull", "--force"]), 0)
+
+        unmerged = subprocess.run(
+            ["git", "diff", "--name-only", "--diff-filter=U"], cwd=mac_mini, capture_output=True, text=True, check=True
+        ).stdout.strip()
+        self.assertEqual(unmerged, "")
+        final_mini_proj = (mac_mini / "01-state" / "projects" / "gateway-app.md").read_text(encoding="utf-8")
+        self.assertIn("local_window_a", final_mini_proj)
+        self.assertIn("20rpm", final_mini_proj)
+        self.assertIn("sticky-all-models-v2", final_mini_proj)
+
 
 if __name__ == "__main__":
     unittest.main()

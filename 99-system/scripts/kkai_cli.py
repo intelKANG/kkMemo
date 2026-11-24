@@ -4878,6 +4878,28 @@ def _count_local_ahead_commits(repo_root: Path) -> Tuple[str, int]:
         return branch, 0
 
 
+def _clean_derived_working_tree(repo_root: Path) -> None:
+    """Reset uncommitted or unmerged derived views (`CONTEXT.md`, `00-lenses/`, `99-system/catalog.jsonl`) before pull/rebase."""
+    unmerged = subprocess.run(
+        ["git", "diff", "--name-only", "--diff-filter=U"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.splitlines()
+    for rel_u in [f.strip() for f in unmerged if f.strip()]:
+        if rel_u in ("CONTEXT.md", "99-system/catalog.jsonl") or rel_u.startswith("00-lenses/"):
+            subprocess.run(["git", "checkout", "HEAD", "--", rel_u], cwd=repo_root, check=False, stderr=subprocess.DEVNULL)
+
+    for rel_d in ("CONTEXT.md", "00-lenses", "99-system/catalog.jsonl"):
+        if (repo_root / rel_d).exists():
+            subprocess.run(["git", "checkout", "HEAD", "--", rel_d], cwd=repo_root, check=False, stderr=subprocess.DEVNULL)
+    # Clean untracked derived lens files (keep .gitkeep)
+    lenses_dir = repo_root / "00-lenses"
+    if lenses_dir.exists():
+        subprocess.run(["git", "clean", "-fd", "--", "00-lenses"], cwd=repo_root, check=False, stderr=subprocess.DEVNULL)
+
+
 def cmd_pull(args: argparse.Namespace, repo_root: Path) -> int:
     import time
     smart = bool(getattr(args, "smart", False))
@@ -4890,8 +4912,15 @@ def cmd_pull(args: argparse.Namespace, repo_root: Path) -> int:
     _, pre_ahead = _count_local_ahead_commits(repo_root) if remotes else ("main", 0)
 
     if smart and not force and pre_ahead == 0:
+        unmerged_chk = subprocess.run(
+            ["git", "diff", "--name-only", "--diff-filter=U"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout.strip()
         st_path = repo_root / "99-system" / ".kkai_local_state.json"
-        if st_path.exists():
+        if not unmerged_chk and st_path.exists():
             try:
                 data = json.loads(st_path.read_text(encoding="utf-8"))
                 last_ts = float(data.get("last_pull_epoch") or 0.0)
@@ -4903,24 +4932,68 @@ def cmd_pull(args: argparse.Namespace, repo_root: Path) -> int:
 
     pulled_ok = False
     if remotes:
-        print("[kkai pull] Pulling latest memory from GitHub remote (git pull --rebase --autostash)...")
+        print("[kkai pull] Pulling latest memory from GitHub remote (conflict-free rebase)...")
         git_env = _get_git_env()
+        # 1. Strip derived files so sibling-window uncommitted views never trigger autostash UU conflicts
+        _clean_derived_working_tree(repo_root)
+        # 2. Seal any pending real memory edits left uncommitted by another open window on this machine
+        _git_add_safe(repo_root, None)
+        dirty_status = subprocess.run(
+            ["git", "status", "--porcelain"], cwd=repo_root, capture_output=True, text=True, check=False
+        ).stdout.strip()
+        if dirty_status and not redact.scan_path(repo_root, in_place=False):
+            u_name = subprocess.run(
+                ["git", "config", "user.name"], cwd=repo_root, capture_output=True, text=True
+            ).stdout.strip()
+            if not u_name:
+                subprocess.run(["git", "config", "user.name", "KKAI-Agent"], cwd=repo_root, check=False)
+                subprocess.run(["git", "config", "user.email", "agent@kkai.local"], cwd=repo_root, check=False)
+            now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+            subprocess.run(
+                ["git", "commit", "-m", f"chore(pull): seal pending local edits [{now_s}] [kkai-sync]"],
+                cwd=repo_root,
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+
+        branch = subprocess.run(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout.strip() or "main"
         try:
-            res = subprocess.run(
-                ["git", "pull", "--rebase", "--autostash"],
+            f_res = subprocess.run(
+                ["git", "fetch", "origin"],
                 cwd=repo_root,
                 env=git_env,
                 timeout=8,
                 check=False,
             )
-            if res.returncode == 0:
+            if f_res.returncode == 0:
+                has_up = (
+                    subprocess.run(
+                        ["git", "rev-parse", "--verify", f"origin/{branch}"],
+                        cwd=repo_root,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    ).returncode
+                    == 0
+                )
+                if has_up:
+                    _resolve_rebase_conflicts(repo_root, git_env, branch)
                 pulled_ok = True
                 _record_local_pull_ts(repo_root)
             else:
-                subprocess.run(["git", "rebase", "--abort"], cwd=repo_root, check=False, stderr=subprocess.DEVNULL)
-                print("[kkai pull] Warning: remote pull non-zero; falling back to cached local memory.", file=sys.stderr)
+                print("[kkai pull] Warning: remote fetch non-zero; falling back to cached local memory.", file=sys.stderr)
         except subprocess.TimeoutExpired:
             print("[kkai pull] Warning: remote pull timed out (8s); falling back to cached local memory.", file=sys.stderr)
+        except Exception as exc:
+            subprocess.run(["git", "rebase", "--abort"], cwd=repo_root, check=False, stderr=subprocess.DEVNULL)
+            print(f"[kkai pull] Warning: remote rebase warning ({exc}); falling back to local memory.", file=sys.stderr)
 
     idx_data = build_catalog_and_stats(repo_root)
     compile_hot_context(repo_root, idx_data)
@@ -6895,6 +6968,93 @@ def _merge_singleton_three_way(
     return merged_text, had_conflict
 
 
+def _extract_project_parts(text: str) -> Tuple[Dict[str, Any], str, List[Tuple[str, Tuple[str, str, str, str]]], str, List[str]]:
+    """Extract (meta, h1_title, slot_kv_items, narrative_prose, hist_rows) from `01-state/projects/*.md`."""
+    if not text or not text.strip():
+        return {}, "", [], "", []
+    meta, body = parse_frontmatter(text)
+    main_part, hist_rows = _split_history_table(body)
+    h1 = extract_first_heading(main_part, str(meta.get("title") or "Project"))
+    slots = _parse_slots_table(main_part)
+    slot_items = [(s[0], s) for s in slots]
+    narr = re.sub(r"^#\s+[^\n]+\n*", "", main_part.strip()).strip()
+    narr = re.sub(r"##\s+核心事实槽位[^\n]*\n+(?:\|[^\n]*\n)+", "", narr).strip()
+    narr = re.sub(r"^##\s+项目背景与活跃正文[^\n]*\n*", "", narr).strip()
+    return meta, h1, slot_items, narr, hist_rows
+
+
+def _merge_project_three_way(base_txt: str, upstream_txt: str, local_txt: str) -> Tuple[str, bool]:
+    """3-Way lossless slot-table, narrative, and history union merge for `01-state/projects/*.md`."""
+    _, _, b_slots, b_narr, _ = _extract_project_parts(base_txt)
+    u_meta, u_h1, u_slots, u_narr, u_hist = _extract_project_parts(upstream_txt)
+    l_meta, l_h1, l_slots, l_narr, l_hist = _extract_project_parts(local_txt)
+
+    if not u_h1 and not l_h1:
+        return upstream_txt, True
+
+    merged_slots, slot_conflict = _three_way_dict_merge(b_slots, u_slots, l_slots)
+
+    narr_conflict = False
+    merged_narr = u_narr
+    if l_narr != u_narr and l_narr != b_narr:
+        if u_narr == b_narr or not u_narr:
+            merged_narr = l_narr
+        else:
+            narr_conflict = True
+
+    had_conflict = slot_conflict or narr_conflict
+
+    seen_h: Set[str] = set()
+    merged_h: List[str] = []
+    for r in l_hist + u_hist:
+        if r not in seen_h:
+            seen_h.add(r)
+            merged_h.append(r)
+
+    now_iso = _iso_ts(dt.datetime.now(dt.timezone.utc))
+    today = now_iso[:10]
+    merged_doc = _update_frontmatter_keys(
+        upstream_txt,
+        {
+            "updated_at": f'updated_at: "{now_iso}"',
+            "valid_from": f'valid_from: "{today}"',
+        },
+    )
+    fm_match = re.match(r"^(---\n[\s\S]*?\n---\n*)", merged_doc)
+    fm_block = fm_match.group(1).rstrip() if fm_match else "---\nlayer: STATE\nkind: project\nstatus: active\n---"
+
+    parts = [
+        fm_block,
+        "",
+        f"# {u_h1 or l_h1}",
+        "",
+    ]
+    if merged_slots:
+        parts.extend(
+            [
+                "## 核心事实槽位 (Atomic Fact Slots)",
+                "",
+                _render_slots_table(merged_slots),
+                "",
+            ]
+        )
+    parts.extend(
+        [
+            "## 项目背景与活跃正文 (Project Narrative)",
+            "",
+            merged_narr or str(u_meta.get("summary") or l_meta.get("summary") or u_h1),
+            "",
+            "## 历史演进记录 (Bi-Temporal History)",
+            "",
+            "| 生效起 (valid_from) | 生效止 (valid_until) | 变更说明 | 来源 Agent |",
+            "| :--- | :--- | :--- | :--- |",
+            *(merged_h[:MAX_HISTORY_ROWS] or [f"| `{today}` | `present` | 3-Way 多端并发槽位合并 | `git-3way-merge` |"]),
+            "",
+        ]
+    )
+    return "\n".join(parts), had_conflict
+
+
 def _git_path_exists(repo_root: Path, git_subpath: str) -> bool:
     res = subprocess.run(
         ["git", "rev-parse", "--git-path", git_subpath],
@@ -6997,6 +7157,16 @@ def _resolve_rebase_conflicts(repo_root: Path, git_env: Dict[str, str], target_b
             elif rel_p in ("01-state/profile.md", "01-state/entities.md") and upstream_txt and local_txt:
                 hint = "entity" if rel_p.endswith("entities.md") else "preference"
                 merged_txt, had_conflict = _merge_singleton_three_way(base_txt, upstream_txt, local_txt, hint)
+                fpath.parent.mkdir(parents=True, exist_ok=True)
+                fpath.write_text(merged_txt, encoding="utf-8")
+                _git_add_safe(repo_root, [rel_p])
+                if had_conflict:
+                    inbox_dir.mkdir(parents=True, exist_ok=True)
+                    c_path = inbox_dir / f"conflict-{ts_tag}-{Path(rel_p).name}"
+                    c_path.write_text(local_txt, encoding="utf-8")
+                    _git_add_safe(repo_root, [str(c_path.relative_to(repo_root))])
+            elif rel_p.startswith("01-state/projects/") and rel_p.endswith(".md") and upstream_txt and local_txt:
+                merged_txt, had_conflict = _merge_project_three_way(base_txt, upstream_txt, local_txt)
                 fpath.parent.mkdir(parents=True, exist_ok=True)
                 fpath.write_text(merged_txt, encoding="utf-8")
                 _git_add_safe(repo_root, [rel_p])
@@ -7417,7 +7587,50 @@ def _mcp_write_message(out_buf: Any, msg: Dict[str, Any], framing: str) -> None:
     out_buf.flush()
 
 
+def _with_repo_lock(repo_root: Path, fn: Any) -> Any:
+    """Acquire re-entrant cross-process POSIX file lock (`99-system/.kkai.lock`) for mutating CLI & MCP operations."""
+    if os.environ.get("KKAI_LOCK_HELD") == str(repo_root):
+        return fn()
+    lock_file = repo_root / "99-system" / ".kkai.lock"
+    lock_file.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        import fcntl
+        import time
+
+        with open(lock_file, "a+", encoding="utf-8") as lf:
+            deadline = time.monotonic() + 30.0
+            acquired = False
+            while time.monotonic() < deadline:
+                try:
+                    fcntl.flock(lf.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    acquired = True
+                    break
+                except BlockingIOError:
+                    time.sleep(0.05)
+            if not acquired:
+                print("[kkai lock] Warning: lock wait timed out (30s); proceeding safely.", file=sys.stderr)
+            prev_held = os.environ.get("KKAI_LOCK_HELD")
+            os.environ["KKAI_LOCK_HELD"] = str(repo_root)
+            try:
+                return fn()
+            finally:
+                if prev_held is None:
+                    os.environ.pop("KKAI_LOCK_HELD", None)
+                else:
+                    os.environ["KKAI_LOCK_HELD"] = prev_held
+                if acquired:
+                    fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+    except ImportError:
+        return fn()
+
+
 def _mcp_dispatch_tool(name: str, t_args: Dict[str, Any], repo_root: Path) -> Tuple[int, str]:
+    if name not in ("kkai_context", "kkai_search") or bool(t_args.get("refresh", False)):
+        return _with_repo_lock(repo_root, lambda: _mcp_dispatch_tool_unlocked(name, t_args, repo_root))
+    return _mcp_dispatch_tool_unlocked(name, t_args, repo_root)
+
+
+def _mcp_dispatch_tool_unlocked(name: str, t_args: Dict[str, Any], repo_root: Path) -> Tuple[int, str]:
     buf = io.StringIO()
     rc = 0
     with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
@@ -7991,37 +8204,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         "sync", "pull", "undo", "handoff", "log-session", "harvest",
         "install", "init", "upgrade-engine",
     }
-    if args.command in mutating_cmds and os.environ.get("KKAI_LOCK_HELD") != str(repo_root):
-        lock_file = repo_root / "99-system" / ".kkai.lock"
-        lock_file.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            import fcntl  # POSIX file lock (macOS/Linux)
-            import time
-            with open(lock_file, "a+", encoding="utf-8") as lf:
-                deadline = time.monotonic() + 30.0
-                acquired = False
-                while time.monotonic() < deadline:
-                    try:
-                        fcntl.flock(lf.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                        acquired = True
-                        break
-                    except BlockingIOError:
-                        time.sleep(0.05)
-                if not acquired:
-                    print("[kkai lock] Warning: lock wait timed out (30s); proceeding safely.", file=sys.stderr)
-                prev_held = os.environ.get("KKAI_LOCK_HELD")
-                os.environ["KKAI_LOCK_HELD"] = str(repo_root)
-                try:
-                    return _dispatch_command(args, repo_root)
-                finally:
-                    if prev_held is None:
-                        os.environ.pop("KKAI_LOCK_HELD", None)
-                    else:
-                        os.environ["KKAI_LOCK_HELD"] = prev_held
-                    if acquired:
-                        fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
-        except ImportError:
-            return _dispatch_command(args, repo_root)
+    if args.command in mutating_cmds:
+        return int(_with_repo_lock(repo_root, lambda: _dispatch_command(args, repo_root)))
     return _dispatch_command(args, repo_root)
 
 
