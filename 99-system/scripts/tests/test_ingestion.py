@@ -1498,6 +1498,18 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
         self.assertIn("20rpm", final_mini_proj)
         self.assertIn("sticky-all-models-v2", final_mini_proj)
 
+        # 3. Cross-machine different OS usernames (/Users/alice/... vs /Users/bob/...) auto-focus same project
+        kkai_cli.main([
+            "--repo-root", str(mac_mini),
+            "slot", "gateway-app", "--set", "local_path=/Users/alice/Documents/Projects/gateway-app",
+            "--source", "codex",
+        ])
+        ctx_cross = kkai_cli.render_focused_context(
+            mac_mini, cwd="/Users/bob/Documents/Projects/gateway-app/src", mode="interactive"
+        )
+        self.assertIn("Gateway App", ctx_cross)
+        self.assertIn("sticky-all-models-v2", ctx_cross)
+
 
 if __name__ == "__main__":
     unittest.main()

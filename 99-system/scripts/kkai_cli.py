@@ -2531,10 +2531,21 @@ def _match_cwd_to_project_or_entity(
     `01-state/projects/*.md` and `01-state/entities.md`.
     Returns `(matched_project_path, matched_entity_dict, inferred_scope)`.
     """
-    raw_cwd = Path(cwd_str).expanduser().resolve()
-    cwd_norm = str(raw_cwd)
+    home_prefix_re = re.compile(r"^(?:/Users/[^/]+|/home/[^/]+|[A-Za-z]:[/\\]Users[/\\][^/\\]+)(?=/|$)")
+
+    def _to_tilde(p_str: str) -> str:
+        s = p_str.replace("\\", "/").rstrip("/")
+        if s.startswith(home_str):
+            return ("~" + s[len(home_str) :]) or "~"
+        return home_prefix_re.sub("~", s)
+
+    raw_cwd = Path(cwd_str).expanduser()
+    try:
+        cwd_norm = str(raw_cwd.resolve()) if raw_cwd.exists() else str(raw_cwd)
+    except OSError:
+        cwd_norm = str(raw_cwd)
     home_str = str(Path.home().resolve())
-    cwd_tilde = "~" + cwd_norm[len(home_str) :] if cwd_norm.startswith(home_str) else cwd_norm
+    cwd_tilde = _to_tilde(cwd_norm)
 
     path_slot_keys = {"path", "repo", "cwd", "workspace", "dir", "local_path", "工作区"}
 
@@ -2543,7 +2554,8 @@ def _match_cwd_to_project_or_entity(
         if not val:
             return 0
         try:
-            exp = str(Path(val).expanduser().resolve()) if val.startswith(("~", "/")) else ""
+            p_val = Path(val).expanduser()
+            exp = str(p_val.resolve() if p_val.exists() else p_val) if val.startswith(("~", "/")) else ""
         except Exception:
             exp = ""
         for target in (cwd_norm, cwd_tilde):
@@ -2551,6 +2563,11 @@ def _match_cwd_to_project_or_entity(
                 return len(exp) + 100
             if val == target or target.startswith(val.rstrip("/") + "/"):
                 return len(val) + 50
+        # Cross-machine username normalization (e.g. /Users/alice/Documents/App <-> /Users/bob/Documents/App)
+        val_tilde = _to_tilde(val) if val.startswith(("~", "/")) or ":\\" in val else ""
+        if val_tilde and val_tilde != "~" and val_tilde.count("/") >= 1 and cwd_tilde.startswith("~"):
+            if cwd_tilde == val_tilde or cwd_tilde.startswith(val_tilde + "/"):
+                return len(val_tilde) + 80
         return 0
 
     best_proj: Optional[Path] = None
