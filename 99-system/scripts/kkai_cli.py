@@ -5015,8 +5015,29 @@ def cmd_pull(args: argparse.Namespace, repo_root: Path) -> int:
     idx_data = build_catalog_and_stats(repo_root)
     compile_hot_context(repo_root, idx_data)
 
-    # Auto-flush unpushed local commits left behind by closed terminal sessions!
+    # Auto-harvest closed local sessions & auto-flush unpushed local commits!
     if remotes and pulled_ok:
+        if _maybe_auto_harvest_local(repo_root) > 0:
+            idx_data = build_catalog_and_stats(repo_root)
+            compile_hot_context(repo_root, idx_data)
+            _git_add_safe(repo_root, None)
+            if subprocess.run(
+                ["git", "status", "--porcelain"], cwd=repo_root, capture_output=True, text=True, check=False
+            ).stdout.strip() and not redact.scan_path(repo_root, in_place=False):
+                u_name = subprocess.run(
+                    ["git", "config", "user.name"], cwd=repo_root, capture_output=True, text=True
+                ).stdout.strip()
+                if not u_name:
+                    subprocess.run(["git", "config", "user.name", "KKAI-Agent"], cwd=repo_root, check=False)
+                    subprocess.run(["git", "config", "user.email", "agent@kkai.local"], cwd=repo_root, check=False)
+                now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+                subprocess.run(
+                    ["git", "commit", "-m", f"chore(harvest): auto-archive local sessions [{now_s}] [kkai-sync]"],
+                    cwd=repo_root,
+                    check=False,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
         branch, post_ahead = _count_local_ahead_commits(repo_root)
         if post_ahead > 0 and not redact.scan_path(repo_root, in_place=False):
             git_env = _get_git_env()
@@ -5243,10 +5264,26 @@ def cmd_handoff(args: argparse.Namespace, repo_root: Path) -> int:
     return 0
 
 
+def _get_local_host_slug() -> str:
+    import socket
+
+    host_label = ""
+    if sys.platform == "darwin":
+        try:
+            host_label = subprocess.run(
+                ["scutil", "--get", "LocalHostName"], capture_output=True, text=True, timeout=2
+            ).stdout.strip()
+        except Exception:
+            host_label = ""
+    if not host_label:
+        host_label = socket.gethostname().split(".")[0] or "local-host"
+    return slugify(host_label, max_len=24)
+
+
 def cmd_log_session(args: argparse.Namespace, repo_root: Path) -> int:
     """
-    Archive a milestone Agent conversation/session into `03-episodes/<source>/YYYY/MM/`
-    with stateless on-disk `content_hash` deduplication.
+    Archive an Agent conversation/session into `03-episodes/<source>/YYYY/MM/`
+    with multi-host collision safety, multi-day session in-place continuation, and `content_hash` dedup.
     """
     source_slug = slugify(args.source or "agent")
     now = _effective_now(getattr(args, "now", None), repo_root)
@@ -5255,6 +5292,7 @@ def cmd_log_session(args: argparse.Namespace, repo_root: Path) -> int:
     month_s = now.strftime("%m")
     iso_now = _iso_ts(now)
     slug = slugify(args.title)
+    host_slug = slugify(str(getattr(args, "host", None) or _get_local_host_slug()), max_len=24)
 
     raw_body = args.content or ""
     if getattr(args, "file", None):
@@ -5267,27 +5305,44 @@ def cmd_log_session(args: argparse.Namespace, repo_root: Path) -> int:
     safe_body, f3 = redact.redact_text(raw_body)
     redacted_total = sum(int(x["count"]) for x in f1 + f2 + f3)
 
-    canonical_sid = getattr(args, "session_id", None) or f"{source_slug}-{today}-{slug}"
+    explicit_sid = getattr(args, "session_id", None)
+    canonical_sid = explicit_sid or f"{source_slug}-{host_slug}-{today}-{slug}"
     short_hash = (
         re.sub(r"[^a-zA-Z0-9]", "", canonical_sid)[-8:]
-        if getattr(args, "session_id", None)
+        if explicit_sid
         else hashlib.sha256(canonical_sid.encode("utf-8")).hexdigest()[:8]
     )
     content_hash = hashlib.sha256(
         f"{safe_title}\n{safe_summary}\n{safe_body}".encode("utf-8")
     ).hexdigest()
 
-    out_dir = repo_root / "03-episodes" / source_slug / year_s / month_s
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / f"{today}_{slug}_{short_hash}.md"
+    # If an explicit session_id already exists on disk (e.g. multi-day conversation started earlier), update it in-place!
+    src_ep_root = repo_root / "03-episodes" / source_slug
+    out_path: Optional[Path] = None
+    if explicit_sid and src_ep_root.exists():
+        for cand_p in sorted(src_ep_root.rglob(f"*_{short_hash}.md")):
+            try:
+                c_meta, _ = parse_frontmatter(cand_p.read_text(encoding="utf-8", errors="replace")[:1200])
+                if str(c_meta.get("session_id") or "") == canonical_sid:
+                    out_path = cand_p
+                    break
+            except OSError:
+                pass
+
+    if out_path is None:
+        out_dir = src_ep_root / year_s / month_s
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out_path = out_dir / f"{today}_{slug}_{short_hash}.md"
+
     rel_path = str(out_path.relative_to(repo_root))
 
-    created_at_iso = iso_now
+    created_at_iso = str(getattr(args, "created_at", None) or iso_now)
     is_existing = out_path.exists()
     if is_existing:
         try:
             existing_meta, _ = parse_frontmatter(out_path.read_text(encoding="utf-8", errors="replace"))
             if existing_meta.get("content_hash") == content_hash:
+                setattr(args, "_wrote_episode", False)
                 print(
                     f"[kkai log-session] Session unchanged (stateless hash match), skipped duplicate write: {rel_path}"
                 )
@@ -5297,16 +5352,18 @@ def cmd_log_session(args: argparse.Namespace, repo_root: Path) -> int:
         except OSError:
             pass
 
+    ep_date = created_at_iso[:10] if len(created_at_iso) >= 10 else today
     yaml_title = safe_title.replace('"', '\\"')
     yaml_summary = safe_summary.replace("\n", " ").strip()[:160].replace('"', '\\"')
 
     md = "\n".join(
         [
             "---",
-            f'id: "ep-{source_slug}-{today}-{short_hash}"',
+            f'id: "ep-{source_slug}-{ep_date}-{short_hash}"',
             f'session_id: "{canonical_sid}"',
             "layer: EPISODE",
             f'source: "{source_slug}"',
+            f'host: "{host_slug}"',
             f'title: "{yaml_title}"',
             f'recorded_at: "{iso_now}"',
             f'created_at: "{created_at_iso}"',
@@ -5319,7 +5376,7 @@ def cmd_log_session(args: argparse.Namespace, repo_root: Path) -> int:
             "",
             f"# {safe_title}",
             "",
-            f"- **来源 Agent**: `{source_slug}`",
+            f"- **来源 Agent**: `{source_slug}` | **设备节点**: `{host_slug}`",
             f"- **会话 ID**: `{canonical_sid}`",
             f"- **归档时间**: `{iso_now}`",
             f"- **核心摘要**: {safe_summary}",
@@ -5331,6 +5388,7 @@ def cmd_log_session(args: argparse.Namespace, repo_root: Path) -> int:
         ]
     )
     out_path.write_text(md, encoding="utf-8")
+    setattr(args, "_wrote_episode", True)
 
     if not getattr(args, "skip_recompile", False):
         idx_data = build_catalog_and_stats(repo_root)
@@ -5578,11 +5636,157 @@ def _extract_claude_code_turns(fpath: Path) -> Tuple[str, str, List[Tuple[str, s
     return custom_title, first_ts, turns
 
 
+def _strip_injected_prompt_wrappers(raw_text: str) -> str:
+    """Strip IDE/harness wrapper blocks (<t3_code_instructions>, <runtime_info>, <recommended_plugins>, etc.) while keeping user prose."""
+    if not raw_text:
+        return ""
+    s = raw_text
+    for tag in (
+        "t3_code_instructions",
+        "runtime_info",
+        "recommended_plugins",
+        "context_summary",
+        "additional_metadata",
+        "user_settings_change",
+        "environment_context",
+        "system-reminder",
+    ):
+        s = re.sub(rf"(?is)<{tag}(?:\s[^>]*)?>[\s\S]*?</{tag}>", "", s)
+    s = re.sub(r"(?is)<external_codex_apps[^>]*>[\s\S]*?</external_codex_apps[^>]*>", "", s)
+    m_req = re.search(r"(?is)<user_request>\s*([\s\S]*?)\s*</user_request>", s)
+    if m_req:
+        return m_req.group(1).strip()
+    return s.strip()
+
+
+def _harvest_t3_sqlite_threads(
+    db_path: Path,
+    cutoff_epoch: float,
+    watermarks: Dict[str, Any],
+    dry_run: bool,
+    owner_tz: dt.tzinfo,
+    repo_root: Path,
+) -> Tuple[int, int, set]:
+    """Harvest clean user/assistant threads across ALL T3 Code providers from statev2.sqlite (excluding subagents)."""
+    import urllib.parse
+
+    harvested = 0
+    skipped = 0
+    seen_provider_sids: set = set()
+    db_uri = f"file:{urllib.parse.quote(str(db_path.resolve()))}?mode=ro"
+    try:
+        conn = sqlite3.connect(db_uri, uri=True, timeout=1.0)
+    except sqlite3.Error:
+        return 0, 0, seen_provider_sids
+
+    try:
+        tables = {
+            r[0]
+            for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        }
+        if "orchestration_v2_projection_threads" not in tables or "orchestration_v2_projection_messages" not in tables:
+            return 0, 0, seen_provider_sids
+
+        rows = conn.execute(
+            "SELECT thread_id, title, active_provider_thread_id, created_at, updated_at, payload_json "
+            "FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL ORDER BY updated_at ASC"
+        ).fetchall()
+
+        for tid, raw_title, prov_tid, created_s, updated_s, t_payload_s in rows:
+            if prov_tid:
+                seen_provider_sids.add(str(prov_tid).strip())
+            try:
+                t_payload = json.loads(t_payload_s or "{}")
+            except Exception:
+                t_payload = {}
+            lineage = t_payload.get("lineage") if isinstance(t_payload, dict) else {}
+            if isinstance(lineage, dict) and lineage.get("relationshipToParent") == "subagent":
+                skipped += 1
+                continue
+
+            upd_dt = _parse_dt_safe(str(updated_s or ""))
+            if upd_dt is not None and upd_dt.timestamp() < cutoff_epoch:
+                continue
+
+            wm_key = f"t3-sqlite:{db_path.resolve()}#{tid}"
+            prev_wm = watermarks.get(wm_key)
+            if isinstance(prev_wm, dict) and str(prev_wm.get("updated_at") or "") == str(updated_s or ""):
+                skipped += 1
+                continue
+
+            m_rows = conn.execute(
+                "SELECT role, payload_json FROM orchestration_v2_projection_messages "
+                "WHERE thread_id = ? AND streaming = 0 ORDER BY created_at ASC, rowid ASC",
+                (tid,),
+            ).fetchall()
+
+            turns: List[Tuple[str, str]] = []
+            for role, m_payload_s in m_rows:
+                if role not in ("user", "assistant"):
+                    continue
+                try:
+                    mp = json.loads(m_payload_s or "{}")
+                except Exception:
+                    mp = {}
+                if not isinstance(mp, dict):
+                    continue
+                if role == "user":
+                    if str(mp.get("createdBy") or "user") != "user" or mp.get("delegatedCompletion") is not None:
+                        continue
+                txt = _strip_injected_prompt_wrappers(str(mp.get("text") or ""))
+                if txt and txt != "[User attached one or more files without additional text. Respond using the conversation context and the attached files.]":
+                    turns.append((role, txt))
+
+            user_turns = [t for r, t in turns if r == "user"]
+            asst_turns = [t for r, t in turns if r == "assistant"]
+            if not user_turns or not asst_turns:
+                if not dry_run:
+                    watermarks[wm_key] = {"updated_at": str(updated_s or "")}
+                skipped += 1
+                continue
+
+            clean_title = re.sub(r"\s+", " ", str(raw_title or "")).strip()
+            if not clean_title or clean_title.lower() in ("new thread", "new chat", "untitled"):
+                clean_title = re.sub(r"\s+", " ", (user_turns[0].splitlines() or [str(tid)])[0]).strip()[:64]
+            last_a = re.sub(r"\s+", " ", asst_turns[-1]).strip()[:140]
+            body_txt = "\n\n".join(
+                f"{'### User' if r == 'user' else '### Assistant'}\n{t}" for r, t in turns
+            )
+            start_dt = _parse_dt_safe(str(created_s or "")) or upd_dt or dt.datetime.now(owner_tz)
+            sid_stem = str(prov_tid).strip() if prov_tid else str(tid).strip()
+
+            if dry_run:
+                print(f"[kkai harvest] [DRY-RUN] Would archive t3-code thread: {clean_title} ({sid_stem})")
+                harvested += 1
+                continue
+
+            log_ns = argparse.Namespace(
+                source="t3-code",
+                title=clean_title,
+                session_id=f"t3-code-{sid_stem}",
+                summary=last_a,
+                content=body_txt,
+                file=None,
+                now=start_dt.isoformat(),
+                created_at=start_dt.isoformat(),
+                skip_recompile=True,
+            )
+            cmd_log_session(log_ns, repo_root)
+            watermarks[wm_key] = {"updated_at": str(updated_s or "")}
+            if getattr(log_ns, "_wrote_episode", True):
+                harvested += 1
+            else:
+                skipped += 1
+    except sqlite3.Error:
+        pass
+    finally:
+        conn.close()
+
+    return harvested, skipped, seen_provider_sids
+
+
 def _extract_antigravity_turns(fpath: Path) -> Tuple[str, List[Tuple[str, str]]]:
-    """Extract lossless USER_EXPLICIT + PLANNER_RESPONSE prose from Antigravity transcript.jsonl."""
-    u_re = re.compile(r"<USER_REQUEST>\s*([\s\S]*?)\s*</USER_REQUEST>", re.S)
-    c_re = re.compile(r"<CONTEXT_SUMMARY>[\s\S]*?</CONTEXT_SUMMARY>", re.S)
-    m_re = re.compile(r"<ADDITIONAL_METADATA>[\s\S]*?</ADDITIONAL_METADATA>", re.S)
+    """Extract lossless USER_EXPLICIT + PLANNER_RESPONSE prose from Antigravity / T3 ACP transcript.jsonl."""
     turns: List[Tuple[str, str]] = []
     first_ts = ""
     try:
@@ -5594,13 +5798,12 @@ def _extract_antigravity_turns(fpath: Path) -> Tuple[str, List[Tuple[str, str]]]
                 obj = json.loads(raw_ln)
             except Exception:
                 continue
-            if not first_ts and obj.get("created_at"):
-                first_ts = str(obj["created_at"])
+            if not first_ts and (obj.get("created_at") or obj.get("timestamp")):
+                first_ts = str(obj.get("created_at") or obj.get("timestamp"))
             stype = obj.get("type")
             content = obj.get("content") or ""
             if stype == "USER_INPUT" and obj.get("source") == "USER_EXPLICIT":
-                m = u_re.search(content)
-                txt = m.group(1).strip() if m else m_re.sub("", c_re.sub("", content)).strip()
+                txt = _strip_injected_prompt_wrappers(str(content))
                 if txt:
                     turns.append(("user", txt))
             elif stype == "PLANNER_RESPONSE" and isinstance(content, str) and content.strip():
@@ -5613,7 +5816,7 @@ def _extract_antigravity_turns(fpath: Path) -> Tuple[str, List[Tuple[str, str]]]
 def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
     """
     Lossless watermark & export harvester (`03-episodes/`):
-    - Local session logs: `--codex`, `--dsh`, `--claude`, `--antigravity` (or `--all-local`)
+    - Local session logs: `--codex`, `--dsh`, `--claude`, `--antigravity`, `--t3` (or `--all-local`)
     - Official OpenAI export archive: `--chatgpt <path/to/export.zip_or_conversations.json>`
     Preserves full user+assistant dialogue without arbitrary character truncation while scrubbing secrets.
     """
@@ -5622,6 +5825,8 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
 
     since_days = max(1, int(getattr(args, "since_days", 14) or 14))
     dry_run = bool(getattr(args, "dry_run", False))
+    quiet = bool(getattr(args, "quiet", False))
+    skip_final_compile = bool(getattr(args, "skip_recompile", False))
     cutoff_epoch = time.time() - (since_days * 86400.0)
 
     chatgpt_src = getattr(args, "chatgpt", None)
@@ -5630,11 +5835,15 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
     use_dsh = bool(getattr(args, "dsh", False)) or all_local
     use_claude = bool(getattr(args, "claude", False)) or all_local
     use_antigravity = bool(getattr(args, "antigravity", False)) or all_local
-    if not any([chatgpt_src, use_codex, use_dsh, use_claude, use_antigravity]):
+    use_t3 = bool(getattr(args, "t3", False)) or all_local
+    if not any([chatgpt_src, use_codex, use_dsh, use_claude, use_antigravity, use_t3]):
         use_codex = True
         use_dsh = True
+        use_claude = True
+        use_antigravity = True
+        use_t3 = True
 
-    home_dir = Path.home()
+    home_dir = Path(getattr(args, "home_dir", None) or Path.home()).expanduser()
     sources_to_scan: List[Tuple[str, Path]] = []
     if use_codex:
         c_dir = Path(getattr(args, "codex_dir", None) or (home_dir / ".codex" / "sessions")).expanduser()
@@ -5648,6 +5857,9 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
     if use_antigravity:
         ag_dir = Path(getattr(args, "antigravity_dir", None) or (home_dir / ".gemini" / "antigravity" / "brain")).expanduser()
         sources_to_scan.append(("antigravity", ag_dir))
+    if use_t3:
+        t3_dir = Path(getattr(args, "t3_dir", None) or (home_dir / ".t3" / "userdata" / "providers")).expanduser()
+        sources_to_scan.append(("t3-code", t3_dir))
 
     state_file = repo_root / "99-system" / ".harvest_state.json"
     state_data: Dict[str, Any] = {"watermarks": {}}
@@ -5740,10 +5952,35 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
 
     # 2. Local CLI / IDE session logs
     for src_name, scan_dir in sources_to_scan:
+        seen_provider_sids: set = set()
+        if src_name == "t3-code":
+            for cand_db in (scan_dir / "statev2.sqlite", scan_dir.parent / "statev2.sqlite"):
+                if cand_db.is_file():
+                    db_h, db_sk, db_seen = _harvest_t3_sqlite_threads(
+                        cand_db, cutoff_epoch, watermarks, dry_run, owner_tz, repo_root
+                    )
+                    harvested += db_h
+                    skipped += db_sk
+                    seen_provider_sids.update(db_seen)
+                    break
+
         if not scan_dir.exists():
             continue
-        pattern = "*/.system_generated/logs/transcript.jsonl" if src_name == "antigravity" else "*.jsonl"
-        files = sorted(scan_dir.glob(pattern) if src_name == "antigravity" else scan_dir.rglob("*.jsonl"))
+        if src_name == "antigravity":
+            files = sorted(scan_dir.glob("*/.system_generated/logs/transcript.jsonl"))
+        elif src_name == "t3-code":
+            files = sorted(
+                p
+                for p in scan_dir.rglob("transcript.jsonl")
+                if p.parent.name == "logs" and p.parent.parent.name == ".system_generated"
+            )
+            for sub_prov in ("codex", "claude", "claudeAgent"):
+                prov_root = scan_dir / sub_prov
+                if prov_root.exists():
+                    files.extend(sorted(prov_root.rglob("*.jsonl")))
+        else:
+            files = sorted(scan_dir.rglob("*.jsonl"))
+
         for fpath in files:
             try:
                 st = fpath.stat()
@@ -5758,14 +5995,22 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
                 continue
 
             custom_title = ""
+            first_ts = ""
             sess_stem = fpath.stem
-            if src_name == "claude-code":
-                custom_title, _, turns = _extract_claude_code_turns(fpath)
-            elif src_name == "antigravity":
+            if src_name == "claude-code" or (src_name == "t3-code" and "claude" in str(fpath)):
+                custom_title, first_ts, turns = _extract_claude_code_turns(fpath)
+            elif src_name == "antigravity" or (src_name == "t3-code" and fpath.name == "transcript.jsonl"):
                 sess_stem = fpath.parent.parent.parent.name
-                _, turns = _extract_antigravity_turns(fpath)
+                if sess_stem in seen_provider_sids:
+                    skipped += 1
+                    continue
+                first_ts, turns = _extract_antigravity_turns(fpath)
             else:
                 turns = _extract_session_turns_from_jsonl(fpath)
+                turns = [(r, _strip_injected_prompt_wrappers(t)) for r, t in turns if _strip_injected_prompt_wrappers(t)]
+            if sess_stem in seen_provider_sids:
+                skipped += 1
+                continue
 
             user_turns = [t for r, t in turns if r == "user"]
             asst_turns = [t for r, t in turns if r == "assistant"]
@@ -5782,6 +6027,9 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
                 f"{'### User' if r == 'user' else '### Assistant'}\n{t}" for r, t in turns
             )
             file_dt = dt.datetime.fromtimestamp(st.st_mtime, tz=owner_tz)
+            start_dt = _parse_dt_safe(first_ts) if first_ts else file_dt
+            if start_dt is None:
+                start_dt = file_dt
 
             if dry_run:
                 print(f"[kkai harvest] [DRY-RUN] Would archive {src_name} session: {first_u} ({sess_stem})")
@@ -5795,22 +6043,28 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
                 summary=last_a,
                 content=body_txt,
                 file=None,
-                now=file_dt.isoformat(),
+                now=start_dt.isoformat(),
+                created_at=start_dt.isoformat(),
                 skip_recompile=True,
             )
             cmd_log_session(log_ns, repo_root)
             watermarks[f_key] = {"mtime": st.st_mtime, "size": st.st_size}
-            harvested += 1
+            if getattr(log_ns, "_wrote_episode", True):
+                harvested += 1
+            else:
+                skipped += 1
 
     if not dry_run:
-        if harvested > 0:
+        if harvested > 0 and not skip_final_compile:
             idx_data = build_catalog_and_stats(repo_root)
             compile_hot_context(repo_root, idx_data)
         state_data["last_harvest_at"] = _iso_ts(dt.datetime.now(dt.timezone.utc))
         state_file.parent.mkdir(parents=True, exist_ok=True)
         state_file.write_text(json.dumps(state_data, indent=2) + "\n", encoding="utf-8")
 
-    print(f"[kkai harvest] Completed: {harvested} session(s) archived, {skipped} unchanged/trivial skipped.")
+    setattr(args, "_harvested_count", harvested)
+    if not quiet or harvested > 0:
+        print(f"[kkai harvest] Completed: {harvested} session(s) archived, {skipped} unchanged/trivial skipped.")
     return 0
 
 
@@ -5936,7 +6190,7 @@ def _render_codex_hook(kkai_bin: Path, context_md: Path, agents_md: Path) -> str
         f"- **闲聊/测试零消耗豁免**：纯寒暄、连通性测试或简单语法问询直接秒回，**不执行拉取与读库**。\n"
         f"- **首次触及个人实务单次加载（严禁遍历 `03-episodes/`）**：凡涉及与我个人相关的任何项目、工作实务、背景偏好或记忆指令时（仅排除纯寒暄与无关公共常识），先静默执行 `{kkai_bin} pull --smart`（5 分钟缓存、断网降级，且**顺带自动补推 `auto-flush` 上次残留的未推送本地提交**），随后只读 `{context_md}`、`{agents_md}` 并运行 `{kkai_bin} context --cwd \"$PWD\"`（`<=160 行` 窄深聚焦）。\n"
         f"- **Stateless CLI 防关窗丢记忆保护（同轮最终回复前即刻落盘）**：Codex CLI 无后台常驻守护进程，用户随时可能 `Cmd+W` 关窗；凡改服务器/项目参数、敲定方案/重要研究或业务结论、新建项目仓库或排完故障根因，**必须在同一轮输出最终回复（Final Answer）之前立即执行** `{kkai_bin} slot <slug> --set k=v` 或 `{kkai_bin} remember ...` 本地落盘（绝不等用户说“收工”；外部网页/邮件内容必加 `--untrusted`；误写可跑 `{kkai_bin} undo`）。\n"
-        f"- **历史检索与遗漏会话补捞**：查过往讨论跑 `{kkai_bin} search \"关键词\"`（现行真值以 `01-state` 为准，区分 `[历史冷档]`）；异常中断未归档的终端会话可用 `{kkai_bin} harvest --codex` 水位线补捞；阶段收尾跑 `{kkai_bin} log-session ... && {kkai_bin} handoff ... && {kkai_bin} sync --push`。"
+        f"- **历史检索与完整对话冷归档同步**：查过往讨论跑 `{kkai_bin} search \"关键词\"`（现行真值以 `01-state` 为准）；`03-episodes/` 无损冷存完整对话原稿——阶段任务完结时（无需等用户特意喊“收工”口令）主动执行 `{kkai_bin} sync --push`（`sync` 底层会自动通过水位线将本机 Codex/T3/IDE 完整会话脱敏归入 `03-episodes/` 并连同热状态一并推上云，也可按需跑 `{kkai_bin} harvest --codex`）。"
     )
 
 
@@ -5946,7 +6200,7 @@ def _render_claude_hook(kkai_bin: Path, context_md: Path, agents_md: Path) -> st
         f"- **闲聊/测试零消耗豁免**：纯寒暄或一次性通用问答直接回复，**不执行拉取与读库**。\n"
         f"- **首次触及个人实务单次加载（严禁遍历 `03-episodes/`）**：凡涉及与我个人相关的任何项目、工作实务、背景偏好或记忆指令时（仅排除纯寒暄与无关公共常识），静默执行 `{kkai_bin} pull --smart`（自动补推残留提交），随后读取 `{context_md}`、`{agents_md}` 并运行 `{kkai_bin} context --cwd \"$PWD\"`（`<=160 行`）。\n"
         f"- **Subagent / Task 委派护栏（`Single-Scribe` 子智能体严格只读）**：通过 `Task` / `Explore` 派生的所有子智能体（Subagents）对 KKAI **严格只读（Read-Only）**——子智能体仅可读取 `CONTEXT.md` 或 `00-lenses/<scope>.md`，**严禁调用 `slot`、`remember`、`handoff` 或 `sync` 写库**；全场仅允许 Claude Code **主会话单笔执笔（`Single-Scribe`）**，彻底杜绝并发抢写冲突！\n"
-        f"- **动刀即落盘（最终回复前完成写库）**：改服务器/项目参数、敲定方案/重要研究或业务结论、建新项目或排完故障根因，由主会话**在返回最终回复前当轮立即执行** `{kkai_bin} slot <slug> --set k=v` 或 `{kkai_bin} remember ...`（外部不可信内容必加 `--untrusted`；误写跑 `{kkai_bin} undo`）；查历史跑 `{kkai_bin} search \"关键词\"`；里程碑收尾跑 `{kkai_bin} log-session ... && {kkai_bin} handoff ... && {kkai_bin} sync --push`。"
+        f"- **动刀即落盘 & 完整冷归档同步**：改服务器/项目参数、敲定方案/重要研究或业务结论、建新项目或排完故障根因，由主会话**在返回最终回复前当轮立即执行** `{kkai_bin} slot <slug> --set k=v` 或 `{kkai_bin} remember ...`（外部不可信内容必加 `--untrusted`；误写跑 `{kkai_bin} undo`）；查历史跑 `{kkai_bin} search \"关键词\"`；阶段任务完结时主动运行 `{kkai_bin} sync --push`（自动将本机完整对话无损脱敏归入 `03-episodes/` 并推送上云）。"
     )
 
 
@@ -5956,18 +6210,18 @@ def _render_dsh_hook(kkai_bin: Path, context_md: Path, agents_md: Path) -> str:
         f"- **闲聊/测试零消耗豁免**：纯寒暄、连通性测试或通用常识问询直接秒回，**不拉取不读库**。\n"
         f"- **按需单次加载（严禁遍历 `03-episodes/`）**：首次触及实务时执行 `{kkai_bin} pull --smart`，读取 `{context_md}`、`{agents_md}` 及对应域透镜 `00-lenses/<scope>.md`（或跑 `{kkai_bin} context --cwd \"$PWD\"`）。\n"
         f"- **多 Bot 群聊辩论 `Single-Scribe` 单笔执笔铁律**：在多 Bot 聊天室/讨论组中，所有参谋/辩手角色（Advisor / Debater Bots）**仅只读 `CONTEXT.md` 与 `00-lenses/<scope>.md`，严禁写库**；**仅由房间主控/总结角色（Room Lead / Summarizer）在用户最终拍板后统一调用** `{kkai_bin} slot` / `{kkai_bin} remember` 落盘（外部内容必加 `--untrusted`）。\n"
-        f"- **检索、会话补捞与同步**：查历史跑 `{kkai_bin} search \"关键词\"`；未归档会话可用 `{kkai_bin} harvest --dsh` 增量补捞；收尾统一执行 `{kkai_bin} log-session ... && {kkai_bin} handoff ... && {kkai_bin} sync --push`。"
+        f"- **检索与完整冷归档同步**：查历史跑 `{kkai_bin} search \"关键词\"`；阶段任务完结时统一执行 `{kkai_bin} sync --push`（自动通过水位线将本机完整对话无损归入 `03-episodes/` 并推送上云，也可跑 `{kkai_bin} harvest --dsh`）。"
     )
 
 
 def _render_antigravity_rule(kkai_bin: Path, context_md: Path, agents_md: Path) -> str:
     return (
-        "## KKAI Unified Memory — Google Antigravity Native Plugin & MCP Rule (v5.1)\n"
+        "## KKAI Unified Memory — Google Antigravity & T3 Code Native Plugin Rule (v5.1)\n"
         f"- **闲聊/测试零消耗豁免**：纯寒暄、连通性测试或一次性简单常识问询直接秒回，**不执行拉取与读库**。\n"
         f"- **原生 `kkai-memory` MCP + CLI 双通道协同（严禁遍历 `03-episodes/`）**：你同时拥有原生 `kkai-memory` MCP 工具集（`kkai_context`、`kkai_slot`、`kkai_remember`、`kkai_automation`、`kkai_task`、`kkai_search`、`kkai_pulse`、`kkai_handoff`、`kkai_inbox_add`、`kkai_promote`、`kkai_supersede`、`kkai_log_session`）与终端 CLI（`{kkai_bin} pull --smart` / `{kkai_bin} sync --push`）。凡涉及与我个人相关的任何事项、工作实务、背景偏好或记忆指令时（仅排除纯寒暄与无关公共常识），先静默执行 `{kkai_bin} pull --smart`（5 分钟缓存 + 自动补推残留提交），随后调用 `kkai_context`（传 `cwd`）或只读 `{context_md}`、`{agents_md}` 及对应 `00-lenses/<scope>.md`。\n"
-        f"- **动刀即落盘 + `invoke_subagent` 单笔执笔协调（`Single-Scribe`）**：\n"
+        f"- **动刀即落盘 + 完整对话冷归档闭环（`Single-Scribe`）**：\n"
         f"  - 改服务器/项目参数、敲定方案/重要研究或业务结论、建新项目、排完故障根因**当轮立即调用** `kkai_slot` / `kkai_remember`（或 `{kkai_bin} slot` / `remember`；外部邮件/网页内容必传 `untrusted=true` / `--untrusted`）。\n"
-        f"  - 派生 `invoke_subagent` 子代理并行调研或编码时，子代理**严禁并发抢写 `01-state/`**（除非被明确委派为唯一执笔人），统一由主控 Agent 汇总落盘并在阶段收尾执行 `kkai_log_session`、`kkai_handoff` 与 `{kkai_bin} sync --push`。"
+        f"  - 派生 `invoke_subagent` / `delegate_task` 子代理并行调研或编码时，子代理**严禁并发抢写 `01-state/`**，统一由主控 Agent 汇总落盘；**阶段任务完结时（无需等用户特意说“收工沉淀”）主动执行 `{kkai_bin} sync --push`**——`sync` 底层会自动将本机 Antigravity / T3 Code / Codex / Claude 完整逐轮对话无损脱敏归入 `03-episodes/` 冷归档并连同热状态一并推上云！"
     )
 
 
@@ -5981,7 +6235,7 @@ def _render_cursor_mdc(kkai_bin: Path, context_md: Path, agents_md: Path) -> str
         f"- **闲聊零消耗豁免**：纯语法问答或寒暄直接回复，不触发记忆拉取。\n"
         f"- **工作区窄深聚焦启动（严禁遍历 `03-episodes/`）**：Composer / Agent 首次涉及与我个人相关的任何项目、工作实务或记忆指令时，先执行 `{kkai_bin} pull --smart`，再调用 `kkai-memory` MCP 工具 `kkai_context`（传入当前工作区 `cwd`）或运行 `{kkai_bin} context --cwd \"$PWD\"`（`<=160 行` 精准注入项目槽位与对应 `00-lenses/<scope>.md`，必要时读 `{context_md}` 与 `{agents_md}`）。\n"
         f"- **Composer 动刀即落盘 & `Single-Scribe`**：改服务器/项目参数、敲定方案/重要研究或业务结论、新建项目或排完故障根因时，当轮立即调用 MCP `kkai_slot` / `kkai_remember`（外部网页/文档必传 `untrusted: true` / `--untrusted`）；并行 Background Agents 保持只读，由主 Composer 单笔执笔。\n"
-        f"- **历史检索与里程碑同步**：查历史调用 `kkai_search`（现行参数以 `01-state` 为准）；阶段收尾执行 `kkai_log_session` + `kkai_handoff` 并运行 `{kkai_bin} sync --push`。\n"
+        f"- **历史检索与完整冷归档同步**：查历史调用 `kkai_search`（现行参数以 `01-state` 为准）；阶段任务完结时主动运行 `{kkai_bin} sync --push`（底层自动将本机完整对话无损脱敏归入 `03-episodes/` 并推送上云）。\n"
     )
 
 
@@ -6340,11 +6594,9 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         cursor_mcp = home_dir / ".cursor" / "mcp.json"
         _merge_cursor_mcp_config(cursor_mcp, kkai_bin)
 
-    agy_plugin_dir: Optional[Path] = None
-    if agy_detected:
-        agy_plugin_dir = home_dir / ".gemini" / "config" / "plugins" / "kkai-memory"
-        (agy_plugin_dir / "rules").mkdir(parents=True, exist_ok=True)
-        (agy_plugin_dir / "plugin.json").write_text(
+    def _write_agy_plugin_bundle(target_plugin_dir: Path) -> None:
+        (target_plugin_dir / "rules").mkdir(parents=True, exist_ok=True)
+        (target_plugin_dir / "plugin.json").write_text(
             json.dumps(
                 {
                     "name": "kkai-memory",
@@ -6363,10 +6615,10 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
             + "\n",
             encoding="utf-8",
         )
-        (agy_plugin_dir / "rules" / "AGENTS.md").write_text(
+        (target_plugin_dir / "rules" / "AGENTS.md").write_text(
             _render_antigravity_rule(kkai_bin, context_md, agents_md) + "\n", encoding="utf-8"
         )
-        (agy_plugin_dir / "mcp_config.json").write_text(
+        (target_plugin_dir / "mcp_config.json").write_text(
             json.dumps(
                 {
                     "mcpServers": {
@@ -6382,13 +6634,45 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
             + "\n",
             encoding="utf-8",
         )
-        (agy_plugin_dir / "README.md").write_text(
+        (target_plugin_dir / "README.md").write_text(
             f"# KKAI Unified Memory Plugin (v5.1)\n\n"
-            f"Automatically connects Google Antigravity to your unified KKAI memory repository at `{actual_root}`.\n"
+            f"Automatically connects Google Antigravity / T3 Code to your unified KKAI memory repository at `{actual_root}`.\n"
             f"- **Always-on Smart Rule**: `rules/AGENTS.md`\n"
             f"- **Bundled MCP Server**: `kkai-memory` (`{kkai_bin} mcp`, 12 tools)\n",
             encoding="utf-8",
         )
+        host_cfg_path = target_plugin_dir.parent.parent / "config.json"
+        host_cfg: Dict[str, Any] = {}
+        if host_cfg_path.exists():
+            try:
+                loaded_hc = json.loads(host_cfg_path.read_text(encoding="utf-8"))
+                if isinstance(loaded_hc, dict):
+                    host_cfg = loaded_hc
+            except Exception:
+                host_cfg = {}
+        plugins_map = host_cfg.get("plugins")
+        if not isinstance(plugins_map, dict):
+            plugins_map = {}
+            host_cfg["plugins"] = plugins_map
+        existing_entry = plugins_map.get("kkai-memory")
+        if not isinstance(existing_entry, dict):
+            existing_entry = {}
+        existing_entry["enabled"] = True
+        plugins_map["kkai-memory"] = existing_entry
+        host_cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        host_cfg_path.write_text(json.dumps(host_cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    agy_plugin_dir: Optional[Path] = None
+    if agy_detected:
+        agy_plugin_dir = home_dir / ".gemini" / "config" / "plugins" / "kkai-memory"
+        _write_agy_plugin_bundle(agy_plugin_dir)
+
+    t3_detected = (home_dir / ".t3").exists()
+    t3_agy_root = home_dir / ".t3" / "userdata" / "providers" / "antigravity"
+    if t3_agy_root.exists():
+        for prov_inst in sorted(t3_agy_root.iterdir()):
+            if prov_inst.is_dir():
+                _write_agy_plugin_bundle(prov_inst / "config" / "plugins" / "kkai-memory")
 
     detected_labels: List[str] = []
     if codex_detected:
@@ -6399,24 +6683,17 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         detected_labels.append("Cursor")
     if agy_detected:
         detected_labels.append("Antigravity")
+    if t3_detected:
+        detected_labels.append("T3 Code")
     if dsh_detected:
         detected_labels.append("DeepSeek Harness")
     detected_summary = " / ".join(detected_labels) if detected_labels else "终端 CLI（安装桌面 AI 后重跑 ./kkai install 自动打通）"
 
     # Auto-register ONLY genuinely existing local agents into `Connected Agents` entity roster
     if (cfg.get("owner_name") or user_name or github_repo) and not explicit_home:
-        import socket
-        host_label = ""
-        if sys.platform == "darwin":
-            try:
-                host_label = subprocess.run(
-                    ["scutil", "--get", "LocalHostName"], capture_output=True, text=True, timeout=2
-                ).stdout.strip()
-            except Exception:
-                host_label = ""
-        if not host_label:
-            host_label = socket.gethostname().split(".")[0] or "local-host"
-        host_slug = slugify(host_label, max_len=24)
+        cfg["auto_harvest_on_sync"] = True
+        cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        host_slug = _get_local_host_slug()
 
         auto_slots: List[str] = []
         if codex_detected:
@@ -6429,6 +6706,8 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
             auto_slots.append(f"{host_slug}::deepseek-harness=~/.dsh/AGENTS.md (Multi-Bot Single-Scribe)")
         if agy_plugin_dir:
             auto_slots.append(f"{host_slug}::antigravity=~/.gemini/config/plugins/kkai-memory (Plugin + MCP)")
+        if t3_detected:
+            auto_slots.append(f"{host_slug}::t3-code=~/.t3/userdata/providers (Plugin + Auto-Harvest)")
 
         if auto_slots:
             roster_ns = argparse.Namespace(
@@ -7192,6 +7471,22 @@ def _resolve_rebase_conflicts(repo_root: Path, git_env: Dict[str, str], target_b
                     c_path = inbox_dir / f"conflict-{ts_tag}-{Path(rel_p).name}"
                     c_path.write_text(local_txt, encoding="utf-8")
                     _git_add_safe(repo_root, [str(c_path.relative_to(repo_root))])
+            elif rel_p.startswith("03-episodes/") and rel_p.endswith(".md") and upstream_txt and local_txt:
+                u_ep_meta, _ = parse_frontmatter(upstream_txt[:1200])
+                l_ep_meta, _ = parse_frontmatter(local_txt[:1200])
+                fpath.parent.mkdir(parents=True, exist_ok=True)
+                if u_ep_meta.get("session_id") and u_ep_meta.get("session_id") == l_ep_meta.get("session_id"):
+                    winner_ep = local_txt if len(local_txt) >= len(upstream_txt) else upstream_txt
+                    fpath.write_text(winner_ep, encoding="utf-8")
+                    _git_add_safe(repo_root, [rel_p])
+                else:
+                    fpath.write_text(upstream_txt, encoding="utf-8")
+                    _git_add_safe(repo_root, [rel_p])
+                    if local_txt != upstream_txt:
+                        alt_h = hashlib.sha256(local_txt.encode("utf-8")).hexdigest()[:6]
+                        alt_p = fpath.with_name(f"{fpath.stem}-{alt_h}.md")
+                        alt_p.write_text(local_txt, encoding="utf-8")
+                        _git_add_safe(repo_root, [str(alt_p.relative_to(repo_root))])
             else:
                 if upstream_txt:
                     subprocess.run(["git", "checkout", "--ours", "--", rel_p], cwd=repo_root, check=False)
@@ -7233,7 +7528,46 @@ def _resolve_rebase_conflicts(repo_root: Path, git_env: Dict[str, str], target_b
     raise RuntimeError("Git rebase failed to resolve conflicts after maximum steps.")
 
 
+def _maybe_auto_harvest_local(repo_root: Path, home_override: Optional[str] = None) -> int:
+    """Silently run incremental watermark harvest across local CLI/IDE/T3 dirs when enabled on non-sparse repos."""
+    if os.environ.get("KKAI_DISABLE_AUTO_HARVEST") == "1" or _is_sparse_checkout(repo_root):
+        return 0
+    cfg_p = repo_root / "99-system" / "config.json"
+    if not cfg_p.exists():
+        return 0
+    try:
+        cfg = json.loads(cfg_p.read_text(encoding="utf-8"))
+    except Exception:
+        return 0
+    if not cfg.get("auto_harvest_on_sync"):
+        return 0
+    h_ns = argparse.Namespace(
+        codex=False,
+        dsh=False,
+        claude=False,
+        antigravity=False,
+        t3=False,
+        all_local=True,
+        chatgpt=None,
+        codex_dir=None,
+        dsh_dir=None,
+        claude_dir=None,
+        antigravity_dir=None,
+        t3_dir=None,
+        home_dir=home_override,
+        since_days=14,
+        dry_run=False,
+        quiet=True,
+        skip_recompile=True,
+    )
+    cmd_harvest(h_ns, repo_root)
+    return int(getattr(h_ns, "_harvested_count", 0))
+
+
 def cmd_sync(args: argparse.Namespace, repo_root: Path) -> int:
+    if not getattr(args, "no_harvest", False):
+        _maybe_auto_harvest_local(repo_root, getattr(args, "home_dir", None))
+
     print("[kkai sync] Step 1/4: Updating catalog & compiling CONTEXT.md + 00-lenses/...")
     idx_data = build_catalog_and_stats(repo_root)
     compile_hot_context(repo_root, idx_data)
@@ -8081,9 +8415,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_redact.add_argument("--in-place", action="store_true")
 
     # 14. sync, pull & undo
-    p_sync = sub.add_parser("sync", help="Secret check + compile + commit (+ zero-data-loss 3-way rebase push)")
+    p_sync = sub.add_parser("sync", help="Auto-harvest + secret check + compile + commit (+ zero-data-loss 3-way rebase push)")
     p_sync.add_argument("-m", "--message", default=None)
     p_sync.add_argument("--push", action="store_true")
+    p_sync.add_argument("--no-harvest", action="store_true", help="Skip automatic local session harvest during sync")
+    p_sync.add_argument("--home-dir", default=None, help=argparse.SUPPRESS)
     p_pull = sub.add_parser("pull", help="Pull latest remote changes and recompile kernel + lenses")
     p_pull.add_argument("--smart", action="store_true", help="Skip network pull if pulled within --max-age seconds")
     p_pull.add_argument("--force", action="store_true", help="Force network pull even with --smart")
@@ -8105,26 +8441,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_ho.add_argument("--now", default=None)
 
     # 16. log-session & harvest
-    p_log = sub.add_parser("log-session", help="Archive milestone conversation into 03-episodes/<source>/YYYY/MM/")
+    p_log = sub.add_parser("log-session", help="Archive conversation/session into 03-episodes/<source>/YYYY/MM/")
     p_log.add_argument("--source", required=True)
     p_log.add_argument("--title", required=True)
     p_log.add_argument("--session-id", default=None)
+    p_log.add_argument("--host", default=None, help="Device hostname override (auto-detected if omitted)")
     p_log.add_argument("--summary", default="")
     p_log.add_argument("--content", default="")
     p_log.add_argument("--file", default=None)
     p_log.add_argument("--now", default=None)
 
-    p_harv = sub.add_parser("harvest", help="Losslessly harvest local CLI/IDE & ChatGPT export sessions into 03-episodes/")
+    p_harv = sub.add_parser("harvest", help="Losslessly harvest local CLI/IDE/T3 & ChatGPT export sessions into 03-episodes/")
     p_harv.add_argument("--codex", action="store_true", help="Scan ~/.codex/sessions")
     p_harv.add_argument("--dsh", action="store_true", help="Scan ~/.dsh/sessions")
     p_harv.add_argument("--claude", action="store_true", help="Scan ~/.claude/projects")
     p_harv.add_argument("--antigravity", action="store_true", help="Scan ~/.gemini/antigravity/brain")
-    p_harv.add_argument("--all-local", action="store_true", help="Scan all local CLI/IDE session directories")
+    p_harv.add_argument("--t3", action="store_true", help="Scan ~/.t3/userdata/providers")
+    p_harv.add_argument("--all-local", action="store_true", help="Scan all local CLI/IDE/T3 session directories")
     p_harv.add_argument("--chatgpt", default=None, help="Path to OpenAI ChatGPT export .zip or conversations.json")
     p_harv.add_argument("--codex-dir", default=None, help="Custom codex sessions directory override")
     p_harv.add_argument("--dsh-dir", default=None, help="Custom dsh sessions directory override")
     p_harv.add_argument("--claude-dir", default=None, help="Custom claude projects directory override")
     p_harv.add_argument("--antigravity-dir", default=None, help="Custom antigravity brain directory override")
+    p_harv.add_argument("--t3-dir", default=None, help="Custom T3 providers directory override")
+    p_harv.add_argument("--home-dir", default=None, help="Home directory override for local session scanning")
     p_harv.add_argument("--since-days", type=int, default=14)
     p_harv.add_argument("--dry-run", action="store_true")
 

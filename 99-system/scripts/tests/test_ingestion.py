@@ -1510,6 +1510,167 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
         self.assertIn("Gateway App", ctx_cross)
         self.assertIn("sticky-all-models-v2", ctx_cross)
 
+    def test_20_t3_sqlite_and_acp_harvest_auto_sync_and_host_collision_guard(self) -> None:
+        import datetime as dt
+        import sqlite3
+
+        mock_home = Path(tempfile.mkdtemp(prefix="kkai_mock_t3_home_"))
+        self.addCleanup(shutil.rmtree, mock_home, True)
+        t3_providers = mock_home / ".t3" / "userdata" / "providers"
+        acp_inst = t3_providers / "antigravity" / "inst_hash_01"
+        (acp_inst / "config").mkdir(parents=True, exist_ok=True)
+        (acp_inst / "config" / "config.json").write_text(
+            json.dumps({"plugins": {"swarm": {"enabled": True}}}), encoding="utf-8"
+        )
+
+        # 1. `install --home-dir` wires `kkai-memory` into T3 Code Antigravity ACP and enables it in config.json
+        self.assertEqual(kkai_cli.main(["--repo-root", str(self.tmp_dir), "install", "--home-dir", str(mock_home)]), 0)
+        t3_plugin_rule = acp_inst / "config" / "plugins" / "kkai-memory" / "rules" / "AGENTS.md"
+        self.assertTrue(t3_plugin_rule.exists())
+        self.assertIn("T3 Code", t3_plugin_rule.read_text(encoding="utf-8"))
+        t3_cfg = json.loads((acp_inst / "config" / "config.json").read_text(encoding="utf-8"))
+        self.assertTrue(t3_cfg["plugins"]["kkai-memory"]["enabled"])
+        self.assertTrue(t3_cfg["plugins"]["swarm"]["enabled"])
+
+        # 2. T3 `statev2.sqlite` (multi-provider + subagent filtering) AND ACP `transcript.jsonl` wrapper stripping
+        db_path = mock_home / ".t3" / "userdata" / "statev2.sqlite"
+        conn = sqlite3.connect(db_path)
+        conn.execute(
+            "CREATE TABLE orchestration_v2_projection_threads ("
+            "thread_id TEXT PRIMARY KEY, project_id TEXT, title TEXT, default_provider TEXT, "
+            "runtime_mode TEXT, interaction_mode TEXT, active_provider_thread_id TEXT, "
+            "created_at TEXT, updated_at TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT)"
+        )
+        conn.execute(
+            "CREATE TABLE orchestration_v2_projection_messages ("
+            "message_id TEXT PRIMARY KEY, thread_id TEXT, run_id TEXT, node_id TEXT, "
+            "role TEXT, streaming INTEGER, created_at TEXT, updated_at TEXT, payload_json TEXT)"
+        )
+        recent_iso = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        conn.execute(
+            "INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                "th-main-01", "p1", "New API 亲和性负载均衡设计", "codex", "full-access", "default",
+                "prov-codex-9988aabb", "2026-11-20T08:00:00Z", recent_iso, None, None, json.dumps({"lineage": {}}),
+            ),
+        )
+        conn.execute(
+            "INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                "th-sub-02", "p1", "Subagent Helper", "codex", "full-access", "default",
+                "prov-sub-1122ccdd", "2026-11-26T09:00:00Z", recent_iso, None, None,
+                json.dumps({"lineage": {"relationshipToParent": "subagent"}}),
+            ),
+        )
+        conn.execute(
+            "INSERT INTO orchestration_v2_projection_messages VALUES (?,?,?,?,?,?,?,?,?)",
+            (
+                "m1", "th-main-01", "r1", "n1", "user", 0, "2026-11-20T08:00:01Z", "2026-11-20T08:00:01Z",
+                json.dumps({"createdBy": "user", "text": "研究一下 New API 怎么防止同一个会话来回跳号？"}),
+            ),
+        )
+        conn.execute(
+            "INSERT INTO orchestration_v2_projection_messages VALUES (?,?,?,?,?,?,?,?,?)",
+            (
+                "m2", "th-main-01", "r1", "n1", "assistant", 0, "2026-11-20T08:00:15Z", "2026-11-20T08:00:15Z",
+                json.dumps({"text": "启用基于 prompt_cache_key 的渠道亲和性 sticky 规则即可稳定绑定。"}),
+            ),
+        )
+        conn.execute(
+            "INSERT INTO orchestration_v2_projection_messages VALUES (?,?,?,?,?,?,?,?,?)",
+            (
+                "m3", "th-sub-02", "r2", "n2", "user", 0, "2026-11-26T09:00:01Z", "2026-11-26T09:00:01Z",
+                json.dumps({"createdBy": "user", "text": "SUBAGENT_NOISE_SHOULD_NOT_ARCHIVE"}),
+            ),
+        )
+        conn.execute(
+            "INSERT INTO orchestration_v2_projection_messages VALUES (?,?,?,?,?,?,?,?,?)",
+            (
+                "m4", "th-sub-02", "r2", "n2", "assistant", 0, "2026-11-26T09:00:05Z", "2026-11-26T09:00:05Z",
+                json.dumps({"text": "Subagent output"}),
+            ),
+        )
+        conn.commit()
+        conn.close()
+
+        # Also add an Antigravity ACP transcript.jsonl with lowercase <t3_code_instructions> + <user_request> + <runtime_info>
+        acp_log = acp_inst / "antigravity-acp" / "brain" / "66cad360-c507-4a5f-94c5-8ddbaf256ee9" / ".system_generated" / "logs" / "transcript.jsonl"
+        acp_log.parent.mkdir(parents=True, exist_ok=True)
+        wrapped_prompt = (
+            "<t3_code_instructions>\n## T3 Code interaction mode: Default\nInternal system wrapper\n</t3_code_instructions>\n\n"
+            "<user_request>\n我现在有什么在进行中的项目\n</user_request>"
+            "<runtime_info>In case you're asked: running in T3 Code</runtime_info>"
+        )
+        acp_lines = [
+            json.dumps({"type": "USER_INPUT", "source": "USER_EXPLICIT", "timestamp": "2026-11-20T04:00:00Z", "content": wrapped_prompt}, ensure_ascii=False),
+            json.dumps({"type": "PLANNER_RESPONSE", "timestamp": "2026-11-20T04:00:10Z", "content": "当前活跃项目包括网关优化与记忆中枢。"}, ensure_ascii=False),
+        ]
+        acp_log.write_text("\n".join(acp_lines) + "\n", encoding="utf-8")
+
+        # Enable `auto_harvest_on_sync` in config.json and run `sync --home-dir <mock_home>`
+        subprocess.run(["git", "init", "-b", "main"], cwd=self.tmp_dir, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=self.tmp_dir, check=True)
+        subprocess.run(["git", "config", "user.email", "test@kkai.local"], cwd=self.tmp_dir, check=True)
+        cfg_p = self.tmp_dir / "99-system" / "config.json"
+        cfg_p.parent.mkdir(parents=True, exist_ok=True)
+        cfg_obj = json.loads(cfg_p.read_text(encoding="utf-8")) if cfg_p.exists() else {}
+        cfg_obj["auto_harvest_on_sync"] = True
+        cfg_p.write_text(json.dumps(cfg_obj, indent=2) + "\n", encoding="utf-8")
+
+        self.assertEqual(
+            kkai_cli.main(["--repo-root", str(self.tmp_dir), "sync", "--home-dir", str(mock_home), "-m", "auto harvest test"]),
+            0,
+        )
+        t3_eps = sorted((self.tmp_dir / "03-episodes" / "t3-code").rglob("*.md"))
+        self.assertEqual(len(t3_eps), 2)
+        combined_t3 = "\n".join(p.read_text(encoding="utf-8") for p in t3_eps)
+        self.assertNotIn("t3_code_instructions", combined_t3)
+        self.assertNotIn("runtime_info", combined_t3)
+        self.assertNotIn("SUBAGENT_NOISE_SHOULD_NOT_ARCHIVE", combined_t3)
+        self.assertIn("我现在有什么在进行中的项目", combined_t3)
+        self.assertIn("New API 亲和性负载均衡设计", combined_t3)
+
+        # 3. Multi-day session continuation: appending a later turn on 2026-11-27 updates the 2026-11-20 episode IN-PLACE!
+        acp_lines.append(
+            json.dumps({"type": "USER_INPUT", "source": "USER_EXPLICIT", "timestamp": "2026-11-27T01:00:00Z", "content": "<user_request>再补充一条跟进结论</user_request>"}, ensure_ascii=False)
+        )
+        acp_lines.append(
+            json.dumps({"type": "PLANNER_RESPONSE", "timestamp": "2026-11-27T01:00:08Z", "content": "已补充落盘并同步。"}, ensure_ascii=False)
+        )
+        acp_log.write_text("\n".join(acp_lines) + "\n", encoding="utf-8")
+        self.assertEqual(
+            kkai_cli.main(["--repo-root", str(self.tmp_dir), "harvest", "--t3", "--home-dir", str(mock_home), "--since-days", "30"]),
+            0,
+        )
+        t3_eps_after = sorted((self.tmp_dir / "03-episodes" / "t3-code").rglob("*.md"))
+        self.assertEqual(len(t3_eps_after), 2)
+        acp_ep = [p for p in t3_eps_after if p.name.endswith("_af256ee9.md")][0]
+        self.assertTrue(acp_ep.name.startswith("2026-11-20_"))
+        self.assertIn("再补充一条跟进结论", acp_ep.read_text(encoding="utf-8"))
+
+        # 4. Multi-device collision guard: manual `log-session` with identical source + title + date on MacBook vs Mac mini
+        self.assertEqual(
+            kkai_cli.main([
+                "--repo-root", str(self.tmp_dir), "log-session", "--source", "antigravity",
+                "--host", "macbook-air", "--title", "架构巡检复盘", "--summary", "MacBook 侧巡检记录",
+                "--now", "2026-11-27T09:00:00+08:00",
+            ]),
+            0,
+        )
+        self.assertEqual(
+            kkai_cli.main([
+                "--repo-root", str(self.tmp_dir), "log-session", "--source", "antigravity",
+                "--host", "mac-mini", "--title", "架构巡检复盘", "--summary", "Mac mini 侧巡检记录",
+                "--now", "2026-11-27T10:00:00+08:00",
+            ]),
+            0,
+        )
+        ag_eps = sorted((self.tmp_dir / "03-episodes" / "antigravity").rglob("*.md"))
+        self.assertEqual(len(ag_eps), 2)
+        ag_combined = "\n".join(p.read_text(encoding="utf-8") for p in ag_eps)
+        self.assertIn('host: "macbook-air"', ag_combined)
+        self.assertIn('host: "mac-mini"', ag_combined)
+
 
 if __name__ == "__main__":
     unittest.main()
