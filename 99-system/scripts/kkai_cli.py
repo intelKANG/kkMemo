@@ -6452,6 +6452,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         cfg.setdefault("handoff_immunity_floor", DEFAULT_HANDOFF_IMMUNITY_FLOOR)
         cfg.setdefault("project_immunity_floor", DEFAULT_PROJECT_IMMUNITY_FLOOR)
         cfg.setdefault("custom_scopes", [])
+        cfg.setdefault("auto_harvest_on_sync", True)
         config_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     if user_name or github_repo:
@@ -6692,7 +6693,8 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
     # Auto-register ONLY genuinely existing local agents into `Connected Agents` entity roster
     if (cfg.get("owner_name") or user_name or github_repo) and not explicit_home:
         cfg["auto_harvest_on_sync"] = True
-        cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        config_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         host_slug = _get_local_host_slug()
 
         auto_slots: List[str] = []
