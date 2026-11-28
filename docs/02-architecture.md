@@ -1,119 +1,128 @@
-# 四分区存储、视图裁剪与生命周期管理
+# Four-Zone Storage, View Budgets & Lifecycle Management
 
-> 返回总览：[`../README.md`](../README.md)
+**English** | [简体中文](./zh-CN/02-architecture.md)
 
-## 1. 四分区目录结构与派生索引
+← Back to Overview: [README.md](../README.md) · Related: [Secret Redaction & Permission Boundaries](./01-security.md) · [Multi-Device Sync & Session Harvesting](./03-sync-and-harvest.md)
 
-`kkMemo` 将个人与项目记忆按读写频率和可信度拆分为四个纯 Markdown 数据分区，并由编译器自动维护只读视图与检索索引：
+---
+
+## 1. Four-Zone Layout & Derived Indexes
+
+`kkMemo` separates personal and project memory into four plain-Markdown zones based on mutation frequency and trust level, backed by compiler-generated read-only views and local search indexes:
 
 ```text
 kkMemo/
-├── CONTEXT.md                 # 自动编译：全局入口视图 (<= 90 行)
-├── 00-lenses/                 # 自动编译：按领域、细分专题与角色裁剪的静态视图
-├── 01-state/                  # 分区一：当前事实、原子槽位与跨端交接台账
-├── 02-playbooks/              # 分区二：任务手册、输出规范、架构决策与排障经验
-├── 03-episodes/               # 分区三：不可变历史会话原稿与过期收件箱冷归档
-├── 04-inbox/                  # 分区四：待审纠偏草稿与外部不可信内容隔离区
-└── 99-system/                 # 引擎脚本、配置文件、catalog.jsonl 与本地 FTS5 索引
+├── CONTEXT.md                 # Compiled: global entry view (<= 90 lines)
+├── 00-lenses/                 # Compiled: scope, topic, and role-tailored static views
+├── 01-state/                  # Zone 1: active facts, atomic slots, and cross-tool handoffs
+├── 02-playbooks/              # Zone 2: task handbooks, rules, ADRs, and troubleshooting notes
+├── 03-episodes/               # Zone 3: immutable session transcripts and expired inbox archive
+├── 04-inbox/                  # Zone 4: pending rule drafts and untrusted content quarantine
+└── 99-system/                 # Engine scripts, config.json, catalog.jsonl, and local FTS5 DB
 ```
 
-### 四个核心数据分区
+### The Four Data Zones
 
-- **`01-state/`（当前状态与原子事实槽位）**：记录随现实进展原地更新的活跃事实，包含个人画像与长期目标（`profile.md`）、设备与服务器实体（`entities.md`）、跨工具工作交接与待办（`handoff.md`）、后台定时任务独占锁（`automations.md`）以及长期项目档案（`projects/<slug>.md`）。项目与实体内置**原子事实槽位（Atomic Fact Slots）**表格，支持通过 `./kkmemo slot <slug> --set k=v` 独立更新工作区路径、端口、分支等精确参数而不改动正文，并在文末自动维护双时态演进记录（`valid_from` / `valid_until`）。
-- **`02-playbooks/`（任务手册与经验沉淀）**：存放跨项目复用的方法论与历史决策，包括持续迭代的任务手册与规范（`sop` / `playbook` / `rule`）、编号架构决策记录（`adr-NNN-<slug>.md`）以及单次排障笔记（`insight`）。
-- **`03-episodes/`（不可变历史会话归档）**：按 `<source>/YYYY/MM/` 存放从各客户端回收并脱敏的完整对话原稿，以及从收件箱淘汰或超期归档的记录（`expired-inbox/`）。该目录只追加不覆盖，仅作为本地全文检索的数据源，绝不直接加载进常规启动上下文。
-- **`04-inbox/`（收件箱缓冲与安全隔离）**：暂存对话中顺手捕获的风格纠偏草稿、未经确认的主观偏好候选、未知目录进度脉冲，以及标记 `--untrusted` 的外部隔离内容。相似主题重复入箱会自动合并并累加提及次数（`mentions`，内置 6 小时冷却期以防多实例群聊重复计数）。
+- **`01-state/` (Current State & Atomic Fact Slots)**: Tracks live facts updated in place as work progresses, including personal profile and long-term goals (`profile.md`), hardware/server entities (`entities.md`), cross-tool workstream handoffs and tasks (`handoff.md`), exclusive background job locks (`automations.md`), and project cards (`projects/<slug>.md`). Projects and entities embed **Atomic Fact Slots** tables so `./kkmemo slot <slug> --set k=v` updates exact parameters (workspace path, port, active branch) without rewriting narrative prose, while recording bi-temporal transitions (`valid_from` / `valid_until`) at the bottom.
+- **`02-playbooks/` (Task Handbooks & Decisions)**: Stores reusable procedures and architectural history, including iterative handbooks and rules (`sop` / `playbook` / `rule`), numbered Architecture Decision Records (`adr-NNN-<slug>.md`), and one-off troubleshooting notes (`insight`).
+- **`03-episodes/` (Immutable Session Transcripts)**: Archives redacted full transcripts harvested from local clients under `<source>/YYYY/MM/` plus retired inbox drafts (`expired-inbox/`). Append-only and excluded from startup context views; queried on demand via local full-text search.
+- **`04-inbox/` (Draft Buffer & Quarantine)**: Holds candidate preferences, style corrections captured mid-session, unmatched directory pulses, and external items flagged `--untrusted`. Repeated captures of the same topic merge automatically and increment `mentions` (with a 6-hour cooldown to prevent multi-bot chat duplication).
 
-### 派生视图（`00-lenses/`）与结构化目录（`99-system/catalog.jsonl`）
+### Derived Views (`00-lenses/`) & Structured Catalog (`99-system/catalog.jsonl`)
 
-- **`00-lenses/` 与 `CONTEXT.md`**：纯派生只读文件，由 `./kkmemo compile` 在每次状态变更或同步时自动重编；执行多端拉取合并前会自动重置派生文件并在合并后重算，避免无意义的视图合并冲突。
-- **`99-system/catalog.jsonl`**：按行记录全仓文档的 ID、路径、分区、领域、时间戳、摘要、双向链接（`[[wikilink]]`）及实体过期引用（`stale_refs`）。当云端容器使用 Git `sparse-checkout` 跳过 `03-episodes/` 大体积正文时，编译器会自动保留 `catalog.jsonl` 中未检出的历史会话元数据，确保轻量环境下统计与摘要检索依然完整。
+- **`00-lenses/` & `CONTEXT.md`**: Read-only compiler outputs rebuilt by `./kkmemo compile` after state updates or syncs. Before multi-device rebase merges, derived files are reset and deterministically recompiled afterward to eliminate view merge conflicts.
+- **`99-system/catalog.jsonl`**: Line-delimited JSON index recording every document's ID, path, layer, scope, timestamps, summary, `[[wikilink]]` edges, and upstream entity staleness (`stale_refs`). When cloud containers use Git `sparse-checkout` to omit bulky `03-episodes/` files, the compiler preserves catalog entries for non-materialized transcripts so episode counts and metadata search remain intact.
 
 ---
 
-## 2. 按角色与目录裁剪的视图行数预算
+## 2. Role & Directory View Line Budgets
 
-不同形态的 AI 对上下文广度与深度的需求不同。编译器为每类入口设定了严格的行数硬上限：
+Different AI environments require different context slices. The compiler enforces hard line caps across every entry point:
 
-| 视图文件 / 命令入口 | 行数上限 | 适用端与裁剪策略 |
+| View File / CLI Entry | Line Cap | Target Client & Cropping Strategy |
 | :--- | :---: | :--- |
-| `CONTEXT.md` | `<= 90` 行 | **全局路由入口**：汇总分区水位、外出免打扰横幅、高频待审候选、个人画像摘要、近期交接事项与非空领域索引表。 |
-| `./kkmemo context --cwd "$PWD"` | `<= 160` 行 | **桌面端目录聚焦视图**（`interactive`）：自动将 `$PWD` 与项目/实体的路径槽位匹配（支持跨设备不同系统用户名路径折算），拼装全局摘要、当前项目原子槽位与对应领域视图，并在开发/运维目录下隐去后台定时锁等无关信息。 |
-| `00-lenses/<scope>.md` | `<= 150` 行 | **单领域 / 专题视图**：仅展示该领域下的交接事项、实体槽位、活跃项目与手册列表；无有效条目的空域自动隐藏。 |
-| `00-lenses/advisor.md` | `<= 180` 行 | **网页与移动端参谋全景**（`advisor`）：面向 ChatGPT、Claude 网页端连接器单跳读取，聚合画像、活跃项目与核心手册要点，剥离底层运维巡检锁噪音。 |
-| `00-lenses/steward.md` | `<= 240` 行 | **常驻 Agent 执勤全景**（`autonomous`）：汇总后台自动化任务锁、待办催办状态、基础设施实体槽位与活跃项目全景。 |
-| `./kkmemo context --mode cron` | `<= 50` 行 | **定时心跳极简切片**（`cron`）：仅供高频定时任务读取，只输出免打扰状态、当前 Agent 认领的运行中任务、可提醒待办与运维关键槽位。 |
+| `CONTEXT.md` | `<= 90` lines | **Global router**: zone counts, `[AWAY]` banner, high-mention inbox candidates, profile summary, recent handoffs, and non-empty scope directory table. |
+| `./kkmemo context --cwd "$PWD"` | `<= 160` lines | **Desktop directory-focused view** (`interactive`): matches `$PWD` against project/entity path slots (normalizing OS usernames across machines), combining global summary, active project slots, and the matched scope lens while hiding background cron lock noise in `dev`/`ops` directories. |
+| `00-lenses/<scope>.md` | `<= 150` lines | **Scope / topic lens**: shows handoffs, entity slots, active projects, and handbooks for a single scope; empty scopes are omitted automatically. |
+| `00-lenses/advisor.md` | `<= 180` lines | **Web & mobile advisor view** (`advisor`): single-read panorama for ChatGPT or Claude web connectors, aggregating profile, active projects, and key handbooks without operational lock noise. |
+| `00-lenses/steward.md` | `<= 240` lines | **24/7 autonomous steward view** (`autonomous`): combines exclusive automation locks, task nudge state, infrastructure entity slots, and active projects. |
+| `./kkmemo context --mode cron` | `<= 50` lines | **Heartbeat slice** (`cron`): minimal output for high-frequency scheduled runs—`[AWAY]` status, tasks owned by the calling agent, nudgeable tasks, and critical `ops` slots. |
 
-### 为什么归档数千场历史对话后上下文依然轻快
+### Why Context Stays Bounded After Thousands of Archived Sessions
 
-1. **冷热物理分流**：`03-episodes/` 中的原始对话冷档完全隔离在启动视图之外，日常加载只读取结构化状态与手册摘要；历史细节仅在调用 `./kkmemo search` 时通过本地索引按需检索。
-2. **多档阶梯自适应压缩**：编译器在生成 `CONTEXT.md`、`advisor.md`、`steward.md` 及各领域视图时内置多级配额阶梯。随着项目与手册增多，编译器会自动逐级收敛单篇正文的展开行数，并将超出配额的条目折叠为带文件路径的紧凑索引行，使任意规模记忆库的启动上下文体积始终恒定。
-
----
-
-## 3. 九大标准领域、同义词归一与细分专题自动生成
-
-### 9 个标准种子领域（Canonical Scopes）
-
-所有项目、实体与手册默认归入以下 9 个标准领域之一（也可通过 `--new-scope` 或 `99-system/config.json` 的 `custom_scopes` 显式扩展）：
-
-- `dev`（软件、硬件与 AI 开发） · `ops`（服务器、网络与基础设施运维） · `work`（职场、业务与客户协作）
-- `wealth`（财务、投资与税务） · `creator`（写作、摄影、音视频与设计） · `learning`（阅读、课程与学术研究）
-- `health`（医疗、运动与作息） · `life`（家庭、出行与日常事务） · `general`（未归类通用事项）
-
-### 同义词归一与细分专题视图派生（`>= 3` 篇自动成册）
-
-- **中英文同义词自动归一**：写入时若传入细分别名（如 `coding`、`frontend`、`编程` 归入 `dev`；`docker`、`nas`、`容器` 归入 `ops`；`finance`、`理财` 归入 `wealth`；`video`、`写作` 归入 `creator`），引擎会自动将其归一化为标准领域，同时把原始词保留进文档的 `topic_tags` 标签列表中，避免目录因近义词而碎片化。
-- **细分专题自动生成视图**：当任意非预设的细分主题或自定义领域标签在活跃项目与手册中累计达到 **`>= 3` 篇** 时，编译器会自动生成独立的专题视图 `00-lenses/<topic>.md`（`<= 150` 行）——此前暂存于 `general` 域下的自定义主题（如 `rust`）会自动升格归拢至该专题域，而已归一至标准领域的同义细分标签（如 `creator` 下的 `photography`）也会同步派生专属专题视图。
+1. **Hot/cold storage separation**: Raw transcripts in `03-episodes/` never enter startup views. Daily context loads only structured state and handbook summaries, while historical transcripts are queried on demand via `./kkmemo search`.
+2. **Multi-step adaptive quota compression**: When compiling `CONTEXT.md`, `advisor.md`, `steward.md`, and scope lenses, the compiler steps down per-document excerpt quotas as project and handbook counts grow, folding overflow entries into single-line path references so startup context size stays constant regardless of repository age.
 
 ---
 
-## 4. 任务手册置顶、篇幅治理与收件箱盘点流转
+## 3. Canonical Scopes, Synonym Normalization & Multilingual Support
 
-- **任务手册优先于单次排障笔记**：在 `00-lenses/` 与 `advisor.md` 中，`02-playbooks/` 的文档按复用价值分层排序——任务手册、规则与架构决策（`sop`、`playbook`、`rule`、`adr`）固定排在单次排障记录（`insight`）之前，同层内再按最近更新时间排序，确保高频规范不会被偶发排障记录挤出视图。
-- **`320` 行软性整合提示**：单篇手册超过 `320` 行时，写入回显与 `./kkmemo consolidate` 巡检报告会给出非阻断提示，建议后续通过 `--mode upsert` 合并重复条款、保持单册精炼可读。
-- **收件箱盘点与并册工作流**：当 `04-inbox/` 待审条目达到 `3` 条或最老条目满 `7` 天时，`CONTEXT.md` 会出现盘点提示。可通过以下命令完成审阅、并入既有手册或清理：
+### 9 Canonical Seed Scopes
+
+Projects, entities, and handbooks map to one of 9 default scopes (extensible via `--new-scope` or `custom_scopes` in `99-system/config.json`):
+
+- `dev` (software, hardware & AI engineering) · `ops` (servers, networking & infrastructure) · `work` (career, business & client delivery)
+- `wealth` (finance, investing & tax) · `creator` (writing, photography, media & design) · `learning` (reading, courses & research)
+- `health` (medical, fitness & sleep) · `life` (family, travel & daily logistics) · `general` (uncategorized items)
+
+### Synonym Normalization & Automatic Topic Lenses (`>= 3` Items)
+
+- **Bilingual synonym normalization**: Granular aliases passed at write time (e.g., `coding`, `frontend`, `编程` -> `dev`; `docker`, `nas`, `容器` -> `ops`; `finance`, `理财` -> `wealth`; `video`, `写作` -> `creator`) normalize to their canonical scope while preserving the original term in `topic_tags`, preventing scope fragmentation.
+- **Automatic sub-topic lens generation**: Once any non-preset sub-topic or custom scope tag reaches **`>= 3` active projects/handbooks**, the compiler generates a dedicated `00-lenses/<topic>.md` (`<= 150` lines)—promoting custom topics previously parked under `general` (such as `rust`) and spawning specialized sub-topic lenses for normalized tags (such as `photography` under `creator`).
+
+### Multilingual Skeleton & Unicode Slugs (`config.json` `"language"`)
+
+- **Language configuration & bilingual structural parser**: `"language"` in `99-system/config.json` sets the vault's working language (default `"auto"`; configured during `./kkmemo install --lang <lang>` or via the first-run interactive selector for `en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `es`, `fr`, `de`, or any custom language label). Section and table parsers in `kkmemo_cli.py` accept both English and Chinese structural headers (`Atomic Fact Slots` / `核心事实槽位`, `Bi-Temporal History` / `历史演进记录`, etc.). For languages other than plain `en` or `zh-CN` (such as `日本語`, `한국어`, or `Español`), structural headers stay parser-safe while compiled views (`CONTEXT.md`, `00-lenses/advisor.md`, `00-lenses/steward.md`) and client hooks inject a top `Preferred Language` rule instructing connected AI tools to write memory content and replies in the chosen language.
+- **Unicode `slugify`**: Document and project slug generation preserves accented Latin letters (`Español`, `Français`, `Deutsch`), CJK ideographs, Japanese Hiragana/Katakana, and Korean Hangul instead of stripping non-ASCII titles to empty slugs.
+
+---
+
+## 4. Handbook Ranking, Length Governance & Inbox Triage
+
+- **Handbooks ranked ahead of one-off notes**: Inside `00-lenses/` and `advisor.md`, `02-playbooks/` entries sort by reuse tier—handbooks, rules, and architecture decisions (`sop`, `playbook`, `rule`, `adr`) always precede one-off troubleshooting notes (`insight`), ordered by recency within each tier so durable standards are never pushed out by transient debugging notes.
+- **`320`-line soft consolidation hint**: When a handbook exceeds `320` lines, write output and `./kkmemo consolidate` emit a non-blocking hint suggesting `--mode upsert` consolidation to keep individual handbooks concise.
+- **Inbox triage & handbook merge workflow**: `CONTEXT.md` surfaces a triage reminder once `04-inbox/` reaches `3` pending items or the oldest draft reaches `7` days:
 
 ```bash
-# 1. 查看待审清单（展示序号、类型、领域、共振次数、驻留天数与目标路径）
+# 1. Inspect numbered drafts (type, scope, mentions, age in days, and file path)
 ./kkmemo inbox list
 
-# 2. 将第 1 号候选追加并入既有手册（02-playbooks/writing-guide.md），也可改用 --mode upsert 原地整合
+# 2. Append candidate #1 into an existing handbook (02-playbooks/writing-guide.md), or use --mode upsert
 ./kkmemo promote 1 --slug writing-guide --mode append
 
-# 3. 丢弃第 2 号无效草稿（自动归档至 03-episodes/expired-inbox/ 留存备查）
+# 3. Drop candidate #2 (archived under 03-episodes/expired-inbox/ for auditability)
 ./kkmemo inbox drop 2
 ```
 
 ---
 
-## 5. 冷却归档策略、方案退役与全文检索评分
+## 5. Cooling Policies, Retirement & Full-Text Search Scoring
 
-### 时间冷却与休假保底豁免（Vacation-Safe Cooling）
+### Vacation-Safe Cooling (TTL + Immunity Floor)
 
-为兼顾「日常自动折叠过期上下文」与「长假停工后不丢失核心现场」，冷却引擎采用**时间阈值（TTL）+ 活跃排名保底（Immunity Floor）**双重判定（参数可在 `99-system/config.json` 自定义）：
+To fold stale items during active work without wiping context after an extended break, cooling combines **time-to-live (TTL) thresholds** with an **activity rank immunity floor** (configurable in `99-system/config.json`):
 
-| 治理对象 | 默认冷却阈值 | 休假保底豁免（永不因时间衰减冷却） | 超期处理方式 |
+| Target | Default TTL | Vacation Immunity Floor (Never Cooled by Age) | Post-TTL Behavior |
 | :--- | :---: | :---: | :--- |
-| **交接事项** (`01-state/handoff.md`) | `45` 天 | 最近更新的 **`Top-3`** 事项 | 排名第 4 及以后且超 `45` 天未触碰的事项折叠为单行休眠提示；再次更新即自动唤醒；已过 `expires` 日期的短期任务自动清除。 |
-| **项目档案** (`01-state/projects/`) | `90` 天 | 最近更新的 **`Top-2`** 项目 | 排名第 3 及以后且超 `90` 天未更新的项目移入域视图底部的休眠项目表，原文件与槽位完整保留。 |
-| **收件箱候选** (`04-inbox/`) | `60` 天 | 提及次数 `mentions >= 2` 的高频候选 | 执行 `./kkmemo consolidate` 时，超 `60` 天且仅单次提及的草稿标记 `status: archived` 并移入 `03-episodes/expired-inbox/`。 |
+| **Workstream handoffs** (`01-state/handoff.md`) | `45` days | **`Top-3`** most recently updated items | Rank 4+ items untouched for `> 45` days fold into a single dormant summary line and wake automatically on next update; tasks past `expires` are evicted. |
+| **Project cards** (`01-state/projects/`) | `90` days | **`Top-2`** most recently updated projects | Rank 3+ projects untouched for `> 90` days move to the dormant projects table at the bottom of scope lenses with all files and slots preserved. |
+| **Inbox drafts** (`04-inbox/`) | `60` days | Drafts with `mentions >= 2` | During `./kkmemo consolidate`, single-mention drafts older than `60` days are marked `status: archived` and moved to `03-episodes/expired-inbox/`. |
 
-### 旧方案退役（`supersede`）与关联实体预警（`STALE_REF`）
+### Document Retirement (`supersede`) & Entity Staleness Alerts (`STALE_REF`)
 
-- **方案退役**：当旧规范或架构决策被新方案替代时，执行 `./kkmemo supersede <path> --by <new-doc> --reason "..."` 将其状态更新为 `superseded`（记录失效日期 `valid_until`），立即从 `CONTEXT.md` 与 `00-lenses/` 活跃视图中移除，但完整保留在检索索引中以供历史查证。
-- **实体变更级联预警**：若项目或手册通过 `[[entity]]` 引用了某台服务器或基础设施实体，当该实体槽位发生变更后，旧于该时间戳的引用文档会自动标出 `STALE_REF` 预警；人工或 Agent 核对参数无误后运行 `./kkmemo touch <path>` 即可清除预警。
+- **Retiring superseded docs**: `./kkmemo supersede <path> --by <new-doc> --reason "..."` marks an outdated handbook or ADR `superseded` (setting `valid_until`), removing it immediately from `CONTEXT.md` and `00-lenses/` while keeping it searchable for historical context.
+- **Cascading entity alerts**: When a project or handbook references an infrastructure entity via `[[entity]]` and that entity's slots are updated later, older referencing documents are flagged `STALE_REF` until verified and cleared with `./kkmemo touch <path>`.
 
-### SQLite FTS5 中文双字切分与分层检索加权
+### Multilingual SQLite FTS5 Indexing & Layer-Weighted Scoring
 
-`./kkmemo search` 基于 Python 标准库内置的 SQLite `FTS5` 引擎构建离线全文索引（`99-system/.kkmemo_fts.db`）：
+`./kkmemo search` builds a local offline index (`99-system/.kkmemo_fts.db`) on Python's built-in SQLite `FTS5` engine:
 
-- **零依赖中文双字切分（CJK 2-Gram）**：入库分词时对连续中文文本自动提取相邻双字词元（2-gram）并辅以单字兜底，同时支持英文/数字词元前缀匹配（`prefix*`）；查询时自动剥离「帮我查一下之前关于……的记忆」等口语包裹词，无需安装第三方分词组件即可精准命中中英混排术语。
-- **现行状态优先的分层评分**：单条结果的综合得分由 **字段加权 BM25**（标题权重 `12.0` > 标签 `6.0` > 摘要 `4.0` > 正文 `2.0`）、**查询词覆盖率与原短语命中加分**，以及 **存储分层调节分** 叠加而成：
-  - 现行活跃状态（`01-state/`）：**`+32`**
-  - 现行任务手册与决策（`02-playbooks/`）：**`+22`**
-  - 待审收件箱草稿（`04-inbox/`）：**`+4`**
-  - 历史会话原稿（`03-episodes/`）：**`+0`**（结果自动标注 `[历史冷档·现行参数以01-state为准]`）
-  - 已退役或归档文档（`superseded` / `archived` / `deprecated` / `completed`）：**`-35`**（结果标注 `[已退役]`）
+- **Zero-dependency CJK / Kana / Hangul 2-gram + Latin prefix tokenization**: At index time, contiguous runs of CJK Unified & Extension-A ideographs (`U+3400`–`U+4DBF`, `U+4E00`–`U+9FFF`), Japanese Hiragana/Katakana (`U+3040`–`U+30FF`), and Korean Hangul (`U+AC00`–`U+D7AF`) are tokenized into overlapping 2-grams with single-character fallback alongside Unicode Latin/alphanumeric prefix matching (`prefix*`). Conversational query wrappers (in English and Chinese) are stripped automatically.
+- **Layer-weighted ranking**: Each result's score combines **field-weighted BM25** (title `12.0` > tags `6.0` > summary `4.0` > body `2.0`), **query-term coverage and exact-phrase bonuses**, and a **storage-layer adjustment**:
+  - Active state (`01-state/`): **`+32`**
+  - Active handbooks & ADRs (`02-playbooks/`): **`+22`**
+  - Pending inbox drafts (`04-inbox/`): **`+4`**
+  - Historical session transcripts (`03-episodes/`): **`+0`** (labeled as cold archive; defer to `01-state/` for current parameters)
+  - Retired or archived docs (`superseded` / `archived` / `deprecated` / `completed`): **`-35`** (labeled retired)
 
-通过这一分值梯度，即便仓库中积累了数千篇历史聊天记录或已废弃的旧版方案，检索同名项目或参数时，现行有效的 `01-state/` 槽位与 `02-playbooks/` 手册也会排在历史记录与退役文档之前。
+This scoring gradient ensures live `01-state/` slots and current `02-playbooks/` handbooks consistently rank ahead of historical chat transcripts and retired designs.

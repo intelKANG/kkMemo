@@ -1,40 +1,48 @@
-# kkMemo — 跨 AI 统一记忆中枢
+# kkMemo — Unified Cross-AI Memory Hub
 
-> 基于纯文本 Markdown 与个人私有 GitHub 仓库的跨客户端长期记忆系统 · 零第三方依赖 · 零订阅费用 · 数据完全自主可控
+[![Release](https://img.shields.io/github/v/release/intelKANG/kkMemo?label=release&color=blue)](https://github.com/intelKANG/kkMemo/releases)
+![Python](https://img.shields.io/badge/python-3.9%2B%20%7C%20zero--deps-3776AB)
+![MCP](https://img.shields.io/badge/MCP-12%20native%20tools-00A67E)
+![i18n](https://img.shields.io/badge/i18n-EN%20%7C%20%E4%B8%AD%E6%96%87%20%7C%20JA%20%7C%20KO%20%7C%20Any-6F42C1)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
+
+**English** | [简体中文](./README.zh-CN.md)
+
+> Plain-text Markdown & private GitHub long-term memory across AI tools · Zero third-party dependencies · Zero subscription fees · Full data ownership
 >
-> **快速导航**：[系统介绍](#1-系统介绍) · [核心特点](#2-核心特点) · [功能概览](#3-功能概览) · [安装与日常使用](#4-安装与日常使用) · [专题文档与支持客户端](#5-专题文档与支持客户端)
+> **Quick Navigation**: [Overview](#1-overview) · [Key Features](#2-key-features) · [Capabilities](#3-capabilities) · [Installation & Daily Usage](#4-installation--daily-usage) · [Documentation, Supported Clients & FAQ](#5-documentation-supported-clients--faq)
 
 ---
 
-## 1. 系统介绍
+## 1. Overview
 
-在网页或移动端（如 `ChatGPT`）梳理好的方案与协作偏好，切回桌面开发工具（如 `Claude Code` 或 `Cursor`）时往往需要重新交代背景；日常积累的写作、设计、排障与代码规范分散在各个客户端内部，换用工具便无法延续。
+Architectural decisions, project parameters, and collaboration preferences refined in web or mobile chats (such as `ChatGPT`) rarely carry over when you switch back to desktop coding agents (such as `Claude Code` or `Cursor`). Recurring workflows, debugging lessons, and domain conventions end up fragmented across isolated client histories and tool-specific prompt files.
 
-**kkMemo** 将跨工具共享的用户画像、项目状态、任务手册与历史对话统一存储为结构化 Markdown 文件，并通过你自己的私有 GitHub 仓库在桌面端、网页端与后台常驻 Agent 之间同步。系统仅依赖 Python 3 标准库与 Git，无外部数据库依赖，无订阅费用，全部记忆数据完整保存在个人私有仓库中。
+**kkMemo** stores shared user profiles, project state slots, reusable task handbooks, and full conversation archives as structured Markdown files synced through your own private GitHub repository across desktop tools, web interfaces, and optional 24/7 agents. The engine relies solely on the Python 3.9+ standard library and Git—no external databases, no cloud subscriptions, and every memory file stays under your control in your private repository.
 
 ```mermaid
 flowchart LR
-    subgraph Clients["多端接入"]
-        IDE["桌面端工具<br/>如 Claude Code · Cursor"]
-        WEB["网页与移动端<br/>如 ChatGPT · Claude Web"]
-        BOT["常驻 Agent（可选）<br/>如 OpenClaw · Muse"]
+    subgraph Clients["Connected Clients"]
+        IDE["Desktop Tools<br/>e.g. Claude Code · Cursor"]
+        WEB["Web & Mobile<br/>e.g. ChatGPT · Claude Web"]
+        BOT["24/7 Agents (Optional)<br/>e.g. OpenClaw · Muse"]
     end
 
-    ENG["kkmemo 引擎<br/>CLI · MCP · redact.py"]
+    ENG["kkMemo Engine<br/>CLI · 12-Tool MCP · redact.py"]
 
-    subgraph Storage["Markdown 四分区存储"]
-        Z1["01-state/<br/>个人画像 · 实体与项目槽位 · 事项交接"]
-        Z2["02-playbooks/<br/>任务手册 · 架构决策 · 排障经验"]
-        Z3["04-inbox/<br/>待确认规则草稿 · 外部内容安全隔离"]
-        Z4["03-episodes/<br/>完整对话脱敏归档 · FTS5 按需检索"]
+    subgraph Storage["4-Zone Markdown Storage"]
+        Z1["01-state/<br/>Profile · Entity & Project Slots · Handoffs"]
+        Z2["02-playbooks/<br/>Task Handbooks · Decisions · Debugging"]
+        Z3["04-inbox/<br/>Staged Drafts · Untrusted Input Quarantine"]
+        Z4["03-episodes/<br/>Redacted Transcripts · FTS5 On-Demand"]
     end
 
-    CMP["按预算编译"]
+    CMP["Budgeted<br/>Compiler"]
 
-    subgraph Views["定额裁剪视图（CONTEXT.md & 00-lenses/）"]
-        V1["CONTEXT.md（≤ 90 行）<br/>工作目录自动聚焦（≤ 160 行）"]
-        V2["00-lenses/advisor.md（≤ 180 行）<br/>分域专题视图（≤ 150 行）"]
-        V3["00-lenses/steward.md（≤ 240 行）<br/>定时巡检切片（≤ 50 行）"]
+    subgraph Views["Line-Capped Views (CONTEXT.md & 00-lenses/)"]
+        V1["CONTEXT.md (≤ 90 lines)<br/>Directory Focus (≤ 160 lines)"]
+        V2["00-lenses/advisor.md (≤ 180 lines)<br/>Domain Lenses (≤ 150 lines)"]
+        V3["00-lenses/steward.md (≤ 240 lines)<br/>Patrol Slice (≤ 50 lines)"]
     end
 
     IDE & WEB & BOT --> ENG
@@ -43,111 +51,143 @@ flowchart LR
     CMP ==> V1 & V2 & V3
 ```
 
----
-
-## 2. 核心特点
-
-1. **按角色与目录定额裁剪上下文**：编译器从状态与手册区生成固定行数上限的视图（`CONTEXT.md` ≤ 90 行、项目目录聚焦 ≤ 160 行、`advisor.md` ≤ 180 行、`steward.md` ≤ 240 行），历史会话归入 `03-episodes/` 仅按需检索，长期累积不挤占上下文窗口。详见 [`docs/02-architecture.md`](./docs/02-architecture.md)。
-2. **关键变更当轮记录与会话自动归档**：重要参数与事项交接在对话当轮写入结构化槽位，同步时按水位线自动回收本地客户端完整对话；日常纠偏先暂存 `04-inbox/`，确认后沉淀入任务手册（`02-playbooks/`）。详见 [`docs/02-architecture.md`](./docs/02-architecture.md)、[`docs/03-sync-and-harvest.md`](./docs/03-sync-and-harvest.md)。
-3. **提交前 25+ 类凭据脱敏与外部内容隔离**：内置 Git `pre-commit` 钩子与 `redact.py`，落盘及提交前自动抹除 API Key、云平台 Token、私钥、数据库连接串与 Webhook 等 25+ 类敏感凭据；外部不可信输入强制隔离于 `04-inbox/` 并拦截 Prompt Injection，未经确认不入主库。详见 [`docs/01-security.md`](./docs/01-security.md)。
-4. **生命周期自动冷却与数据隔离升级**：超期未更新的交接事项（45 天）与项目（90 天）自动折叠降噪，同时保留最近活跃的 Top-3 事项与 Top-2 项目豁免冷却；`./kkmemo upgrade-engine` 仅更新系统脚本与文档，不触碰 `01~04` 个人记忆与私有配置。详见 [`docs/05-upgrade-and-dev.md`](./docs/05-upgrade-and-dev.md)。
-5. **跨进程文件锁与多设备三路合并**：本机多窗口并发通过文件锁串行保护，拉取前自动封存未提交改动；多设备离线修改同一项目的不同槽位、实体表或待办状态时按字段自动三路合并，并支持跨系统用户名的本地路径映射。详见 [`docs/03-sync-and-harvest.md`](./docs/03-sync-and-harvest.md)。
-
-| 对比维度 | **kkMemo** | 纯手工 Markdown 文件夹 | 向量数据库方案 | 单工具内置规则 |
-| :--- | :--- | :--- | :--- | :--- |
-| **运行依赖与数据归属** | Python 3 标准库 + 个人私有 Git 仓，零费用，数据完全自持 | 零依赖，纯手工维护 | 需维护向量库/图数据库或使用托管云服务 | 零额外部署，仅限单一工具本地有效 |
-| **长期上下文体积** | 编译器锁定各角色视图行数上限（≤ 50~240 行），长期轻快 | 文件随时间不断增长，逐步挤占上下文窗口 | 语义召回易混入已过期的旧参数干扰当前判断 | 规则文件变长后每次会话全量加载 |
-| **记录完整性与检索** | 关键变更当轮写入槽位 + 同步时按水位线自动归档完整对话 | 依赖人工整理或口令触发，直接关窗易遗漏 | 异步摘要易丢失精确配置值与完整排障上下文 | 无跨会话结构化台账与历史全文检索 |
-| **多设备与多窗口协同** | 跨进程文件锁 + 字段级三路自动合并，跨用户名路径自动映射 | 多端同时修改极易触发 Git 合并冲突 | 云端集中存储，缺乏本地 Git 审计与随时回滚 | 无多设备、多客户端同步机制 |
-| **凭据保护与防注入** | 提交前强制脱敏 25+ 类密钥 + 外部不可信内容隔离待审 | 易误将明文 API Key 或密码推入仓库 | 通常无本地提交前脱敏门禁 | 无自动凭据拦截与外部内容隔离 |
-
----
-
-## 3. 功能概览
-
-### 基础跨工具共享
-- **工作目录自动聚焦**：无需改动现有项目文件夹位置，在项目目录下启动 `Claude Code` 或 `Cursor` 时，自动根据路径加载该项目的原子参数槽位、关联实体（支持 `[[entity]]` 变更级联过期提示）与最近交接记录。
-- **领域视图与任务手册优先级**：内置 `dev`、`ops`、`work`、`creator` 等 9 个标准领域，自定义细分主题满 3 条自动生成独立领域视图（`00-lenses/`）；`02-playbooks/` 中的任务手册与架构决策自动排在单次排障笔记之前。
-- **跨端完整对话检索**：自动回收桌面客户端本地日志，支持导入 `ChatGPT` 官方导出的 `.zip` 数据包；全文检索结果按状态权重排序（现行状态优先于历史会话归档与已退役文档）。
-
-### 多设备同步与常驻 Agent 协同
-- **网页与移动端双路径接入**：支持通过官方 GitHub 连接器直接读写，或针对消费版连接器私有仓读取限制切换至 Notion 双向交换区桥接（支持桌面端按需同步与常驻 Agent 每日定时同步两种模式）。详见 [`docs/04-web-and-agents.md`](./docs/04-web-and-agents.md)。
-- **常驻 Agent 双轨记忆与稀疏检出**：通过 `./kkmemo install --mode autonomous --agent <name>` 接入 `OpenClaw` 或 `Muse` 等常驻 Agent，保留其原有性格设定（如 `SOUL.md`）与本地短期笔记不变；服务器环境支持 Git 稀疏检出以跳过 `03-episodes/` 大体积正文并保留完整检索索引。
-- **多 Agent 调度防冲突与免打扰控制**：多 Bot 群聊遵循主控单笔写入原则；后台定时任务通过 `01-state/automations.md` 注册独占执行锁防止重复巡检；同一待办跨平台累计提醒满 2 次自动静默，支持休假免打扰窗口（`--away`），常规绿灯巡检不产生多余提交。
-
-### 开放协议与扩展接口
-- **纯文本开放存储格式**：全部记忆条目采用标准 YAML Frontmatter + Markdown 正文，配合 `99-system/catalog.jsonl` 结构化索引，可直接对接 Obsidian、自定义脚本或本地模型流程；误操作可通过 `./kkmemo undo` 回退上一笔提交。
-- **CLI、12 工具原生 MCP 与 Git 脉冲钩子**：单文件 Python 脚本同时提供命令行接口与标准 Stdio MCP Server（`./kkmemo mcp`，内置 `kkmemo_context`、`kkmemo_search`、`kkmemo_remember`、`kkmemo_slot` 等 12 个工具，支持脚本更新后自动热重载），并提供 `./kkmemo hook-repo`（安装后亦可使用快捷函数 `kkmemo-hook-repo`）为任意本地代码仓库挂载非阻塞 `post-commit` 提交脉冲。详见 [`docs/05-upgrade-and-dev.md`](./docs/05-upgrade-and-dev.md)。
-
----
-
-## 4. 安装与日常使用
-
-### 方式一：复制给桌面 AI 自动完成（推荐）
-
-打开任意具备本地终端执行权限的桌面 AI（如 `Claude Code` 或 `Cursor`），复制发送以下整段指令（首次创建私有仓库与新设备挂载通用）：
-
 ```text
-请帮我自动部署或挂载个人跨 AI 统一记忆仓库（kkMemo）：
-1. 检查本机是否已安装 GitHub CLI（gh）：若未安装请先自动安装；若未登录请执行 gh auth login --web 等待我完成网页授权，登录成功后务必执行 gh auth setup-git 打通 Git 凭据。
-2. 自动获取我的 GitHub 账号与昵称（GH_LOGIN=$(gh api user -q .login) 与 GH_NAME=$(gh api user -q '.name // .login')），执行 mkdir -p ~/Documents：
-   - 若 gh repo view "$GH_LOGIN/kkMemo" 已存在（说明已在其他设备建过库），直接执行 gh repo clone "$GH_LOGIN/kkMemo" ~/Documents/kkMemo，进入目录运行 ./kkmemo install 即可；
-   - 若尚不存在，将公开模板 https://github.com/intelKANG/kkMemo.git 克隆到 ~/Documents/kkMemo，进入目录后立即执行 git remote remove origin（防止误推回公开模板仓），再执行 gh repo create kkMemo --private --source=. --remote=origin 创建我的专属私有仓库，随后运行 ./kkmemo install --name "$GH_NAME" --github "$GH_LOGIN/kkMemo" --private-readme && ./kkmemo sync --push。
-3. 完成后，请按终端输出的「AI 助手汇报指引」，向我简要说明：私有记忆仓库地址、本机已自动配置的客户端、日常使用的常用语句，以及导入旧 AI 历史记忆的方法。
+kkMemo/
+├── CONTEXT.md         # Auto-compiled global entry view (≤ 90 lines, loaded at session start)
+├── AGENTS.md          # Concise agent protocol rules (≤ 50 lines; mirrored to CLAUDE.md / .cursorrules)
+├── 00-lenses/         # Role & domain compiled views (advisor.md, steward.md, <domain>.md)
+├── 01-state/          # Active state: profile.md, entities.md, handoff.md, automations.md, projects/
+├── 02-playbooks/      # Curated task handbooks, architecture decisions & troubleshooting guides
+├── 03-episodes/       # Redacted session transcripts (local SQLite FTS5 search only, never auto-loaded)
+├── 04-inbox/          # Staged preference drafts & quarantined untrusted external inputs
+├── 99-system/         # Zero-dep Python engine, secret scrubber, catalog.jsonl & language templates
+├── docs/              # Engineering guides (English in docs/, Simplified Chinese in docs/zh-CN/)
+└── kkmemo             # Unified CLI & 12-tool Stdio MCP server entrypoint
 ```
 
-### 方式二：手动创建私有仓库
+---
+
+## 2. Key Features
+
+1. **Role & Directory-Scoped Context Budgets**: The compiler builds strict line-capped views from active state and playbooks (`CONTEXT.md` ≤ 90 lines, directory-focused project view ≤ 160 lines, `advisor.md` ≤ 180 lines, `steward.md` ≤ 240 lines, scheduled patrol slice ≤ 50 lines). Full transcripts remain in `03-episodes/` for on-demand search only, preventing context bloat over years of usage. See [`docs/02-architecture.md`](./docs/02-architecture.md).
+2. **Multilingual by Design (First-Setup Language Choice)**: Choose your preferred working language (`English`, `简体中文`, `繁體中文`, `日本語`, `한국어`, `Español`, `Deutsch`, `Français`, or any language) during initial setup. Structural files stay parser-safe across bilingual skeletons while every connected AI reads, writes memories, and replies in your chosen language—backed by Unicode-aware slugs and Latin, CJK, Japanese Kana, and Korean Hangul full-text search. See [`docs/02-architecture.md`](./docs/02-architecture.md) and [`docs/05-upgrade-and-dev.md`](./docs/05-upgrade-and-dev.md).
+3. **In-Turn Slot Updates, Watermark Harvesting & Task Handbooks**: Critical parameter updates and task handoffs write directly to structured slots during the active conversation turn; `./kkmemo sync` incrementally harvests full local transcripts via watermarks; everyday workflow corrections stage in `04-inbox/` before consolidating into reusable handbooks in `02-playbooks/`. See [`docs/02-architecture.md`](./docs/02-architecture.md) and [`docs/03-sync-and-harvest.md`](./docs/03-sync-and-harvest.md).
+4. **Pre-Commit 25+ Secret Redaction & Untrusted Quarantine**: A built-in Git `pre-commit` hook and `redact.py` scrub 25+ credential types—including API keys, cloud tokens, private keys, database URIs, and webhooks—on write and before commit. Untrusted external inputs are isolated in `04-inbox/` with prompt-injection checks and never enter active state without confirmation. See [`docs/01-security.md`](./docs/01-security.md).
+5. **Lifecycle Cooling & Data-Isolated Engine Upgrades**: Inactive handoffs (45 days) and dormant projects (90 days) automatically fold out of hot views while exempting the Top-3 active workstreams and Top-2 active projects during breaks or vacations. `./kkmemo upgrade-engine` updates system scripts, templates, and docs without touching personal memories in `01`–`04` or private `config.json`. See [`docs/05-upgrade-and-dev.md`](./docs/05-upgrade-and-dev.md).
+6. **Cross-Process Locking & Field-Level 3-Way Git Merge**: Local multi-window sessions serialize writes via file locks and auto-commit uncommitted changes before pull. Offline edits across multiple machines to different project slots, entities, or task states merge automatically at the field level, with cross-OS home-directory path mapping. See [`docs/03-sync-and-harvest.md`](./docs/03-sync-and-harvest.md).
+
+| Dimension | **kkMemo** | Manual Markdown Folder | Vector / Cloud Memory DB | Single-Tool Built-in Rules |
+| :--- | :--- | :--- | :--- | :--- |
+| **Runtime & Data Ownership** | Python 3.9+ stdlib + your private GitHub repo; $0 cost, 100% self-owned | Zero dependencies; manual maintenance | Requires hosted cloud service or self-hosted vector/graph DB | Zero extra setup; locked inside a single client |
+| **Long-Term Context Size** | Compiler enforces strict per-role line caps (≤ 50–240 lines) | Files grow unbounded and crowd out active context | Semantic recall often surfaces outdated parameter values | Rule files load in full on every session as they grow |
+| **Capture Fidelity & Search** | In-turn atomic slots + watermark harvesting of full transcripts | Relies on manual copy-paste; closing a window loses context | Async summaries often drop exact config values & stack traces | No cross-session structured state or transcript search |
+| **Multilingual Support** | First-setup `--lang` choice; bilingual parser + Latin/CJK/Kana/Hangul FTS5 | Ad-hoc manual conventions; plain grep misses unsegmented CJK/Kana | Embedding recall varies across mixed code & CJK/JA/KO notes | Per-client language prompts must be duplicated manually |
+| **Multi-Device Sync** | Cross-process file lock + field-level 3-way merge + OS path mapping | Concurrent edits easily trigger Git merge conflicts | Cloud-centralized; lacks local Git blame & instant rollback | No cross-device or cross-client synchronization |
+| **Secret & Injection Safety** | Pre-commit scrubbing of 25+ secret types + `04-inbox/` quarantine | Easy to accidentally commit plaintext API keys or tokens | Rarely enforces local pre-commit credential scrubbing | No automated secret redaction or untrusted input quarantine |
+
+---
+
+## 3. Capabilities
+
+### Cross-Tool Context & Handbooks
+- **Directory-Aware Project Focus**: Keep code repositories in their existing paths. Starting `Claude Code` or `Cursor` inside a mapped directory automatically loads that project's atomic slots, linked `[[entity]]` records (with cascade staleness notices when upstream entities change), and latest handoff within ≤ 160 lines.
+- **Domain Lenses & Handbook Priority**: Includes 9 standard domains (`dev`, `ops`, `work`, `creator`, etc.) and automatically compiles dedicated domain lenses (`00-lenses/<domain>.md`) once any custom subtopic reaches 3 entries; curated handbooks and architecture decisions in `02-playbooks/` rank ahead of single-incident debugging notes.
+- **Cross-Client Full-Text Search**: Incrementally harvests desktop client session logs and imports official `ChatGPT` `.zip` exports, ranking local SQLite FTS5 results by lifecycle status (active state > playbooks > archived transcripts > deprecated notes).
+
+### Multi-Device Sync, Web Bridge & Autonomous Agents
+- **Dual-Path Web & Mobile Access**: Connect `ChatGPT` or `Claude Web` directly to `00-lenses/advisor.md` via official GitHub connectors, or switch to the Notion bidirectional exchange bridge when consumer connectors restrict private-repository reads (supporting both on-demand desktop sync and scheduled daily agent sync). See [`docs/04-web-and-agents.md`](./docs/04-web-and-agents.md).
+- **Autonomous Agent Dual-Track Memory & Sparse Checkout**: Connect 24/7 agents such as `OpenClaw` or `Muse` via `./kkmemo install --mode autonomous --agent <name>` while keeping their native persona files (such as `SOUL.md`) and local scratch notes intact; server deployments support Git sparse-checkout to skip `03-episodes/` transcripts while retaining full search metadata.
+- **Multi-Agent Coordination & Quiet Controls**: Enforces single-scribe writes in multi-bot channels; `01-state/automations.md` registers exclusive automation leases to prevent duplicate patrols; cross-channel task nudges cap at 2 reminders with vacation quiet windows (`--away`), and clean green-light checks produce zero extra Git commits.
+
+### Open Format, MCP & Extension Hooks
+- **Plain-Text Open Storage**: Every entry uses standard YAML frontmatter + Markdown paired with `99-system/catalog.jsonl`, working directly with Obsidian, custom scripts, or local LLM pipelines; revert the last commit anytime with `./kkmemo undo`.
+- **CLI, 12-Tool Native MCP & Git Pulse Hooks**: A single Python engine provides both the CLI and a hot-reloading Stdio MCP server (`./kkmemo mcp`, exposing 12 native tools including `kkmemo_context`, `kkmemo_search`, `kkmemo_remember`, and `kkmemo_slot`), plus `./kkmemo hook-repo` (`kkmemo-hook-repo`) to attach non-blocking `post-commit` pulse hooks to any local Git repository. See [`docs/05-upgrade-and-dev.md`](./docs/05-upgrade-and-dev.md).
+
+---
+
+## 4. Installation & Daily Usage
+
+### Option 1: One-Prompt Setup via Desktop AI (Recommended)
+
+Open any terminal-capable desktop AI (such as `Claude Code` or `Cursor`) and paste the prompt below—it handles both first-time private repository creation and mounting an existing vault on a new machine:
+
+```text
+Please set up or mount my private cross-AI unified memory repository (kkMemo):
+1. First, if I have not already specified my preferred memory language (e.g. English, 简体中文, 繁體中文, 日本語, 한국어, Español, Deutsch, Français), ask me to confirm it (as <CHOSEN_LANG>, such as en, zh-CN, zh-TW, ja, ko, es, de, fr). Then check whether GitHub CLI (gh) is installed: install it if missing; if not authenticated, run gh auth login --web and wait for me to authorize in the browser, then run gh auth setup-git so Git uses gh credentials.
+2. Fetch my GitHub login and display name (GH_LOGIN=$(gh api user -q .login) and GH_NAME=$(gh api user -q '.name // .login')), and run mkdir -p ~/Documents:
+   - If gh repo view "$GH_LOGIN/kkMemo" already exists, run gh repo clone "$GH_LOGIN/kkMemo" ~/Documents/kkMemo and cd ~/Documents/kkMemo: if 99-system/config.json already has a non-empty owner_name (vault initialized on another device), run ./kkmemo install; otherwise (uninitialized template repo), run ./kkmemo install --name "$GH_NAME" --github "$GH_LOGIN/kkMemo" --lang "<CHOSEN_LANG>" --private-readme && ./kkmemo sync --push;
+   - Otherwise, clone the public template https://github.com/intelKANG/kkMemo.git to ~/Documents/kkMemo, cd ~/Documents/kkMemo, immediately run git remote remove origin (never push back to the public template), run gh repo create kkMemo --private --source=. --remote=origin to create my private repo, and run ./kkmemo install --name "$GH_NAME" --github "$GH_LOGIN/kkMemo" --lang "<CHOSEN_LANG>" --private-readme && ./kkmemo sync --push.
+3. Once finished, follow the onboarding summary printed in the terminal to briefly report my private repository URL, the local AI clients automatically configured, everyday natural phrases, and how to export memories from my old AI tools.
+```
+
+### Option 2: Manual Private Repository Setup
 
 > [!CAUTION]
-> **请点击 `Use this template` 创建私有仓库，严禁直接点击 `Fork`**：GitHub 不允许将公开仓库的 Fork 改为私有仓库，直接 Fork 会导致你的个人记忆公开暴露。请点击本页右上角 **`Use this template` -> `Create a new repository`**，并将可见性设为 **`Private`**。
+> **Click `Use this template` to create a `Private` repository — NEVER click `Fork`!** GitHub does not allow changing a Fork of a public repository to private, which would expose your personal memories publicly. Click **`Use this template` -> `Create a new repository`** at the top right of this page and set visibility to **`Private`**.
 
 ```bash
 mkdir -p ~/Documents && gh repo clone <YOUR_GITHUB_USER>/kkMemo ~/Documents/kkMemo
 cd ~/Documents/kkMemo
-./kkmemo install --name "<YOUR_NAME>" --github "<YOUR_GITHUB_USER>/kkMemo" --private-readme && ./kkmemo sync --push
+# Specify --lang (e.g. en, zh-CN, zh-TW, ja, ko, es, de, fr); omitting --lang in an interactive terminal opens a language selector
+./kkmemo install --name "<YOUR_NAME>" --github "<YOUR_GITHUB_USER>/kkMemo" --lang en --private-readme && ./kkmemo sync --push
 ```
 
-### 日常使用方式
+### Everyday Natural Phrases
 
-完成安装后，日常协作中的重要参数变更与方案结论会由客户端在对话中自动记录，同步时自动脱敏归档会话原稿。需要主动调用时，直接对 AI 说以下自然语句即可：
+Once installed, desktop clients automatically record key parameter changes and decisions during work and archive redacted session transcripts on sync. Whenever you want explicit control, say:
 
-- **「读下记忆，接着上次做」**：切换工具或新开窗口时，加载当前项目背景、关键参数与上一次交接的下一步动作。
-- **「你记住：……」**：主动记录长期协作偏好、基础设施信息或业务规则。
-- **「盘点一下收件箱」**：列出 `04-inbox/` 中暂存的日常纠偏草稿，按序号归并入对应任务手册或直接丢弃。
-- **「查一下之前关于……的记忆」**：在当前状态、任务手册与历史对话归档中执行本地全文检索。
-- **「帮我导出旧 AI 的记忆」**：获取结构化提取提示词以迁移旧对话平台中的历史背景（也支持通过 `./kkmemo harvest --chatgpt <export.zip>` 直接导入官方导出包）。
+- **"Read my memory and pick up where we left off"** — Loads current project background, active parameter slots, and the next actions from your last handoff when switching tools or opening a new window.
+- **"Remember this: ..."** — Saves durable collaboration preferences, infrastructure facts, or domain conventions.
+- **"Review inbox"** — Lists staged workflow drafts and quarantined items in `04-inbox/` so you can merge them into `02-playbooks/` or discard them by number.
+- **"Search past memory about ..."** — Runs status-weighted local full-text search across active state, task handbooks, and archived transcripts.
+- **"Help me export memory from my old AI"** — Outputs a structured extraction prompt to migrate context from older chat tools (or import an official `ChatGPT` export archive directly with `./kkmemo harvest --chatgpt <export.zip>`).
 
 ---
 
-## 5. 专题文档与支持客户端
+## 5. Documentation, Supported Clients & FAQ
 
-### 进阶专题文档 (`docs/`)
+### Deep-Dive Documentation (`docs/`)
 
-| 文档路径 | 内容范围 |
+| Document | Scope |
 | :--- | :--- |
-| [`docs/01-security.md`](./docs/01-security.md) | 安全脱敏、防注入与权限边界 |
-| [`docs/02-architecture.md`](./docs/02-architecture.md) | 四分区存储、视图裁剪与生命周期管理 |
-| [`docs/03-sync-and-harvest.md`](./docs/03-sync-and-harvest.md) | 多设备并发合并与历史会话自动归档 |
-| [`docs/04-web-and-agents.md`](./docs/04-web-and-agents.md) | 网页端双路径接入与常驻 Agent 协同 |
-| [`docs/05-upgrade-and-dev.md`](./docs/05-upgrade-and-dev.md) | 无损引擎升级、命令速查与二次开发接口 |
-| [`examples/CONTEXT.example.md`](./examples/CONTEXT.example.md) | 编译生成的全局入口视图（`CONTEXT.md`）真实输出示例 |
-| [`99-system/ONBOARDING.md`](./99-system/ONBOARDING.md) | 旧 AI 记忆迁移提取词、网页端 Custom Instructions 模板与常驻 Agent 部署指南 |
+| [`docs/01-security.md`](./docs/01-security.md) | Pre-commit secret redaction, prompt-injection quarantine, and permission boundaries |
+| [`docs/02-architecture.md`](./docs/02-architecture.md) | 4-zone storage, budgeted view compilation, multilingual FTS5 indexing, and lifecycle cooling |
+| [`docs/03-sync-and-harvest.md`](./docs/03-sync-and-harvest.md) | Multi-device field-level 3-way merge, file locking, and watermark session harvesting |
+| [`docs/04-web-and-agents.md`](./docs/04-web-and-agents.md) | Dual-path web/mobile integration and 24/7 autonomous agent coordination |
+| [`docs/05-upgrade-and-dev.md`](./docs/05-upgrade-and-dev.md) | Data-isolated engine upgrades, CLI reference (including `--lang`), MCP tools, and hooks |
+| [`examples/CONTEXT.example.md`](./examples/CONTEXT.example.md) | Realistic compiled global entry view (`CONTEXT.md`) sample output |
+| [`99-system/templates/en/ONBOARDING.md`](./99-system/templates/en/ONBOARDING.md) | Legacy AI memory migration prompts, web Custom Instructions templates, and 24/7 agent setup |
 
-### 已验证客户端与接入方式
+> Simplified Chinese editions of all five engineering guides live under `./docs/zh-CN/` (see [`README.zh-CN.md`](./README.zh-CN.md)).
 
-执行 `./kkmemo install` 会自动探测本机已安装的客户端并注入对应规则或插件配置（未安装的客户端不生成任何文件）：
+### Supported Clients Matrix
 
-| 客户端 | 接入与配置位置 | 适配机制说明 |
+Running `./kkmemo install` detects installed local clients and injects matching rules or MCP configurations without creating files for uninstalled tools:
+
+| Client | Integration Target | Adapter Behavior |
 | :--- | :--- | :--- |
-| **Claude Code** | `~/.claude/CLAUDE.md` | 约束派生的 `Subagent` 子代理保持只读，仅由主会话单笔更新记忆；自动回收 `~/.claude/projects` 会话原稿 |
-| **Cursor** | `~/.cursor/rules/kkmemo.mdc` + `~/.cursor/mcp.json` | 写入全局规则并无损合并 12 工具 Stdio MCP（完整保留原有的其他 MCP 服务配置） |
-| **Codex CLI** | `~/.codex/AGENTS.md` | 针对无后台进程特性，关键变更在回复前即时记录；自动回收 `~/.codex/sessions` 会话原稿 |
-| **Google Antigravity** | `~/.gemini/config/plugins/kkmemo` | 自动部署原生插件与 12 工具 MCP，约束子代理只读；自动回收 `brain` 目录会话记录 |
-| **T3 Code** | `~/.t3/userdata/providers` | 自动为 ACP 实例挂载并启用 `kkmemo` 插件，支持从 `statev2.sqlite` 与 ACP 日志剥离外层包装归档主会话 |
-| **DeepSeek Harness** | `~/.dsh/AGENTS.md` | 多角色协同时参谋与辩手角色只读、主控角色汇总写入；自动回收 `~/.dsh/sessions` 会话原稿 |
-| **ChatGPT / Claude Web & App** | `Custom Instructions` -> `00-lenses/advisor.md` | 支持官方 GitHub 连接器直读 `≤ 180 行` 参谋视图，或切换 Notion 交换区双向同步；支持导入 ChatGPT `.zip` 导出包 |
-| **Muse / OpenClaw / 常驻 Bot** | `./kkmemo install --mode autonomous --agent <name>` | 保留原生短期记忆（如 `SOUL.md` / `MEMORY.md`）双轨运行，支持单仓 SSH Deploy Key 稀疏检出、定时任务独占锁与 2 次催办上限 |
+| **Claude Code** | `~/.claude/CLAUDE.md` | Keeps spawned `Subagent` workers read-only with single-scribe writes from the main session; harvests `~/.claude/projects` transcripts |
+| **Cursor** | `~/.cursor/rules/kkmemo.mdc` + `~/.cursor/mcp.json` | Installs global rules and non-destructively merges the 12-tool Stdio MCP server alongside existing MCP entries |
+| **Codex CLI** | `~/.codex/AGENTS.md` | Writes critical slot updates immediately before final replies in daemonless sessions; harvests `~/.codex/sessions` transcripts |
+| **Google Antigravity** | `~/.gemini/config/plugins/kkmemo` | Deploys native plugin + 12-tool MCP server, keeps subagents read-only, and harvests `brain` session logs |
+| **T3 Code** | `~/.t3/userdata/providers` | Registers and enables the `kkmemo` plugin for ACP instances; extracts clean main-session transcripts from `statev2.sqlite` and ACP logs |
+| **DeepSeek Harness** | `~/.dsh/AGENTS.md` | Keeps advisor/debater roles read-only while the coordinator writes consolidated updates; harvests `~/.dsh/sessions` logs |
+| **ChatGPT / Claude Web & App** | `Custom Instructions` -> `00-lenses/advisor.md` | Reads the `≤ 180 line` advisor lens via official GitHub connectors or syncs bidirectionally via the Notion bridge; imports `.zip` exports |
+| **Muse / OpenClaw / 24/7 Bots** | `./kkmemo install --mode autonomous --agent <name>` | Preserves native persona/short-term files (`SOUL.md` / `MEMORY.md`), supports single-repo SSH Deploy Key sparse-checkout, patrol locks, and 2-nudge caps |
 
-### 开源协议
+### Frequently Asked Questions (FAQ)
 
-本项目基于 [MIT License](./LICENSE) 开源。
+1. **Can I open my private repo directly in Obsidian?**
+   Yes. Every memory file in `01-state/`, `02-playbooks/`, `03-episodes/`, and `04-inbox/` is plain Markdown with YAML frontmatter and `[[entity]]` links, so the vault opens directly in Obsidian or any editor. After manual edits, run `./kkmemo compile` (or `./kkmemo sync --push`) to refresh compiled views.
+2. **How big does the Git repo get after thousands of chats?**
+   Redacted plain-text transcripts compress well in Git (thousands of sessions typically stay within tens of megabytes), and `03-episodes/` is never auto-loaded into AI prompts—hot views remain strictly line-capped (`CONTEXT.md` ≤ 90 lines). Local SQLite FTS5 caches are `.gitignore`d, and server deployments can use Git sparse-checkout to omit `03-episodes/` on disk while keeping `99-system/catalog.jsonl` searchable.
+3. **Do I need a 24/7 bot or cloud server to use kkMemo?**
+   No. Desktop and web usage runs entirely on Python 3.9+ and Git against your free private GitHub repository—no background daemons, servers, or paid services required. Autonomous 24/7 bots and the Notion bridge are completely optional.
+4. **Can I mix languages, e.g., English code terms with Japanese or Chinese notes?**
+   Yes. `--lang` sets your preferred working and reply language, while the bilingual structural parser, Unicode slugifier, and SQLite FTS5 tokenizer index Latin technical identifiers alongside CJK characters, Japanese Kana, and Korean Hangul within the same vault.
+5. **How do I recover my vault or add a second computer?**
+   Clone your private GitHub repository (`gh repo clone <YOUR_GITHUB_USER>/kkMemo ~/Documents/kkMemo`) on the new computer and run `./kkmemo install`. It configures local AI clients, keeps your existing vault language and memories intact, maps project paths across OS usernames, and syncs changes via `./kkmemo sync --push`.
+
+### License
+
+Released under the [MIT License](./LICENSE).

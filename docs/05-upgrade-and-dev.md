@@ -1,80 +1,93 @@
-# 无损引擎升级、命令速查与二次开发接口
+# Engine Upgrades, CLI Reference & Extension APIs
 
-← 返回总览：[README.md](../README.md) · 相关文档：[安全脱敏与权限边界](./01-security.md) · [网页端与常驻 Agent 协同](./04-web-and-agents.md)
+**English** | [简体中文](./zh-CN/05-upgrade-and-dev.md)
 
-本文说明如何在不触碰个人记忆数据的前提下升级 `kkMemo` 引擎与热重载 MCP 服务，提供完整 CLI 子命令与 12 个原生 Stdio MCP 工具速查表，并介绍基于开放文件协议的二次开发与外部工具挂载方式。
+← Back to Overview: [README.md](../README.md) · Related Guides: [Security, Redaction & Trust Boundaries](./01-security.md) · [Web Bridges & Autonomous Agents](./04-web-and-agents.md)
+
+This guide explains how to upgrade the `kkMemo` engine without touching personal memory data, configure your vault's working language, hot-reload the MCP daemon, reference all CLI subcommands and the 12 native Stdio MCP tools, and integrate external tools over `kkMemo`'s open file protocol.
 
 ---
 
-## 1. 数据隔离升级、MCP 热重载与版本回滚
+## 1. Data-Isolated Upgrades, MCP Hot-Reload, Rollback & Language Setup
 
-### 1.1 代码与记忆严格隔离的引擎升级 (`upgrade-engine`)
+### 1.1 Data-Isolated Engine Upgrades (`upgrade-engine`)
 
-用户的私有记忆仓库由公开模板初始化而来。后续上游发布新特性或修复时，无需手工合并分支，拉取最新上游模板目录后直接向私有记忆仓注入引擎更新：
+Private memory vaults are initialized from the public template repository. When upstream releases new features or fixes, pull a local copy of the upstream repository and inject engine updates directly into your private vault—no manual Git branch merges required:
 
 ```bash
 cd ~/Documents/kkMemo
 ./kkmemo upgrade-engine --from /path/to/kkMemo
-./kkmemo install          # 可选：同步刷新本机客户端规则钩子与插件包
+./kkmemo install          # Optional: refresh local client hooks and IDE plugins
 ./kkmemo sync --push -m "chore(engine): upgrade kkmemo engine"
 ```
 
-`upgrade-engine` 采用显式白名单拷贝策略，确保引擎迭代与个人数据互不干扰：
+`upgrade-engine` enforces an explicit file whitelist so engine updates never overwrite personal memories:
 
-- **覆盖更新的引擎文件**：`./kkmemo` 入口脚本、`99-system/scripts/**`（核心引擎、脱敏器与测试套件，自动跳过符号链接与编译缓存）、`.github/workflows/*.yml`、`docs/*.md`、`99-system/ONBOARDING.md`、`AGENTS.md`、`CLAUDE.md`、`.cursorrules` 与 `.gitignore`；若旧仓尚不存在 `01-state/automations.md` 则自动初始化空表，并以 `setdefault` 补齐 `99-system/config.json` 新增默认字段后自动重编译视图；
-- **零触碰的用户私有资产**：`01-state/`（既有画像、设备实体、项目卡、交接台与自动化锁记录）、`02-playbooks/`、`03-episodes/`、`04-inbox/`、`99-system/config.json` 中已配置的自定义参数，以及私有仓专属 `README.md`。
+- **Updated engine files**: `./kkmemo` entrypoint wrapper, `99-system/scripts/**` (core engine, secret redactor, and unit test suite, skipping symlinks and bytecode caches), `.github/workflows/*.yml`, `docs/**`, `99-system/templates/**`, `.gitignore`, and root instruction files (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, and `99-system/ONBOARDING.md` matched to the vault's configured `en` or `zh` skeleton); initializes an empty `01-state/automations.md` if missing, backfills new default keys in `99-system/config.json` via `setdefault`, and recompiles all views.
+- **Untouched user assets**: `01-state/` (existing profile, entities, projects, handoffs, and automation locks), `02-playbooks/`, `03-episodes/`, `04-inbox/`, existing settings in `99-system/config.json` (including `"language"`), and your private vault `README.md`.
 
-### 1.2 Stdio MCP 守护进程自动磁盘热重载 (`mtime_ns`)
+### 1.2 Automatic Disk Hot-Reload in the Stdio MCP Daemon (`mtime_ns`)
 
-桌面 IDE（如 `Cursor`、`Google Antigravity`）通常将 `./kkmemo mcp` 作为长驻后台子进程保持连接（同时兼容 `Content-Length` 头帧封装与换行分隔的 JSON-RPC 2.0 报文）。
+Desktop IDEs (such as `Cursor` and `Google Antigravity`) keep `./kkmemo mcp` running as a long-lived background subprocess over stdio (supporting both `Content-Length` header framing and newline-delimited JSON-RPC 2.0 messages).
 
-`cmd_mcp` 在每次处理请求前都会读取磁盘上 `99-system/scripts/kkmemo_cli.py` 的纳秒级修改时间（`st_mtime_ns`）。一旦通过 `upgrade-engine` 或 `git pull` 更新了引擎脚本，长驻进程会在下一次工具调用时自动重载 `redact` 模块并动态热替换内存中的工具分发器、Schema 列表与版本号，无需重启 IDE 窗口。
+Before dispatching each request, `cmd_mcp` checks the nanosecond modification timestamp (`st_mtime_ns`) of `99-system/scripts/kkmemo_cli.py`. Whenever `upgrade-engine` or `git pull` updates the engine on disk, the running daemon automatically reloads `redact` and swaps tool dispatchers, schemas, and `VERSION` in memory on the very next tool call—no IDE restart required.
 
-### 1.3 单步安全回滚 (`undo`) 与维护者版本号管理 (`bump`)
+### 1.3 Single-Step Non-Destructive Rollback (`undo`) & Maintainer Version Bumps (`bump`)
 
-- **即时无损回滚 (`./kkmemo undo [--push]`)**：当 Agent 误写槽位或归档有误时，直接运行 `./kkmemo undo`。命令先校验工作区无未提交的源数据修改，随后执行 `git revert --no-edit HEAD`（保留完整可审计历史，拒绝破坏性的 `reset --hard`），自动重编译 `CONTEXT.md`、`00-lenses/` 与 `catalog.jsonl` 并并入回滚提交；加 `--push` 可同步推送到远端。
-- **语义化版本号递增 (`./kkmemo bump`)**：供引擎维护者使用的确定性版本管理工具：
+- **Non-destructive single-step rollback (`./kkmemo undo [--push]`)**: If an agent writes an incorrect slot or memory entry, run `./kkmemo undo`. After verifying the working tree has no uncommitted source edits, `kkMemo` runs `git revert --no-edit HEAD` (preserving a full auditable Git history rather than destructive `reset --hard`), recompiles `CONTEXT.md`, `00-lenses/`, and `catalog.jsonl`, folds them into the revert commit, and optionally pushes with `--push`.
+- **Deterministic semantic version bump (`./kkmemo bump`)**: Maintainer utility for bumping engine releases:
   ```bash
   ./kkmemo bump [patch|minor|major]
   ./kkmemo bump --set X.Y.Z
   ```
-  命令自动更新 `kkmemo_cli.py` 中的 `VERSION` 常量；当主版本号（`major`）变更时，同步更新 `SCHEMA_VERSION` 与 `99-system/config.json` 中的 `schema_version`。
+  Updates `VERSION` in `kkmemo_cli.py`, and on `major` increments also updates `SCHEMA_VERSION` and `schema_version` in `99-system/config.json`.
+
+### 1.4 Multilingual Setup & Working Language Configuration (`--lang`)
+
+`./kkmemo install` configures the vault's preferred working language and persists it under `"language"` in `99-system/config.json`:
+
+- **Interactive language selector on first TTY setup**: When initializing a fresh vault in an interactive terminal without `--lang`, `install` presents a language menu (`English`, Simplified/Traditional Chinese, Japanese, Korean, Spanish, French, German, or any custom language) with a non-blocking timeout fallback to `en` so automated PTYs never hang.
+- **Explicit `--lang <lang>` flag**: Pass `--lang en`, `--lang zh-CN`, `--lang zh-TW`, `--lang ja`, `--lang ko`, `--lang es`, `--lang fr`, `--lang de`, or any language label directly:
+  ```bash
+  ./kkmemo install --name "Alex" --github "alex/kkMemo" --lang en --private-readme
+  ```
+- **Parser-safe templates & arbitrary-language directive**: English (`en`) and non-Chinese vaults initialize structural templates from `99-system/templates/en/` (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `99-system/ONBOARDING.md`, `01-state/*.md`), while Chinese vaults (`zh-*`) use the Chinese templates. Whenever the chosen language is neither plain `en` nor `zh-CN` (for example `zh-TW`, `ja`, `ko`, or `es`), `kkMemo` keeps structural Markdown headers intact for deterministic parsing and 3-way merges while injecting a top-level **Preferred Language** directive into `CONTEXT.md`, `00-lenses/`, client hooks, and the private `README.md` so every connected AI writes memories and replies in that language.
 
 ---
 
-## 2. CLI 命令全集速查表
+## 2. Complete CLI Reference
 
-全局通用参数：`--repo-root <path>`（指定仓库根目录）、`-V` / `--version`（查看引擎与 Schema 版本）。
+Global options: `--repo-root <path>` (override repository root), `-V` / `--version` (print engine and schema versions).
 
-| 命令分类 | 命令与核心参数 | 功能说明 |
+| Category | Command & Key Arguments | Description |
 | :--- | :--- | :--- |
-| **视图与检索** | `./kkmemo context [--mode interactive\|autonomous\|advisor\|cron] [--cwd <dir>] [--scope <域>] [--agent <名>] [--refresh]` | 按角色预算与当前工作目录输出裁剪后的记忆视图。 |
-| | `./kkmemo search "<关键词>" [--layer STATE\|PLAYBOOK\|EPISODE\|INBOX] [--scope <域>] [--source <源>] [--limit 10]` | 基于 SQLite FTS5 与 CJK 2-Gram 分词执行全文检索，现行状态与手册自动加权置顶。 |
-| **状态与手册写入** | `./kkmemo remember --title "..." [--type decision\|adr\|insight\|playbook\|sop\|rule\|preference\|project\|entity\|task\|goal] [--scope <域>] [--new-scope] [--slug <名>] [--mode upsert\|append] [--slot k=v] [--del-slot k] [--content "..."] [--file <p>] [--confirmed-by-user] [--untrusted] [--done]` | 新增或按双时态历史演进更新 `01-state/` 与 `02-playbooks/`；外部网页/邮件内容必传 `--untrusted` 隔离至 `04-inbox/`。 |
-| | `./kkmemo slot <target> [--type project\|entity] [--set k=v] [--del k] [--scope <域>] [--source <源>]` | 按名称、Slug 或别名定位项目/实体，原地修改单个或多个 `key=value` 事实槽位并打印新旧值对比。 |
-| **收件箱与生命周期** | `./kkmemo inbox list`<br>`./kkmemo inbox add --title "..." --content "..." [--type <类>] [--scope <域>] [--confidence high\|medium\|low]`<br>`./kkmemo inbox drop <candidate> [--reason "..."]` | 查看 `04-inbox/` 待审编号清单、暂存日常纠偏草稿（带 6 小时同标题共振合并）或丢弃无用草稿。 |
-| | `./kkmemo promote <candidate> [--type <类>] [--slug <手册名>] [--mode upsert\|append] [--confirmed-by-user]` | 将收件箱草稿转正入库，或并入既有任务手册（外部隔离项转正必带 `--confirmed-by-user`）。 |
-| | `./kkmemo supersede <path> --reason "..." [--by <新路径>] [--status superseded\|completed\|archived\|deprecated] [--force-unlock]` | 退役过期手册、ADR 或完结项目，自动从活跃视图中移出。 |
-| | `./kkmemo touch <path> [--source <源>]` | 人工复核依赖项变更后刷新文档时间戳，解除 `STALE_REF` 级联过期提示。 |
-| | `./kkmemo consolidate [--handoff-ttl-days N] [--project-ttl-days N] [--inbox-ttl-days N]`（别名：`evolve`） | 执行到期任务清理、超期非活跃项冷却折叠、级联过期扫描并重编译全部视图。 |
-| | `./kkmemo compile`（别名：`status`、`reindex`） | 重建 `99-system/catalog.jsonl`、FTS5 检索库、`CONTEXT.md` 与 `00-lenses/`。 |
-| **交接、待办与定时锁** | `./kkmemo handoff --source <源> --focus "..." --completed "..." [--next "..."] [--scope <域>] [--done] [--done-task <id>]` | 原地更新或完结折叠 `01-state/handoff.md` 中的跨工具工作流交接行。 |
-| | `./kkmemo task list\|add\|nudge\|snooze\|mute\|done`（`add` 支持 `--steward`、`--expires YYYY-MM-DD`、`--away`；`snooze` 需 `--until YYYY-MM-DD`） | 管理近期日程、`[AWAY]` 外出免打扰窗口及跨 Agent 共享 `2-Strike` 催办计数。 |
-| | `./kkmemo automation list\|set\|pause\|remove`（`set` 需 `--id <id> --runner <agent>`，接管需 `--force-takeover`） | 管理 `01-state/automations.md` 后台定时任务独占执勤锁。 |
-| **归档、脉冲与同步** | `./kkmemo pulse [--cwd <dir>] [--source <源>] [--summary "..."] [--files "..."] [--focus "..."] [--candidate-pref "..."]` | 被动记录客观开发进展；主观偏好观察通过 `--candidate-pref` 安全分流至 `04-inbox/`。 |
-| | `./kkmemo log-session --source <源> --title "..." [--session-id <id>] [--host <主机>] [--summary "..."] [--content "..."] [--file <p>]` | 将单次对话脱敏归档至 `03-episodes/<source>/YYYY/MM/`，支持同 `session_id` 原地续写。 |
-| | `./kkmemo harvest [--all-local] [--codex] [--claude] [--antigravity] [--t3] [--dsh] [--chatgpt <zip>] [--since-days 14] [--dry-run]` | 按水位线增量补捞本机客户端会话或导入 ChatGPT 官方历史导出包。 |
-| | `./kkmemo redact [<path>] [--check] [--in-place]` | 扫描仓库敏感凭据（`--check` 仅校验并返回状态码，`--in-place` 原地脱敏替换）。 |
-| | `./kkmemo sync [-m "..."] [--push] [--no-harvest]`<br>`./kkmemo pull [--smart] [--force] [--max-age 300]`<br>`./kkmemo undo [--push]` | 一键补捞+脱敏+重编+三路变基推送、智能新鲜度拉取与最近一次提交安全回滚。 |
-| **安装与工程维护** | `./kkmemo install [--mode interactive\|autonomous] [--agent <名>] [--name "..."] [--github <owner/repo>] [--timezone <TZ>] [--private-readme]`（别名：`init`） | 部署本机客户端规则钩子、MCP 配置与 Git `pre-commit` 防泄密钩子。 |
-| | `./kkmemo hook-repo <target_repo> [--source git-hook]` | 在目标业务代码仓挂载非阻塞 `post-commit` 提交脉冲钩子。 |
-| | `./kkmemo upgrade-engine --from <src_dir>`<br>`./kkmemo bump [patch\|minor\|major] [--set X.Y.Z]`<br>`./kkmemo mcp` | 无损升级引擎代码、维护者版本号递增、启动零依赖 Stdio MCP Server。 |
+| **Views & Search** | `./kkmemo context [--mode interactive\|autonomous\|advisor\|cron] [--cwd <dir>] [--scope <scope>] [--agent <name>] [--refresh]` | Render a line-budgeted memory view tailored to the caller's role and working directory. |
+| | `./kkmemo search "<query>" [--layer STATE\|PLAYBOOK\|EPISODE\|INBOX] [--scope <scope>] [--source <src>] [--limit 10]` | Full-text search backed by SQLite FTS5 with CJK, Japanese Kana, and Korean Hangul 2-gram tokenization; active state and playbooks rank above raw episodes. |
+| **State & Playbook Writes** | `./kkmemo remember --title "..." [--type decision\|adr\|insight\|playbook\|sop\|rule\|preference\|project\|entity\|task\|goal] [--scope <scope>] [--new-scope] [--slug <slug>] [--mode upsert\|append] [--slot k=v] [--del-slot k] [--content "..."] [--file <p>] [--confirmed-by-user] [--untrusted] [--done]` | Create or update `01-state/` and `02-playbooks/` with bi-temporal history; pass `--untrusted` for external web/email content to quarantine it in `04-inbox/`. |
+| | `./kkmemo slot <target> [--type project\|entity] [--set k=v] [--del k] [--scope <scope>] [--source <src>]` | Locate a project or entity by name, slug, or alias, mutate `key=value` atomic fact slots in place, and print old-vs-new diffs. |
+| **Inbox & Lifecycle** | `./kkmemo inbox list`<br>`./kkmemo inbox add --title "..." --content "..." [--type <type>] [--scope <scope>] [--confidence high\|medium\|low]`<br>`./kkmemo inbox drop <candidate> [--reason "..."]` | List numbered `04-inbox/` drafts, stage candidate preferences (with 6-hour same-title deduplication), or discard unwanted items. |
+| | `./kkmemo promote <candidate> [--type <type>] [--slug <playbook-slug>] [--mode upsert\|append] [--confirmed-by-user]` | Promote an inbox candidate to active state or merge it into an existing playbook (`--confirmed-by-user` required for quarantined untrusted items). |
+| | `./kkmemo supersede <path> --reason "..." [--by <new-path>] [--status superseded\|completed\|archived\|deprecated] [--force-unlock]` | Retire obsolete playbooks, ADRs, or completed projects and remove them from active lenses. |
+| | `./kkmemo touch <path> [--source <src>]` | Refresh a document's verification timestamp after reviewing upstream changes, clearing `STALE_REF` cascade warnings. |
+| | `./kkmemo consolidate [--handoff-ttl-days N] [--project-ttl-days N] [--inbox-ttl-days N]` (alias: `evolve`) | Archive expired tasks, fold stale inactive items beyond cooling TTLs, scan cascade references, and recompile all views. |
+| | `./kkmemo compile` (aliases: `status`, `reindex`) | Rebuild `99-system/catalog.jsonl`, the SQLite FTS5 index, `CONTEXT.md`, and `00-lenses/`. |
+| **Handoffs, Tasks & Locks** | `./kkmemo handoff --source <src> --focus "..." --completed "..." [--next "..."] [--scope <scope>] [--done] [--done-task <id>]` | Update in place or complete and fold cross-tool workstream rows in `01-state/handoff.md`. |
+| | `./kkmemo task list\|add\|nudge\|snooze\|mute\|done` (`add` accepts `--steward`, `--expires YYYY-MM-DD`, `--away`; `snooze` requires `--until YYYY-MM-DD`) | Manage dated tasks, `[AWAY]` quiet windows, and the shared cross-agent `2-Strike` nudge counter. |
+| | `./kkmemo automation list\|set\|pause\|remove` (`set` requires `--id <id> --runner <agent>`; takeover requires `--force-takeover`) | Manage exclusive background runner locks in `01-state/automations.md`. |
+| **Archival, Pulse & Sync** | `./kkmemo pulse [--cwd <dir>] [--source <src>] [--summary "..."] [--files "..."] [--focus "..."] [--candidate-pref "..."]` | Passively record objective repo progress; route subjective preference observations safely to `04-inbox/` via `--candidate-pref`. |
+| | `./kkmemo log-session --source <src> --title "..." [--session-id <id>] [--host <host>] [--summary "..."] [--content "..."] [--file <p>]` | Redact and archive a session transcript under `03-episodes/<source>/YYYY/MM/`, updating matching `session_id` files in place. |
+| | `./kkmemo harvest [--all-local] [--codex] [--claude] [--antigravity] [--t3] [--dsh] [--chatgpt <zip>] [--since-days 14] [--dry-run]` | Incrementally harvest local client transcripts via high-water marks or import an official ChatGPT export archive. |
+| | `./kkmemo redact [<path>] [--check] [--in-place]` | Scan for sensitive credentials (`--check` exits non-zero on findings; `--in-place` scrubs secrets in place). |
+| | `./kkmemo sync [-m "..."] [--push] [--no-harvest]`<br>`./kkmemo pull [--smart] [--force] [--max-age 300]`<br>`./kkmemo undo [--push]` | One-step harvest + redact + compile + 3-way rebase sync, freshness-checked pull, and non-destructive single-commit revert. |
+| **Setup & Maintenance** | `./kkmemo install [--mode interactive\|autonomous] [--agent <name>] [--name "..."] [--github <owner/repo>] [--timezone <TZ>] [--lang <lang>] [--private-readme]` (alias: `init`) | Install local client hooks, MCP configs, and the Git `pre-commit` secret scanner; opens an interactive language selector on first TTY setup or sets the working language via `--lang en\|zh-CN\|ja\|ko\|es\|...`. |
+| | `./kkmemo hook-repo <target_repo> [--source git-hook]` | Attach a non-blocking Git `post-commit` passive pulse hook to a target code repository. |
+| | `./kkmemo upgrade-engine --from <src_dir>`<br>`./kkmemo bump [patch\|minor\|major] [--set X.Y.Z]`<br>`./kkmemo mcp` | Upgrade engine files without touching user data, bump semantic versions, or launch the zero-dependency Stdio MCP server. |
 
 ---
 
-## 3. 原生 Stdio MCP Server（12 工具清单）
+## 3. Native Stdio MCP Server (12 Tools)
 
-支持 MCP 协议的客户端只需配置单条命令即可挂载（零第三方 Python 包依赖）：
+Any MCP-compatible client can mount `kkMemo` with a single command and zero third-party Python packages:
 
 ```json
 {
@@ -87,30 +100,30 @@ cd ~/Documents/kkMemo
 }
 ```
 
-| MCP 工具名 | 必填参数 | 主要可选参数 | 功能对应与锁策略 |
+| MCP Tool | Required Args | Key Optional Args | Purpose & Locking Policy |
 | :--- | :--- | :--- | :--- |
-| `kkmemo_context` | 无 | `mode`, `cwd`, `scope`, `agent`, `refresh` | 读取角色与目录自适应上下文视图（持文件锁安全刷新）。 |
-| `kkmemo_search` | `query` | `layer`, `scope`, `source`, `limit` | 四分区全文加权检索（纯只读免锁并发）。 |
-| `kkmemo_remember` | `title` | `content`, `type`, `scope`, `new_scope`, `slots`, `del_slots`, `slug`, `mode`, `tags`, `confirmed_by_user`, `untrusted`, `done`, `source` | 写入或更新长期状态、原子槽位与任务手册，支持外部不可信隔离。 |
-| `kkmemo_slot` | `target` | `set` (`["k=v"]`), `del` (`["k"]`), `type`, `scope`, `source` | 原子增删改项目或实体的 `key=value` 事实槽位。 |
-| `kkmemo_automation` | `action` | `id`, `runner`, `title`, `schedule`, `host_trigger`, `status`, `notes`, `force_takeover`, `source` | 查询、抢占、暂停或移除后台自动化独占执勤锁（`list\|set\|pause\|remove`）。 |
-| `kkmemo_task` | `action` | `target`, `title`, `content`, `steward`, `expires`, `until`, `away`, `source` | 管理日程待办、`[AWAY]` 免打扰期与 `2-Strike` 催办计数（`list\|add\|nudge\|snooze\|mute\|done`）。 |
-| `kkmemo_pulse` | 无 | `cwd`, `source`, `summary`, `files`, `focus`, `scope`, `candidate_pref` | 静默记录当前目录客观工作进展或暂存候选偏好。 |
-| `kkmemo_handoff` | `source`, `focus`, `completed` | `next`, `scope`, `done`, `done_task` | 更新或完结跨工具实时事项交接表。 |
-| `kkmemo_inbox_add` | 无（`action=add` 时需 `title`, `content`） | `action` (`add\|list\|drop`), `candidate`, `reason`, `type`, `scope`, `confidence`, `tags`, `source` | 收件箱草稿统一管理（列表盘点、新增暂存与丢弃）。 |
-| `kkmemo_promote` | `candidate` | `type`, `slug`, `mode`, `confirmed_by_user`, `source` | 将 `04-inbox/` 草稿转正或并入既有专项手册。 |
-| `kkmemo_supersede` | `path`, `reason` | `by`, `status`, `force_unlock`, `source` | 退役旧规则、旧方案或已完结项目。 |
-| `kkmemo_log_session` | `source`, `title` | `session_id`, `host`, `summary`, `content` | 将完整会话记录脱敏归档至 `03-episodes/`。 |
+| `kkmemo_context` | None | `mode`, `cwd`, `scope`, `agent`, `refresh` | Read role- and directory-scoped memory views (acquires file lock when refreshing). |
+| `kkmemo_search` | `query` | `layer`, `scope`, `source`, `limit` | Weighted full-text search across all 4 storage zones (lock-free concurrent read). |
+| `kkmemo_remember` | `title` | `content`, `type`, `scope`, `new_scope`, `slots`, `del_slots`, `slug`, `mode`, `tags`, `confirmed_by_user`, `untrusted`, `done`, `source` | Write or update durable state, atomic slots, and playbooks, with untrusted quarantine support. |
+| `kkmemo_slot` | `target` | `set` (`["k=v"]`), `del` (`["k"]`), `type`, `scope`, `source` | Atomically set or delete `key=value` fact slots on a project or entity. |
+| `kkmemo_automation` | `action` | `id`, `runner`, `title`, `schedule`, `host_trigger`, `status`, `notes`, `force_takeover`, `source` | List, claim, pause, or remove exclusive background automation locks (`list\|set\|pause\|remove`). |
+| `kkmemo_task` | `action` | `target`, `title`, `content`, `steward`, `expires`, `until`, `away`, `source` | Manage tasks, `[AWAY]` quiet windows, and `2-Strike` nudge counters (`list\|add\|nudge\|snooze\|mute\|done`). |
+| `kkmemo_pulse` | None | `cwd`, `source`, `summary`, `files`, `focus`, `scope`, `candidate_pref` | Passively record objective directory progress or stage candidate preferences. |
+| `kkmemo_handoff` | `source`, `focus`, `completed` | `next`, `scope`, `done`, `done_task` | Update or complete cross-tool workstream handoff entries. |
+| `kkmemo_inbox_add` | None (`title`, `content` when `action=add`) | `action` (`add\|list\|drop`), `candidate`, `reason`, `type`, `scope`, `confidence`, `tags`, `source` | Manage `04-inbox/` drafts (list pending items, add drafts, or drop items). |
+| `kkmemo_promote` | `candidate` | `type`, `slug`, `mode`, `confirmed_by_user`, `source` | Promote a `04-inbox/` draft to active state or merge it into an existing playbook. |
+| `kkmemo_supersede` | `path`, `reason` | `by`, `status`, `force_unlock`, `source` | Retire obsolete rules, ADRs, or completed projects. |
+| `kkmemo_log_session` | `source`, `title` | `session_id`, `host`, `summary`, `content` | Redact and archive a full conversation transcript under `03-episodes/`. |
 
 ---
 
-## 4. 开放文件协议与二次开发扩展模式
+## 4. Open File Protocol & Extension Patterns
 
-`kkMemo` 不锁定任何私有二进制存储格式，外部工具与自定义脚本可通过以下标准接口直接读写与扩展：
+`kkMemo` uses no proprietary binary storage. External tools and custom scripts can inspect and extend the vault directly through standard interfaces:
 
-### 4.1 消费 `99-system/catalog.jsonl` 与标准 Frontmatter
+### 4.1 Consuming `99-system/catalog.jsonl` & Standard Frontmatter
 
-仓库内所有记忆文档均采用标准 YAML Frontmatter + GitHub Flavored Markdown 表格与 `[[wikilink]]` 双链引用。每次编译生成的 `99-system/catalog.jsonl` 按路径字典序每行输出一条 JSON 元数据，外部程序无需解析 Markdown 即可流式读取全库索引：
+Every memory document uses standard YAML frontmatter, GitHub Flavored Markdown tables, and `[[wikilink]]` cross-references. Each compilation writes `99-system/catalog.jsonl` sorted lexicographically by path (one JSON object per line), letting external tools stream full vault metadata without parsing Markdown:
 
 ```json
 {
@@ -121,50 +134,50 @@ cd ~/Documents/kkMemo
   "scope": "dev",
   "source": "claude-code",
   "status": "active",
-  "title": "支付网关重构",
+  "title": "Payment Gateway Refactor",
   "recorded_at": "2026-03-15T09:30:00.000000Z",
   "mentions": 0,
   "tags": ["dev", "project"],
-  "summary": "统一收银台与异步回调幂等改造",
+  "summary": "Unified checkout flow and idempotent webhook retries",
   "related": ["prod-k8s-cluster"],
   "stale_refs": ["prod-k8s-cluster"]
 }
 ```
 
-- **`related` 与 `stale_refs` 级联感知**：当文档正文通过 `[[prod-k8s-cluster]]` 引用某个设备实体或上游项目，且被引实体的槽位更新时间晚于当前文档的 `updated_at` 时，编译器自动写入 `stale_refs` 数组并在视图中提示复核（确认无影响后运行 `./kkmemo touch <path>` 即可消除）；
-- **命令行快速筛选示例**：
+- **`related` and `stale_refs` cascade detection**: When a document links to an entity or upstream project via `[[prod-k8s-cluster]]` and that target's slots are updated more recently than the document's `updated_at`, the compiler populates `stale_refs` and flags the entry for review in compiled views (run `./kkmemo touch <path>` after verifying the downstream doc still holds).
+- **Command-line filtering example**:
   ```bash
-  # 使用 jq 筛选所有存在上游实体变更待复核的活跃文档
+  # Filter active documents with upstream changes awaiting review
   jq -c 'select(.status == "active" and (.stale_refs | length > 0)) | {path, stale_refs}' 99-system/catalog.jsonl
   ```
 
-### 4.2 代码仓 Git `post-commit` 被动脉冲 (`hook-repo` / `kkmemo-hook-repo`)
+### 4.2 Repository Git `post-commit` Passive Pulse (`hook-repo` / `kkmemo-hook-repo`)
 
-可直接在 `kkMemo` 仓库目录下运行 `./kkmemo hook-repo`，或在执行 `./kkmemo install` 并重新加载 `~/.zshrc` / `~/.bashrc` 后在任意目录调用 `kkmemo-hook-repo` 辅助函数：
+Attach a passive commit hook either by running `./kkmemo hook-repo` from the `kkMemo` directory or by calling the `kkmemo-hook-repo` shell helper after running `./kkmemo install` and reloading `~/.zshrc` / `~/.bashrc`:
 
 ```bash
-# 直接通过 CLI 子命令挂载（无需重新加载当前终端配置）
+# Attach directly via CLI subcommand (no shell reload needed)
 ./kkmemo hook-repo /path/to/your/code-repo
 
-# 或重载终端配置后使用 Shell 辅助函数挂载
+# Or use the shell helper after reloading your shell profile
 kkmemo-hook-repo /path/to/your/code-repo
 ```
 
-该命令会在目标代码仓的 `.git/hooks/post-commit` 中以受控标记块（`# >>> kkMemo Passive Pulse >>>`）追加一行后台异步调用，完整保留原有的用户自定义钩子逻辑：
+This appends a managed block (`# >>> kkMemo Passive Pulse >>>`) to `.git/hooks/post-commit` in the target repository while preserving any existing hook commands:
 
 ```bash
 (/ABSOLUTE/PATH/TO/kkMemo/kkmemo pulse --cwd /path/to/your/code-repo --source git-hook >/dev/null 2>&1 &) || true
 ```
 
-每次在业务代码仓完成 `git commit` 时，钩子在后台子进程非阻塞触发 `pulse`（对提交流程增加 `0ms` 阻塞延迟），根据 `--cwd` 自动匹配对应项目卡并将最新提交摘要同步至交接动态。
+Each `git commit` spawns `pulse` asynchronously in the background (`0ms` blocking latency added to commits), matches `--cwd` to the corresponding project card, and updates recent handoff activity automatically.
 
-### 4.3 挂载外部工具（Obsidian、本地向量检索与自定义脚本）
+### 4.3 Integrating External Tools (Obsidian, Local Vector Search & Custom Webhooks)
 
-1. **Obsidian 双链知识库直连**：
-   - 直接将本地 `kkMemo` 仓库根目录作为 Obsidian Vault 打开，即可原生利用 Graph View 可视化 `01-state/entities.md`、`01-state/projects/*.md` 与 `02-playbooks/*.md` 之间的 `[[wikilink]]` 拓扑关系；
-   - 建议在 Obsidian `Files & Links -> Excluded files` 中忽略 `99-system/`，并将 `CONTEXT.md` 与 `00-lenses/` 视为只读编译产物，日常手工编辑仅针对 `01-state/` 与 `02-playbooks/`（编辑后运行 `./kkmemo sync --push` 刷新派生视图）。
-2. **本地 Embedding / 向量混合检索扩展**：
-   - 如需在内置 SQLite FTS5 精确/双字分词检索之外叠加语义向量召回（如接入本地 Ollama、`sqlite-vec` 或 `LanceDB`），索引脚本可直接增量消费 `99-system/catalog.jsonl`：过滤掉 `status` 为 `superseded | archived | deprecated | completed` 的退役条目，对 `layer == "STATE"` 与 `"PLAYBOOK"` 赋予高于 `"EPISODE"` 历史原稿的混合排序权重，并将向量库文件存放在 Git 忽略路径或仓外独立目录中。
-3. **外部自动化脚本与 Webhook 安全写入规范**：
-   - 自定义脚本（如 RSS 摘要器、邮件分拣脚本或监控告警 Webhook）应统一通过调用 `./kkmemo remember`、`./kkmemo slot` 或 `./kkmemo inbox add` CLI 写入，而非直接覆盖底层 Markdown 文件，从而自动复用跨进程文件锁、`redact.py` 敏感凭据拦截、Prompt Injection 检测与视图重编译；
-   - 凡数据来源于外部网页、第三方通知或不可信文本输入，调用时**必须附带 `--untrusted` 参数**，将其强制隔离在 `04-inbox/` 等待人工确认后再执行 `promote --confirmed-by-user`。
+1. **Obsidian Vault Integration**:
+   - Open your local `kkMemo` directory directly as an Obsidian Vault to inspect `[[wikilink]]` topology across `01-state/entities.md`, `01-state/projects/*.md`, and `02-playbooks/*.md` in Graph View.
+   - Add `99-system/` under Obsidian `Files & Links -> Excluded files`, treat `CONTEXT.md` and `00-lenses/` as read-only build outputs, and restrict manual edits to `01-state/` and `02-playbooks/` (run `./kkmemo sync --push` afterward to refresh derived views).
+2. **Local Embedding / Hybrid Vector Search**:
+   - To layer semantic recall (such as local Ollama embeddings, `sqlite-vec`, or `LanceDB`) on top of built-in SQLite FTS5 keyword/2-gram search, consume `99-system/catalog.jsonl` incrementally: skip entries with `status` in `superseded | archived | deprecated | completed`, weight `layer == "STATE"` and `"PLAYBOOK"` higher than raw `"EPISODE"` transcripts, and store vector index files in a Git-ignored path or an external directory.
+3. **Safe Writes from External Scripts & Webhooks**:
+   - Custom automations (RSS digests, mail sorters, monitoring webhooks) should write via `./kkmemo remember`, `./kkmemo slot`, or `./kkmemo inbox add` rather than overwriting Markdown files directly, automatically inheriting cross-process file locking, `redact.py` credential scrubbing, prompt-injection checks, and view recompilation.
+   - Whenever input originates from external web pages, third-party notifications, or untrusted text, **always pass `--untrusted`** so entries remain quarantined in `04-inbox/` until explicitly promoted with `promote --confirmed-by-user`.

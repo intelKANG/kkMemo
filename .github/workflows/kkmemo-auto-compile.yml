@@ -40,9 +40,22 @@ jobs:
           ISSUE_BODY: ${{ github.event.issue.body }}
         run: |
           python3 - << 'PYEOF'
-          import os, subprocess
+          import json, os, subprocess
 
           CLI = "./kkmemo" if os.path.exists("./kkmemo") else "./kkai"
+          cfg_lang = ""
+          if os.path.exists("99-system/config.json"):
+              try:
+                  with open("99-system/config.json", encoding="utf-8") as fh:
+                      cfg_lang = str((json.load(fh) or {}).get("language") or "").strip().lower()
+              except Exception:
+                  cfg_lang = ""
+          is_zh = (
+              cfg_lang.startswith("zh")
+              or ("中文" in cfg_lang)
+              or ("汉语" in cfg_lang)
+              or os.path.exists("./kkai")
+          )
           VALID_TYPES = {
               "decision", "adr", "insight", "playbook", "sop", "rule",
               "preference", "project", "entity", "task", "goal",
@@ -86,12 +99,14 @@ jobs:
               ], check=True)
           elif title.upper().startswith("[HANDOFF:"):
               tag_part = title.split("]", 1)[0][1:]
-              focus_title = title.split("]", 1)[1].strip() if "]" in title else "通用事项"
+              default_focus = "通用事项" if is_zh else "General Workstream"
+              default_next = "待接手继续" if is_zh else "Pending follow-up"
+              focus_title = (title.split("]", 1)[1].strip() if "]" in title else "") or default_focus
               parts = tag_part.split(":")
               m_src = (parts[1].strip().lower() if len(parts) > 1 else "") or "chat-connector"
               lines = [ln.strip() for ln in body.splitlines() if ln.strip()]
               completed = lines[0] if lines else (body or focus_title)
-              next_steps = " ".join(lines[1:]) if len(lines) > 1 else "待接手继续"
+              next_steps = " ".join(lines[1:]) if len(lines) > 1 else default_next
               subprocess.run([
                   CLI, "handoff",
                   f"--source={m_src}",
@@ -136,5 +151,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUM: ${{ github.event.issue.number }}
         run: |
-          gh issue comment "$ISSUE_NUM" --body "✅ 已由 kkMemo 云端自代谢编译器自动入库并刷新 \`CONTEXT.md\` 与 \`00-lenses/\`。"
+          IS_ZH=$(python3 -c 'import json, os; p="99-system/config.json"; l=str((json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}).get("language") or "").strip().lower(); print("1" if (l.startswith("zh") or "中文" in l or "汉语" in l or os.path.exists("./kkai")) else "0")')
+          if [ "$IS_ZH" = "1" ]; then
+            MSG='✅ 已由 kkMemo 云端自代谢编译器自动入库并刷新 `CONTEXT.md` 与 `00-lenses/`。'
+          else
+            MSG='✅ Automatically ingested by kkMemo Cloud Compiler and refreshed `CONTEXT.md` & `00-lenses/`.'
+          fi
+          gh issue comment "$ISSUE_NUM" --body "$MSG"
           gh issue close "$ISSUE_NUM"

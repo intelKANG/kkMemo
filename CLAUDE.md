@@ -1,5 +1,7 @@
 # CLAUDE.md — kkMemo Claude Code 引导规则
 
+> English template: [`./99-system/templates/en/CLAUDE.md`](./99-system/templates/en/CLAUDE.md) (applied automatically on `./kkmemo install --lang en`).
+
 1. **启动读取（严禁遍历 `03-episodes/`）**：
    - 读取 [`./CONTEXT.md`](./CONTEXT.md)（`<=90 行` 全局内核）与 [`./AGENTS.md`](./AGENTS.md)（读写规范）。
    - 终端工作区优先运行 `./kkmemo context --cwd "$PWD"`（`<=160 行`，聚焦当前项目槽位与 `00-lenses/<scope>.md`）。

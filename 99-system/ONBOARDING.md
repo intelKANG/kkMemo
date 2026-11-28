@@ -1,5 +1,6 @@
 # kkMemo 初始化建库、网页桥接与常驻 Agent 接入指南 (`99-system/ONBOARDING.md`)
 
+> [English](./templates/en/ONBOARDING.md) | **简体中文**
 > **按需读取说明**：本指南仅在**用户说「帮我导出旧 AI 的记忆」**、**首次批量建库**、**新设备/服务器挂载**、**网页/移动端双路径接入（GitHub 直连 / Notion 交换区）**、**常驻 Agent 配置 Deploy Key** 或**升级引擎**时读取；日常会话无需加载。
 
 ---
@@ -33,7 +34,7 @@
 
 | 方式 | 适用场景 | 推荐克隆与启动指令 |
 | :--- | :--- | :--- |
-| **A. 本地桌面主力机** | Mac / Linux / 工作站 (`interactive`) | `gh repo clone <owner>/<repo> ~/Documents/kkMemo && cd ~/Documents/kkMemo && ./kkmemo install`<br>按本机已安装客户端自动配置：Codex (`~/.codex/AGENTS.md`)、Claude Code (`~/.claude/CLAUDE.md`)、Cursor (`.mdc` + `mcp.json` 增量合并)、Antigravity / **T3 Code** 插件、DSH (`~/.dsh/AGENTS.md`) |
+| **A. 本地桌面主力机** | Mac / Linux / 工作站 (`interactive`) | `gh repo clone <owner>/<repo> ~/Documents/kkMemo && cd ~/Documents/kkMemo && ./kkmemo install [--lang <en\|zh-CN\|ja\|ko\|es\|...>]`<br>首次交互终端未传 `--lang` 时提供语言选择菜单；按本机已安装客户端自动配置：Codex (`~/.codex/AGENTS.md`)、Claude Code (`~/.claude/CLAUDE.md`)、Cursor (`.mdc` + `mcp.json` 增量合并)、Antigravity / **T3 Code** 插件、DSH (`~/.dsh/AGENTS.md`) |
 | **B. 云端容器稀疏检出** | 服务器常驻 Bot / 云沙箱（**勿加 `--depth 1`，保留提交图以支持 3-Way Rebase**） | `git clone --filter=blob:none --sparse git@github.com:<owner>/<repo>.git ~/kkMemo && cd ~/kkMemo && git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system`<br>*(跳过 `03-episodes/` 正文拉取，检索索引仍完整保留)* |
 | **C. 常驻管家 Bot** | OpenClaw / Muse / Telegram & Feishu Bot (`autonomous` + `cron`) | 见下方 **第 3 节：单仓 SSH Deploy Key 与双轨记忆协同规范**。 |
 | **D. MCP 与网页/移动端** | Claude Desktop / Cursor / Antigravity / T3 Code / ChatGPT & Claude Web | 见下方 **第 4 节：12 工具 Stdio MCP、GitHub 直连与 Notion 交换区桥接**。 |
@@ -145,6 +146,7 @@ git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system
 ```json
 {
   "schema_version": "1.0",
+  "language": "auto",
   "timezone": "auto",
   "auto_harvest_on_sync": true,
   "handoff_ttl_days": 45,

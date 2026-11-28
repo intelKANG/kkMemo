@@ -1,6 +1,6 @@
 # AGENTS.md — kkMemo 多智能体读写与协作规范
 
-> **适用范围**：桌面编码工具、常驻管家 Bot 与网页端插件。首次建库、旧记忆导出、Deploy Key 或桥接配置见 [`./99-system/ONBOARDING.md`](./99-system/ONBOARDING.md)。
+> **English**: [`99-system/templates/en/AGENTS.md`](./99-system/templates/en/AGENTS.md) | **适用范围**：桌面编码工具、常驻管家 Bot 与网页端插件。建库、旧记忆导出与桥接配置见 [`./99-system/ONBOARDING.md`](./99-system/ONBOARDING.md)。
 
 ## 1. 角色自适应读取路由 (`Role-Adaptive Views`)
 | Agent 角色模式 | 启动读取 / 执行指令 | 行数上限与读取边界 |

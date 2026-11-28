@@ -1,4 +1,5 @@
 # Cursor / IDE Agent Rules (kkMemo)
+# English template: ./99-system/templates/en/.cursorrules (applied automatically on ./kkmemo install --lang en)
 
 1. **启动聚焦（严禁遍历 `03-episodes/`）**：
    - 读取 `./CONTEXT.md`（`<=90 行` 全局路由）与 `./AGENTS.md`（读写规范），运行 `./kkmemo context --cwd "$PWD"`（`<=160 行`，聚焦当前项目槽位与对应 `00-lenses/<scope>.md`）。

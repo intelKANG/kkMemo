@@ -1,104 +1,106 @@
-# 多设备并发合并与历史会话自动归档
+# Multi-Device Concurrent Merge & Session Harvesting
 
-← 返回总览：[README.md](../README.md) · 相关文档：[四分区存储与视图裁剪](./02-architecture.md) · [网页端与常驻 Agent 协同](./04-web-and-agents.md)
+**English** | [简体中文](./zh-CN/03-sync-and-harvest.md)
 
-本文说明 `kkMemo` 在单机多终端窗口与多台电脑并发读写时的锁机制、三路结构化合并算法，以及跨客户端本地历史会话的水位线自动归档流程。
+← Back to Overview: [README.md](../README.md) · Related: [Four-Zone Storage & View Budgets](./02-architecture.md) · [Web Bridges & Autonomous Agents](./04-web-and-agents.md)
 
----
-
-## 1. 同机并发互斥与安全变基同步
-
-### 1.1 跨进程文件锁 (`99-system/.kkmemo.lock`)
-
-同一台电脑上同时打开多个终端或 IDE 窗口（如 `Cursor` 与 `Claude Code` 并行工作）时，所有会产生写盘副作用的 CLI 子命令与 MCP 工具调用均通过 `99-system/.kkmemo.lock` 串行化执行：
-
-- **非阻塞轮询互斥**：底层基于 POSIX `fcntl.flock(LOCK_EX | LOCK_NB)` 获取排他锁（锁文件权限固定为 `0o600`），冲突时以 `50ms` 间隔轮询等待，最长超时 `30s`；
-- **进程树内可重入**：持锁进程通过环境变量 `KKMEMO_LOCK_HELD` 标记当前仓库路径，使 `sync -> compile` 或 `undo -> sync` 等内部嵌套调用直接重入而不死锁；
-- **只读查询免锁**：CLI `./kkmemo search`、MCP `kkmemo_search` 以及默认 `./kkmemo context`（`CONTEXT.md` 已存在且未传 `--refresh` 的 `interactive` 模式）无需等待写锁；而传入 `--refresh`、使用 `--mode advisor|autonomous|cron`（涉及视图刷新或到期任务清理）及调用 MCP `kkmemo_context` 时则按需获取文件锁。
-
-### 1.2 变基前脏工作区封存（替代 `git pull --autostash`）
-
-Git 原生的 `git pull --autostash` 在多端同时修改结构化 Markdown 表格时，容易在 `stash pop` 阶段产生未受控的 `<<<<<<<` 冲突标记，破坏 YAML Frontmatter 与表格列结构。
-
-`./kkmemo pull`（含 `--smart` 智能缓存窗口，默认 `300s` 内免重复联网拉取）与 `./kkmemo sync --push` 采用确定性的四步流转：
-
-1. **脏树脱敏校验与封存**：拉取远端前先对本地未提交变更执行 `redact.scan_path` 凭据扫描；确认无明文密钥后，先将工作区变更封装为正式本地 Commit（稀疏检出环境下自动启用 `git add --sparse`），再执行 `git fetch` 与 `git rebase origin/<branch>`；
-2. **结构化三路合并**：变基期间若触发文件冲突，自动交由内置三路合并器按字段与表格主键消解；
-3. **派生视图重编译**：变基完成后，基于合并后的 `01-state/` ~ `04-inbox/` 源数据重新生成 `99-system/catalog.jsonl`、SQLite FTS5 索引、`CONTEXT.md` 与 `00-lenses/`；
-4. **原子推送与并发重试**：执行 `git push`；若推送瞬间远端又有新提交合入，自动再执行一轮 `fetch -> rebase -> compile -> push`。
-
-### 1.3 跨操作系统用户名的工作目录匹配
-
-多台电脑的系统用户名往往不同（例如台式机为 `/Users/alice/workspace/app`，笔记本为 `/Users/bob/workspace/app` 或 Linux 工作站 `/home/bob/workspace/app`）。
-
-执行 `./kkmemo context --cwd "$PWD"` 时，路径匹配器会将 `/Users/<user>/...`、`/home/<user>/...` 与 `C:\Users\<user>\...` 统一归一化为 `~/...` 后缀，再与 `01-state/projects/*.md` 和 `01-state/entities.md` 中的路径槽位（`path`、`repo`、`cwd`、`workspace`、`dir`、`local_path`）做前缀深度打分匹配。同一项目无需因换机而在槽位中重复登记多套绝对路径。
+This guide covers local multi-window locking, deterministic rebase and field-level 3-way merges across machines, and watermark-based session harvesting from local AI clients.
 
 ---
 
-## 2. 字段级三路合并与单调 CRDT 状态消解
+## 1. Local Concurrency Locking & Safe Rebase Sync
 
-当两台设备离线修改同一份状态文件并先后推送时，变基冲突消解器直接读取 Git 暂存区的 `Stage 1 (base)`、`Stage 2 (upstream)` 与 `Stage 3 (local)` 三个版本，按文件语义执行合并：
+### 1.1 Cross-Process File Lock (`99-system/.kkmemo.lock`)
 
-| 文件路径 | 合并粒度 | 并发消解规则 |
+When multiple terminal tabs or IDE windows (for example, `Cursor` and `Claude Code`) run simultaneously on the same machine, every state-mutating CLI command and MCP tool call serializes through `99-system/.kkmemo.lock`:
+
+- **Non-blocking polling lock**: Acquires an exclusive POSIX lock via `fcntl.flock(LOCK_EX | LOCK_NB)` on a `0o600` lockfile, polling at `50ms` intervals up to a `30s` timeout.
+- **Reentrant across child processes**: The lock holder exports `KKMEMO_LOCK_HELD` scoped to the repository path so nested invocations (`sync -> compile`, `undo -> sync`) re-enter without deadlocking.
+- **Lock-free read paths**: CLI `./kkmemo search`, MCP `kkmemo_search`, and default `./kkmemo context` (`interactive` mode without `--refresh` when `CONTEXT.md` already exists) run without acquiring the write lock; `--refresh`, `--mode advisor|autonomous|cron` (which refresh views or evict expired tasks), and MCP `kkmemo_context` acquire the file lock on demand.
+
+### 1.2 Dirty-Tree Sealing Before Rebase (Replacing `git pull --autostash`)
+
+Native `git pull --autostash` frequently leaves raw `<<<<<<<` conflict markers during `stash pop` when two machines edit structured Markdown tables concurrently, corrupting YAML frontmatter and column alignment.
+
+`./kkmemo pull` (including the `--smart` freshness window, which skips redundant network fetches within `300s` by default) and `./kkmemo sync --push` run a deterministic four-step pipeline:
+
+1. **Dirty-tree secret scan & commit sealing**: Scans uncommitted local edits with `redact.scan_path`; once clean, seals dirty working-tree changes into a local commit (`git add --sparse` under sparse checkouts) before running `git fetch` and `git rebase origin/<branch>`.
+2. **Structured 3-way merge**: Any rebase conflict is resolved automatically by the built-in semantic 3-way merger at field and table-key granularity.
+3. **Derived view recompilation**: After rebase completes, rebuilds `99-system/catalog.jsonl`, the SQLite FTS5 index, `CONTEXT.md`, and `00-lenses/` from the merged `01-state/`..`04-inbox/` source files.
+4. **Atomic push with concurrent retry**: Runs `git push`; if another device pushed in the meantime, automatically executes one retry cycle (`fetch -> rebase -> compile -> push`).
+
+### 1.3 Cross-Machine Username Path Matching
+
+Different machines often use different OS usernames (e.g., `/Users/alice/workspace/app` on a desktop vs. `/Users/bob/workspace/app` or `/home/bob/workspace/app` on a laptop or Linux host).
+
+When running `./kkmemo context --cwd "$PWD"`, the path matcher normalizes `/Users/<user>/...`, `/home/<user>/...`, and `C:\Users\<user>\...` into `~/...` suffixes before scoring prefix depth against path slots (`path`, `repo`, `cwd`, `workspace`, `dir`, `local_path`) in `01-state/projects/*.md` and `01-state/entities.md`. A single project card matches cleanly across machines without duplicating per-host paths.
+
+---
+
+## 2. Field-Level 3-Way Merge & Monotonic CRDT Resolution
+
+When two offline devices modify the same state file and push sequentially, the rebase resolver reads Git index `Stage 1 (base)`, `Stage 2 (upstream)`, and `Stage 3 (local)` directly and merges by document structure (matching both English and Chinese section/table headers):
+
+| File Path | Merge Granularity | Conflict Resolution Policy |
 | :--- | :--- | :--- |
-| `01-state/projects/*.md` | YAML 元数据 + 槽位表 + 正文 + 历史表 | 原子事实槽位按 `slot` 键名做三路字典合并（A 机改端口、B 机改分支互不覆盖）；`Bi-Temporal History` 演进记录去重取并集（保留最近 100 条）。 |
-| `01-state/entities.md`<br>`01-state/profile.md` | 实体/偏好分块 + 实体内部槽位表 | 按 `### [日期] 标题` 分块三路合并，同步更新 Frontmatter 中较新的 `entity_ts_*` 时间戳；同一实体（如 `Connected Agents`）被多端并发增改不同槽位时，自动在实体内部做槽位级三路并集。 |
-| `01-state/handoff.md` | 事项交接行 (`focus`) + 待办队列 (`CRDT`) | 第 1 节交接表按 `focus` 键三路合并；第 2 节日程与待办采用**单调 CRDT 规则**（见下）。 |
-| `01-state/automations.md` | 自动化注册表行 (`id`) + 历史表 | 按定时任务 `id` 执行三路字典合并，历史演进记录去重取并集。 |
-| `03-episodes/**/*.md` | 会话原稿文件 (`session_id`) | 若 `session_id` 相同，保留正文更长的完整续写版本；若不同会话发生文件名短哈希碰撞，保留远端文件并将本地会话另存为 `<stem>-<6位哈希>.md`。 |
-| `CONTEXT.md`、`00-lenses/**`、`99-system/catalog.jsonl` | 派生视图与索引 | 变基过程中直接丢弃旧派生冲突，待源数据合并完毕后统一确定性重编译。 |
+| `01-state/projects/*.md` | YAML metadata + slot table + prose + history table | Atomic Fact Slots merge 3-way by `slot` key (Machine A changing `port` and Machine B changing `branch` both survive); `Bi-Temporal History` rows deduplicate by union (keeping the latest 100 entries). |
+| `01-state/entities.md`<br>`01-state/profile.md` | Section blocks + per-entity slot tables | Merges `### [Date] Title` blocks 3-way and preserves newer `entity_ts_*` frontmatter timestamps; concurrent slot edits on the same entity (such as `Connected Agents`) merge slot-by-slot within that block. |
+| `01-state/handoff.md` | Workstream rows (`focus`) + Tasks queue (`CRDT`) | Section 1 workstreams merge 3-way by `focus` key; Section 2 tasks resolve via **monotonic CRDT rules** (below). |
+| `01-state/automations.md` | Automation rows (`id`) + history table | Merges registered jobs 3-way by `id` and takes the deduplicated union of history rows. |
+| `03-episodes/**/*.md` | Session transcripts (`session_id`) | Same `session_id` keeps the longer continuation transcript; if distinct sessions collide on short filename hashes, keeps upstream and writes the local session to `<stem>-<6-char-hash>.md`. |
+| `CONTEXT.md`, `00-lenses/**`, `99-system/catalog.jsonl` | Derived views & catalog | Drops stale derived conflicts during rebase and deterministically recompiles from merged source zones afterward. |
 
-### 待办队列的单调 CRDT 合并细节
+### Monotonic CRDT Rules for the Active Tasks Queue
 
-`01-state/handoff.md` 第二节的待办事项在多 Agent（如桌面工具与后台常驻 Bot）并发读写时遵循两条单调收敛约束：
+Concurrent updates to Section 2 of `01-state/handoff.md` across desktop tools and 24/7 bots obey two monotonic convergence invariants:
 
-1. **完结与到期删除优先**：只要合并后的历史演进表中已存在该任务的 `[待办完结]` 或 `[到期自动归档]` 记录，即使另一端并发产生了催办计数更新，该任务也会保持移除状态，不会被滞后分支重新带回活跃列表；
-2. **免打扰状态单调递增**：同一待办的 `nudge_state` 按 `muted` > `snooze:<最晚日期>` > `nudges:max(N)/2` 单调取高值。一旦用户在任一端将待办设为静默（`muted`）或延后（`snooze`），滞后同步的节点绝不会将其回退为未提醒状态。
+1. **Completion & expiry deletion wins**: Once the merged history table records a completion or expiry archival entry for a task ID, that task stays removed even if a lagging branch concurrently incremented its nudge counter.
+2. **Monotonic `nudge_state` Lattice**: For the same task, `nudge_state` resolves monotonically as `muted` > `snooze:<latest-date>` > `nudges:max(N)/2`. Once muted or snoozed on any device, an out-of-date node can never reset the task back to an un-nudged state.
 
 > [!NOTE]
-> **真值冲突备份机制**：若两台设备离线将**同一个槽位键**或**同一段项目正文**修改为不同的非基线内容，系统优先保留远端已合入版本以确保自动变基不中断，同时将本地完整副本写入 `04-inbox/conflict-<UTC时间戳>-<文件名>` 留待人工核对（`conflict-*` 文件自动排除在 `catalog.jsonl` 检索索引之外）。
+> **True-conflict backup**: If two offline devices modify the **exact same slot key** or the **same project prose block** to different non-base values, `kkMemo` keeps the upstream value so automated rebase never stalls, and saves the full local copy to `04-inbox/conflict-<UTC-timestamp>-<filename>` for manual review (`conflict-*` files are excluded from `catalog.jsonl` search indexing).
 
 ---
 
-## 3. 本地历史会话水位线自动归档 (`harvest`)
+## 3. Watermark Session Harvesting (`harvest`)
 
-### 3.1 水位线增量扫描机制
+### 3.1 Incremental Watermark Scanning
 
-当 `99-system/config.json` 中 `"auto_harvest_on_sync": true`（默认开启）且当前仓库非稀疏检出时，每次执行 `./kkmemo sync` 或 `./kkmemo pull` 都会在后台静默扫描本地客户端会话目录（可通过 `--no-harvest` 或环境变量 `KKMEMO_DISABLE_AUTO_HARVEST=1` 跳过），也可随时手动运行 `./kkmemo harvest`。
+When `"auto_harvest_on_sync": true` in `99-system/config.json` (enabled by default) and the repository is not a sparse checkout, `./kkmemo sync` and `./kkmemo pull` incrementally scan local client session directories in the background (skip with `--no-harvest` or `KKMEMO_DISABLE_AUTO_HARVEST=1`), or run manually via `./kkmemo harvest`.
 
-- **水位线持久化**：`99-system/.harvest_state.json`（权限 `0o600`，仅存本机不入 Git）记录每个已扫描日志文件的 `(mtime, size)` 及 SQLite 线程的 `updated_at`；未发生变动的会话文件直接跳过；
-- **时间窗与全量脱敏**：默认扫描最近 `--since-days 14` 天内更新的本地会话，提取完整 `User` / `Assistant` 对话正文（不做字符截断），经 `redact.py` 自动抹除敏感凭据后归档至 `03-episodes/<source>/YYYY/MM/`。
+- **Persistent local watermarks**: `99-system/.harvest_state.json` (`0o600`, untracked by Git) records `(mtime, size)` per log file and `updated_at` per SQLite thread so unchanged transcripts are skipped immediately.
+- **Lookback window & full redaction**: Scans sessions updated within `--since-days 14` by default, extracts complete `User` / `Assistant` turns without character truncation, scrubs secrets via `redact.py`, and writes transcripts to `03-episodes/<source>/YYYY/MM/`.
 
-### 3.2 支持的会话数据源一览
+### 3.2 Supported Session Sources
 
-| 数据源 | CLI 参数 | 默认扫描路径 / 输入格式 | 提取与清洗规则 |
+| Source | CLI Flag | Default Path / Input Format | Extraction & Sanitization Rules |
 | :--- | :--- | :--- | :--- |
-| **Codex CLI** | `--codex`<br>(`--codex-dir`) | `~/.codex/sessions/**/*.jsonl` | 提取 `user` / `assistant` 消息，剥离 `<environment_context>`、`<permissions instructions>`、`# agents.md instructions` 等注入头；自动跳过少于 2 轮且总字数 `< 200` 的试探短对话。 |
-| **Claude Code** | `--claude`<br>(`--claude-dir`) | `~/.claude/projects/**/*.jsonl` | 提取自定义会话标题（`custom-title`）与对话文本块，正则剥离 `<system-reminder>` 系统注入块。 |
-| **Google Antigravity** | `--antigravity`<br>(`--antigravity-dir`) | `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` | 仅提取显式用户输入（`USER_INPUT` 且 `source == "USER_EXPLICIT"`）与规划回复（`PLANNER_RESPONSE`），忽略工具调用中间态流水。 |
-| **T3 Code** | `--t3`<br>(`--t3-dir`) | `~/.t3/userdata/statev2.sqlite` 及 `providers/` 下日志 | 以只读模式（`?mode=ro`）读取 `orchestration_v2_projection_threads` 与消息表，按 `active_provider_thread_id` 与底层 `codex` / `claude` / `antigravity` 日志自动去重；剥离 `<t3_code_instructions>`、`<runtime_info>`、`<recommended_plugins>`、`<context_summary>`、`<external_codex_apps>` 等 ACP 协议包装层并提取 `<user_request>` 正文。 |
-| **DeepSeek Harness** | `--dsh`<br>(`--dsh-dir`) | `~/.dsh/sessions/**/*.jsonl` | 剥离系统指令注入块并过滤单轮极短测试对话，保留完整多轮讨论原稿。 |
-| **ChatGPT 官方导出包** | `--chatgpt <path>` | 官方导出的 `.zip` 压缩包（支持分片 `conversations-*.json`）或独立 `.json` | 从 `current_node` 沿 `parent` 指针逆向回溯活跃对话分支 DAG，跳过 `thoughts`、`reasoning_recap`、`code`、`execution_output` 及隐藏节点，清理私有区 Unicode 字符，按 `chatgpt-<conversation_id>` 幂等去重导入。 |
+| **Codex CLI** | `--codex`<br>(`--codex-dir`) | `~/.codex/sessions/**/*.jsonl` | Extracts `user` / `assistant` messages; strips `<environment_context>`, `<permissions instructions>`, and `# agents.md instructions` headers; skips throwaway sessions with `< 2` turns and `< 200` total characters. |
+| **Claude Code** | `--claude`<br>(`--claude-dir`) | `~/.claude/projects/**/*.jsonl` | Extracts custom session titles (`custom-title`) and message text blocks; strips `<system-reminder>` blocks. |
+| **Google Antigravity** | `--antigravity`<br>(`--antigravity-dir`) | `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` | Extracts explicit human prompts (`USER_INPUT` with `source == "USER_EXPLICIT"`) and `PLANNER_RESPONSE` turns, omitting intermediate tool-call traces. |
+| **T3 Code** | `--t3`<br>(`--t3-dir`) | `~/.t3/userdata/statev2.sqlite` & `providers/` logs | Opens SQLite read-only (`?mode=ro`) to read `orchestration_v2_projection_threads` and messages, deduplicating against underlying `codex` / `claude` / `antigravity` logs via `active_provider_thread_id`; strips ACP wrappers (`<t3_code_instructions>`, `<runtime_info>`, `<recommended_plugins>`, `<context_summary>`, `<external_codex_apps>`) and unwraps `<user_request>`. |
+| **DeepSeek Harness** | `--dsh`<br>(`--dsh-dir`) | `~/.dsh/sessions/**/*.jsonl` | Strips injected system prompt blocks and filters trivial single-turn test chats while preserving full multi-turn discussions. |
+| **ChatGPT Export** | `--chatgpt <path>` | Official `.zip` export (including sharded `conversations-*.json`) or `.json` | Walks the active branch DAG backward from `current_node` via `parent` pointers, skipping `thoughts`, `reasoning_recap`, `code`, `execution_output`, and hidden nodes, stripping private-use Unicode characters, and deduplicating idempotently by `chatgpt-<conversation_id>`. |
 
-常用手动命令示例：
+Common manual commands:
 
 ```bash
-# 扫描本机全部已支持客户端最近 30 天的会话（先演练不写盘）
+# Dry-run scan across all supported local clients over the past 30 days
 ./kkmemo harvest --all-local --since-days 30 --dry-run
 
-# 无损导入 OpenAI ChatGPT 官方导出的历史数据包
+# Import an official OpenAI ChatGPT data export archive
 ./kkmemo harvest --chatgpt ~/Downloads/chatgpt-export.zip
 ```
 
-### 3.3 子智能体噪音过滤、跨天续写与多机防撞
+### 3.3 Subagent Noise Filtering, Multi-Day Continuation & Host Collision Guards
 
-1. **子智能体（Subagent）噪音过滤**：
-   - `T3 Code`：解析线程 `payload_json` 中的 `lineage.relationshipToParent`，凡标记为 `"subagent"` 的派生子线程，以及 `createdBy != "user"` 或带有 `delegatedCompletion` 的内部委派消息一律跳过；
-   - `Google Antigravity`：仅归档 `source == "USER_EXPLICIT"` 的人类真实提问，排除后台子任务系统提示词；
-   - 多 Agent 协作会话遵循单笔执笔（`Single-Scribe`）约定，子智能体保持只读，不向 `03-episodes/` 重复倾倒碎片日志。
-2. **基于 `session_id` 的跨天会话原地续写**：
-   - 每篇归档文件在 YAML Frontmatter 中记录唯一 `session_id` 与全文 SHA-256 `content_hash`；
-   - 当同一个长周期会话跨越多天持续对话时，`log-session` 通过 `session_id` 定位到既有归档文件，保留首次创建的 `created_at` 日期并**原地更新**最新完整对话（若 `content_hash` 未变则直接跳过零写盘），不会在多个月份目录下拆出重复碎片。
-3. **多台电脑 `host` 节点防碰撞保护**：
-   - 归档器自动采集当前设备主机标识（macOS 读取 `scutil --get LocalHostName`，Linux/其他平台读取 `hostname`，亦可通过 `--host` 显式指定）写入 Frontmatter `host` 字段；
-   - 未显式传入 `session_id` 时，标准会话标识按 `<source>-<host>-<YYYY-MM-DD>-<slug>` 生成；即便不同电脑在同一天创建了同名且短尾缀巧合相同的会话文件，`log-session` 也会校验既有文件的 `session_id` 并重算完整 SHA-256 短哈希分流存储，杜绝多机同步互相覆盖。
+1. **Subagent noise filtering**:
+   - `T3 Code`: Inspects `lineage.relationshipToParent` inside thread `payload_json`, skipping `"subagent"` child threads as well as internal delegated turns (`createdBy != "user"` or `delegatedCompletion`).
+   - `Google Antigravity`: Archives only `source == "USER_EXPLICIT"` human prompts, excluding background subagent system prompts.
+   - Multi-agent sessions follow the `Single-Scribe` rule so subagents stay read-only instead of dumping duplicate transcript fragments into `03-episodes/`.
+2. **In-place multi-day continuation via `session_id`**:
+   - Every episode frontmatter records a unique `session_id` and full-text SHA-256 `content_hash`.
+   - When a long-running conversation spans multiple days, `log-session` locates the existing file by `session_id`, preserves its original `created_at` date, and **updates the transcript in place** (skipping disk writes if `content_hash` is unchanged) rather than splitting fragments across monthly folders.
+3. **Multi-machine `host` collision protection**:
+   - The harvester records the machine's hostname (`scutil --get LocalHostName` on macOS, `hostname` on Linux/other platforms, or `--host`) in frontmatter `host`.
+   - When `session_id` is omitted, deterministic IDs follow `<source>-<host>-<YYYY-MM-DD>-<slug>`. Even if two computers create same-slug files on the same day, `log-session` checks existing `session_id` metadata and suffixes a 6-char SHA-256 hash instead of overwriting the other machine's transcript.
