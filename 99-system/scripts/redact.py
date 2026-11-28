@@ -12,6 +12,24 @@ import sys
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
+
+def _ensure_utf8_stdio() -> None:
+    """Ensure UTF-8 stdout/stderr and child-process defaults on Windows (cp1252/cp936 safe)."""
+    os.environ.setdefault("PYTHONUTF8", "1")
+    os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+    for stream in (sys.stdout, sys.stderr):
+        if stream is None:
+            continue
+        enc = getattr(stream, "encoding", None) or ""
+        if enc.lower().replace("-", "") != "utf8" and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
+_ensure_utf8_stdio()
+
 UUID_RE = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 )
@@ -410,6 +428,7 @@ def scan_path(
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    _ensure_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="kkMemo sensitive data scrubber and secret scanner."
     )

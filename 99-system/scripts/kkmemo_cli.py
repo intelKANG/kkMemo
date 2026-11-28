@@ -36,10 +36,28 @@ REPO_ROOT = SCRIPT_DIR.parent.parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
+
+def _ensure_utf8_stdio() -> None:
+    """Ensure UTF-8 stdout/stderr and child-process defaults on Windows (cp1252/cp936 safe)."""
+    os.environ.setdefault("PYTHONUTF8", "1")
+    os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+    for stream in (sys.stdout, sys.stderr):
+        if stream is None:
+            continue
+        enc = getattr(stream, "encoding", None) or ""
+        if enc.lower().replace("-", "") != "utf8" and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
+_ensure_utf8_stdio()
+
 import redact  # noqa: E402
 
 SCHEMA_VERSION = "1.0"
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 MAX_KERNEL_LINES = 90
 MAX_LENS_LINES = 150
 MAX_FOCUSED_LINES = 160
@@ -633,7 +651,7 @@ def parse_frontmatter(md_text: str) -> Tuple[Dict[str, Any], str]:
 def _set_or_insert_yaml_key(fm_block: str, key: str, val_line: str) -> str:
     pat = re.compile(rf"^{re.escape(key)}:\s*.*$", re.MULTILINE)
     if pat.search(fm_block):
-        return pat.sub(val_line, fm_block, count=1)
+        return pat.sub(lambda _: val_line, fm_block, count=1)
     return fm_block.rstrip() + "\n" + val_line
 
 
@@ -1167,6 +1185,8 @@ def _is_sparse_checkout(repo_root: Path) -> bool:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     return res.returncode == 0 and res.stdout.strip().lower() == "true"
@@ -1181,6 +1201,8 @@ def _git_add_safe(repo_root: Path, paths: Optional[List[str]] = None) -> None:
                 cwd=repo_root,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             )
             if r.returncode == 0:
@@ -1193,6 +1215,8 @@ def _git_add_safe(repo_root: Path, paths: Optional[List[str]] = None) -> None:
                 cwd=repo_root,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             )
             if r.returncode == 0:
@@ -5615,6 +5639,8 @@ def cmd_pulse(args: argparse.Namespace, repo_root: Path) -> int:
             cwd=cwd_path,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         if is_git.returncode == 0:
@@ -5623,6 +5649,8 @@ def cmd_pulse(args: argparse.Namespace, repo_root: Path) -> int:
                 cwd=cwd_path,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             ).stdout.strip() or "main"
             subj = subprocess.run(
@@ -5630,6 +5658,8 @@ def cmd_pulse(args: argparse.Namespace, repo_root: Path) -> int:
                 cwd=cwd_path,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             ).stdout.strip()
             changed = subprocess.run(
@@ -5637,6 +5667,8 @@ def cmd_pulse(args: argparse.Namespace, repo_root: Path) -> int:
                 cwd=cwd_path,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             ).stdout.splitlines()
             dirty_cnt = len(
@@ -5645,6 +5677,8 @@ def cmd_pulse(args: argparse.Namespace, repo_root: Path) -> int:
                     cwd=cwd_path,
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                     check=False,
                 ).stdout.splitlines()
             )
@@ -6144,12 +6178,19 @@ def cmd_status(repo_root: Path, now_override: Optional[dt.datetime] = None) -> i
 def _get_git_env() -> Dict[str, str]:
     git_env = dict(os.environ)
     git_env["GIT_EDITOR"] = "true"
+    git_env["PYTHONUTF8"] = "1"
+    git_env["PYTHONIOENCODING"] = "utf-8"
     if sys.platform == "darwin" and not (
         git_env.get("https_proxy") or git_env.get("HTTPS_PROXY")
     ):
         try:
             sc_out = subprocess.run(
-                ["scutil", "--proxy"], capture_output=True, text=True, timeout=2
+                ["scutil", "--proxy"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=2,
             ).stdout
             m_en = re.search(r"HTTPSEnable\s*:\s*1", sc_out)
             m_host = re.search(r"HTTPSProxy\s*:\s*(\S+)", sc_out)
@@ -6190,6 +6231,8 @@ def _count_local_ahead_commits(repo_root: Path) -> Tuple[str, int]:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     ).stdout.strip() or "main"
     ver = subprocess.run(
@@ -6197,6 +6240,8 @@ def _count_local_ahead_commits(repo_root: Path) -> Tuple[str, int]:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if ver.returncode != 0:
@@ -6206,6 +6251,8 @@ def _count_local_ahead_commits(repo_root: Path) -> Tuple[str, int]:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     ).stdout.strip()
     try:
@@ -6221,6 +6268,8 @@ def _clean_derived_working_tree(repo_root: Path) -> None:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     ).stdout.splitlines()
     for rel_u in [f.strip() for f in unmerged if f.strip()]:
@@ -6243,7 +6292,13 @@ def cmd_pull(args: argparse.Namespace, repo_root: Path) -> int:
     max_age = int(getattr(args, "max_age", 300) or 300)
 
     remotes = subprocess.run(
-        ["git", "remote"], cwd=repo_root, capture_output=True, text=True, check=False
+        ["git", "remote"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
     ).stdout.strip()
     _, pre_ahead = _count_local_ahead_commits(repo_root) if remotes else ("main", 0)
 
@@ -6253,6 +6308,8 @@ def cmd_pull(args: argparse.Namespace, repo_root: Path) -> int:
             cwd=repo_root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         ).stdout.strip()
         st_path = repo_root / "99-system" / ".kkmemo_local_state.json"
@@ -6274,12 +6331,23 @@ def cmd_pull(args: argparse.Namespace, repo_root: Path) -> int:
         _clean_derived_working_tree(repo_root)
         # 2. Seal any pending real memory edits left uncommitted by another open window (only if secret-clean!)
         dirty_status = subprocess.run(
-            ["git", "status", "--porcelain"], cwd=repo_root, capture_output=True, text=True, check=False
+            ["git", "status", "--porcelain"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
         ).stdout.strip()
         if dirty_status and not redact.scan_path(repo_root, in_place=False):
             _git_add_safe(repo_root, None)
             u_name = subprocess.run(
-                ["git", "config", "user.name"], cwd=repo_root, capture_output=True, text=True
+                ["git", "config", "user.name"],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
             ).stdout.strip()
             if not u_name:
                 subprocess.run(["git", "config", "user.name", "kkMemo-Agent"], cwd=repo_root, check=False)
@@ -6298,6 +6366,8 @@ def cmd_pull(args: argparse.Namespace, repo_root: Path) -> int:
             cwd=repo_root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         ).stdout.strip() or "main"
         try:
@@ -6315,6 +6385,8 @@ def cmd_pull(args: argparse.Namespace, repo_root: Path) -> int:
                         cwd=repo_root,
                         capture_output=True,
                         text=True,
+                        encoding="utf-8",
+                        errors="replace",
                         check=False,
                     ).returncode
                     == 0
@@ -6341,10 +6413,21 @@ def cmd_pull(args: argparse.Namespace, repo_root: Path) -> int:
             compile_hot_context(repo_root, idx_data)
             _git_add_safe(repo_root, None)
             if subprocess.run(
-                ["git", "status", "--porcelain"], cwd=repo_root, capture_output=True, text=True, check=False
+                ["git", "status", "--porcelain"],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
             ).stdout.strip() and not redact.scan_path(repo_root, in_place=False):
                 u_name = subprocess.run(
-                    ["git", "config", "user.name"], cwd=repo_root, capture_output=True, text=True
+                    ["git", "config", "user.name"],
+                    cwd=repo_root,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
                 ).stdout.strip()
                 if not u_name:
                     subprocess.run(["git", "config", "user.name", "kkMemo-Agent"], cwd=repo_root, check=False)
@@ -6652,7 +6735,12 @@ def _get_local_host_slug() -> str:
     if sys.platform == "darwin":
         try:
             host_label = subprocess.run(
-                ["scutil", "--get", "LocalHostName"], capture_output=True, text=True, timeout=2
+                ["scutil", "--get", "LocalHostName"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=2,
             ).stdout.strip()
         except Exception:
             host_label = ""
@@ -6810,6 +6898,8 @@ def cmd_undo(args: argparse.Namespace, repo_root: Path) -> int:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if ver_head.returncode != 0:
@@ -6820,6 +6910,8 @@ def cmd_undo(args: argparse.Namespace, repo_root: Path) -> int:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if ver_parent.returncode != 0:
@@ -6828,7 +6920,13 @@ def cmd_undo(args: argparse.Namespace, repo_root: Path) -> int:
 
     dirty_lines = [
         ln for ln in subprocess.run(
-            ["git", "status", "--porcelain"], cwd=repo_root, capture_output=True, text=True, check=False
+            ["git", "status", "--porcelain"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
         ).stdout.splitlines()
         if ln.strip() and not ln.strip().endswith(("CONTEXT.md", "99-system/catalog.jsonl")) and "00-lenses/" not in ln
     ]
@@ -6845,12 +6943,19 @@ def cmd_undo(args: argparse.Namespace, repo_root: Path) -> int:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     ).stdout.strip()
 
     git_env = _get_git_env()
     u_name = subprocess.run(
-        ["git", "config", "user.name"], cwd=repo_root, capture_output=True, text=True
+        ["git", "config", "user.name"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
     ).stdout.strip()
     if not u_name:
         subprocess.run(["git", "config", "user.name", "kkMemo-Agent"], cwd=repo_root, check=False)
@@ -6862,6 +6967,8 @@ def cmd_undo(args: argparse.Namespace, repo_root: Path) -> int:
         env=git_env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if rev.returncode != 0:
@@ -7916,6 +8023,10 @@ def _build_mcp_server_entry(
                 str(repo_root),
                 "mcp",
             ],
+            "env": {
+                "PYTHONUTF8": "1",
+                "PYTHONIOENCODING": "utf-8",
+            },
         }
     return {
         "command": str(kkmemo_bin),
@@ -8039,7 +8150,7 @@ def _upsert_marked_block(file_path: Path, block_body: str) -> None:
             r"# >>> (?:kkMemo|KKAI) Unified Memory >>>[\s\S]*?# <<< (?:kkMemo|KKAI) Unified Memory <<<\n?"
         )
         if pattern.search(existing):
-            updated = pattern.sub(full_block, existing)
+            updated = pattern.sub(lambda _: full_block, existing)
         else:
             sep = "" if (not existing or existing.endswith("\n")) else "\n"
             updated = existing + sep + "\n" + full_block
@@ -8115,6 +8226,8 @@ def cmd_hook_repo(args: argparse.Namespace, repo_root: Path) -> int:
         cwd=target_repo,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if git_dir_res.returncode != 0:
@@ -8142,7 +8255,7 @@ def cmd_hook_repo(args: argparse.Namespace, repo_root: Path) -> int:
         existing = hook_path.read_text(encoding="utf-8", errors="replace")
         pat = re.compile(r"# >>> (?:kkMemo|KKAI) Passive Pulse >>>[\s\S]*?# <<< (?:kkMemo|KKAI) Passive Pulse <<<\n?")
         if pat.search(existing):
-            updated = pat.sub(snippet, existing)
+            updated = pat.sub(lambda _: snippet, existing)
         else:
             sep = "" if (not existing or existing.endswith("\n")) else "\n"
             updated = existing + sep + "\n" + snippet
@@ -8396,7 +8509,12 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         try:
             subprocess.run(["git", "config", "http.version", "HTTP/1.1"], cwd=actual_root, check=False)
             u_name = subprocess.run(
-                ["git", "config", "user.name"], cwd=actual_root, capture_output=True, text=True
+                ["git", "config", "user.name"],
+                cwd=actual_root,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
             ).stdout.strip()
             if not u_name:
                 subprocess.run(["git", "config", "user.name", "kkMemo-Agent"], cwd=actual_root, check=False)
@@ -8406,13 +8524,20 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
 
     if shutil.which("gh"):
         try:
-            gh_env = {**os.environ, "HOME": str(home_dir)}
+            gh_env = {
+                **os.environ,
+                "HOME": str(home_dir),
+                "PYTHONUTF8": "1",
+                "PYTHONIOENCODING": "utf-8",
+            }
             st_res = subprocess.run(
                 ["gh", "auth", "status"],
                 cwd=actual_root,
                 env=gh_env,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=5,
                 check=False,
             )
@@ -8423,6 +8548,8 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
                     env=gh_env,
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                     timeout=5,
                     check=False,
                 )
@@ -9597,6 +9724,8 @@ def _git_path_exists(repo_root: Path, git_subpath: str) -> bool:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if res.returncode != 0 or not res.stdout.strip():
@@ -9614,6 +9743,8 @@ def _resolve_rebase_conflicts(repo_root: Path, git_env: Dict[str, str], target_b
         env=git_env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if reb.returncode == 0:
@@ -9631,6 +9762,8 @@ def _resolve_rebase_conflicts(repo_root: Path, git_env: Dict[str, str], target_b
             cwd=repo_root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         ).stdout.splitlines()
         conflicted = [f.strip().replace("\\", "/") for f in unmerged if f.strip()]
@@ -9642,6 +9775,8 @@ def _resolve_rebase_conflicts(repo_root: Path, git_env: Dict[str, str], target_b
                 env=git_env,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             )
             if cont.returncode == 0:
@@ -9653,6 +9788,8 @@ def _resolve_rebase_conflicts(repo_root: Path, git_env: Dict[str, str], target_b
                     env=git_env,
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                     check=False,
                 )
                 if skip.returncode == 0:
@@ -9748,6 +9885,8 @@ def _resolve_rebase_conflicts(repo_root: Path, git_env: Dict[str, str], target_b
             env=git_env,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         if cont2.returncode == 0:
@@ -9759,6 +9898,8 @@ def _resolve_rebase_conflicts(repo_root: Path, git_env: Dict[str, str], target_b
                 env=git_env,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             )
             if skip2.returncode == 0:
@@ -9826,13 +9967,24 @@ def cmd_sync(args: argparse.Namespace, repo_root: Path) -> int:
     print("[kkmemo sync] Step 3/4: Staging and committing changes...")
     _git_add_safe(repo_root, None)
     status_proc = subprocess.run(
-        ["git", "status", "--porcelain"], cwd=repo_root, capture_output=True, text=True, check=True
+        ["git", "status", "--porcelain"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=True,
     )
     if not status_proc.stdout.strip():
         print("[kkmemo sync] Working tree is already clean. Nothing to commit.")
     else:
         u_name = subprocess.run(
-            ["git", "config", "user.name"], cwd=repo_root, capture_output=True, text=True
+            ["git", "config", "user.name"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
         ).stdout.strip()
         if not u_name:
             subprocess.run(["git", "config", "user.name", "kkMemo-Agent"], cwd=repo_root, check=False)
@@ -9846,7 +9998,13 @@ def cmd_sync(args: argparse.Namespace, repo_root: Path) -> int:
     if args.push:
         print("[kkmemo sync] Step 4/4: Zero-data-loss remote sync (fetch -> rebase -> recompile -> push)...")
         remotes = subprocess.run(
-            ["git", "remote"], cwd=repo_root, capture_output=True, text=True, check=True
+            ["git", "remote"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=True,
         ).stdout.strip()
         if not remotes:
             print("[kkmemo sync] No git remote configured yet; skipping push.")
@@ -9858,6 +10016,8 @@ def cmd_sync(args: argparse.Namespace, repo_root: Path) -> int:
             cwd=repo_root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=True,
         ).stdout.strip() or "main"
 
@@ -9868,6 +10028,8 @@ def cmd_sync(args: argparse.Namespace, repo_root: Path) -> int:
                 cwd=repo_root,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             ).returncode
             == 0
@@ -9878,6 +10040,8 @@ def cmd_sync(args: argparse.Namespace, repo_root: Path) -> int:
                 cwd=repo_root,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=True,
             ).stdout.strip()
             if int(ahead_out or "0") > 0:
@@ -9905,6 +10069,8 @@ def cmd_sync(args: argparse.Namespace, repo_root: Path) -> int:
                     cwd=repo_root,
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                     check=False,
                 ).returncode
                 == 0
@@ -10197,17 +10363,21 @@ def _with_repo_lock(repo_root: Path, fn: Any) -> Any:
         return fn()
     lock_file = repo_root / "99-system" / ".kkmemo.lock"
     lock_file.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        import fcntl
-        import time
+    import time
 
+    try:
+        import fcntl as _fcntl
+    except ImportError:
+        _fcntl = None  # type: ignore[assignment]
+
+    if _fcntl is not None:
         with open(lock_file, "a+", encoding="utf-8") as lf:
             _chmod_private(lock_file)
             deadline = time.monotonic() + 30.0
             acquired = False
             while time.monotonic() < deadline:
                 try:
-                    fcntl.flock(lf.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    _fcntl.flock(lf.fileno(), _fcntl.LOCK_EX | _fcntl.LOCK_NB)
                     acquired = True
                     break
                 except BlockingIOError:
@@ -10224,43 +10394,45 @@ def _with_repo_lock(repo_root: Path, fn: Any) -> Any:
                 else:
                     os.environ["KKMEMO_LOCK_HELD"] = prev_held
                 if acquired:
-                    fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
-    except ImportError:
-        try:
-            import msvcrt
-            import time
-        except ImportError:
-            return fn()
+                    _fcntl.flock(lf.fileno(), _fcntl.LOCK_UN)
 
-        with open(lock_file, "a+b") as lf:
-            _chmod_private(lock_file)
-            deadline = time.monotonic() + 30.0
-            acquired = False
-            while time.monotonic() < deadline:
+    try:
+        import msvcrt as _msvcrt
+    except ImportError:
+        _msvcrt = None  # type: ignore[assignment]
+
+    if _msvcrt is None:
+        return fn()
+
+    with open(lock_file, "a+b") as lf:
+        _chmod_private(lock_file)
+        deadline = time.monotonic() + 30.0
+        acquired = False
+        while time.monotonic() < deadline:
+            try:
+                lf.seek(0)
+                _msvcrt.locking(lf.fileno(), _msvcrt.LK_NBLCK, 1)
+                acquired = True
+                break
+            except OSError:
+                time.sleep(0.05)
+        if not acquired:
+            print("[kkmemo lock] Warning: lock wait timed out (30s); proceeding safely.", file=sys.stderr)
+        prev_held = os.environ.get("KKMEMO_LOCK_HELD")
+        os.environ["KKMEMO_LOCK_HELD"] = str(repo_root)
+        try:
+            return fn()
+        finally:
+            if prev_held is None:
+                os.environ.pop("KKMEMO_LOCK_HELD", None)
+            else:
+                os.environ["KKMEMO_LOCK_HELD"] = prev_held
+            if acquired:
                 try:
                     lf.seek(0)
-                    msvcrt.locking(lf.fileno(), msvcrt.LK_NBLCK, 1)
-                    acquired = True
-                    break
+                    _msvcrt.locking(lf.fileno(), _msvcrt.LK_UNLCK, 1)
                 except OSError:
-                    time.sleep(0.05)
-            if not acquired:
-                print("[kkmemo lock] Warning: lock wait timed out (30s); proceeding safely.", file=sys.stderr)
-            prev_held = os.environ.get("KKMEMO_LOCK_HELD")
-            os.environ["KKMEMO_LOCK_HELD"] = str(repo_root)
-            try:
-                return fn()
-            finally:
-                if prev_held is None:
-                    os.environ.pop("KKMEMO_LOCK_HELD", None)
-                else:
-                    os.environ["KKMEMO_LOCK_HELD"] = prev_held
-                if acquired:
-                    try:
-                        lf.seek(0)
-                        msvcrt.locking(lf.fileno(), msvcrt.LK_UNLCK, 1)
-                    except OSError:
-                        pass
+                    pass
 
 
 def _mcp_dispatch_tool(name: str, t_args: Dict[str, Any], repo_root: Path) -> Tuple[int, str]:
@@ -10602,7 +10774,7 @@ def cmd_bump(args: argparse.Namespace, repo_root: Path) -> int:
 
     updated_txt = re.sub(
         r'^VERSION\s*=\s*"\d+\.\d+\.\d+"',
-        f'VERSION = "{new_ver}"',
+        lambda _: f'VERSION = "{new_ver}"',
         src_txt,
         count=1,
         flags=re.MULTILINE,
@@ -10610,7 +10782,7 @@ def cmd_bump(args: argparse.Namespace, repo_root: Path) -> int:
     if m_sch and new_schema != m_sch.group(1):
         updated_txt = re.sub(
             r'^SCHEMA_VERSION\s*=\s*"[^"]+"',
-            f'SCHEMA_VERSION = "{new_schema}"',
+            lambda _: f'SCHEMA_VERSION = "{new_schema}"',
             updated_txt,
             count=1,
             flags=re.MULTILINE,
@@ -10632,7 +10804,7 @@ def cmd_bump(args: argparse.Namespace, repo_root: Path) -> int:
         if rpath.is_file() and not rpath.is_symlink():
             try:
                 rtxt = rpath.read_text(encoding="utf-8")
-                new_rtxt = badge_re.sub(rf"\g<1>{new_ver}\g<2>", rtxt)
+                new_rtxt = badge_re.sub(lambda m: f"{m.group(1)}{new_ver}{m.group(2)}", rtxt)
                 if new_rtxt != rtxt:
                     rpath.write_text(new_rtxt, encoding="utf-8")
             except OSError:
@@ -11003,6 +11175,7 @@ def _dispatch_command(args: argparse.Namespace, repo_root: Path) -> int:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    _ensure_utf8_stdio()
     parser = build_parser()
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).expanduser().resolve()

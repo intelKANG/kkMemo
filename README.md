@@ -1,6 +1,6 @@
 # kkMemo — Unified Cross-AI Memory Hub
 
-[![Release](https://img.shields.io/badge/release-v1.2.0-blue)](https://github.com/intelKANG/kkMemo/releases)
+[![Release](https://img.shields.io/badge/release-v1.2.1-blue)](https://github.com/intelKANG/kkMemo/releases)
 ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-4A5568)
 ![Python](https://img.shields.io/badge/python-3.9%2B%20%7C%20zero--deps-3776AB)
 ![MCP](https://img.shields.io/badge/MCP-12%20native%20tools-00A67E)

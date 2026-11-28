@@ -584,7 +584,10 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         cli_script = Path(__file__).resolve().parents[1] / "kkmemo_cli.py"
         proc = subprocess.Popen(
             [sys.executable, str(cli_script), "--repo-root", str(self.tmp_dir), "mcp"],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"},
         )
         assert proc.stdin is not None and proc.stdout is not None
         try:
@@ -1549,7 +1552,13 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         self.assertEqual(kkai_cli.main(["--repo-root", str(mac_mini), "pull", "--force"]), 0)
 
         unmerged = subprocess.run(
-            ["git", "diff", "--name-only", "--diff-filter=U"], cwd=mac_mini, capture_output=True, text=True, check=True
+            ["git", "diff", "--name-only", "--diff-filter=U"],
+            cwd=mac_mini,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=True,
         ).stdout.strip()
         self.assertEqual(unmerged, "")
         final_mini_proj = (mac_mini / "01-state" / "projects" / "voicenotes-app.md").read_text(encoding="utf-8")
@@ -2401,6 +2410,10 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
                     str(sample_root),
                     "mcp",
                 ],
+                "env": {
+                    "PYTHONUTF8": "1",
+                    "PYTHONIOENCODING": "utf-8",
+                },
             },
         )
         posix_mcp = kkai_cli._build_mcp_server_entry(sample_root, sample_root / "kkmemo", is_windows=False)
@@ -2408,6 +2421,38 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
             posix_mcp,
             {"command": str(sample_root / "kkmemo"), "args": ["mcp"]},
         )
+
+        # Windows cp1252 stdio reconfiguration & StringIO safety
+        raw_out_bytes = io.BytesIO()
+        cp1252_stream = io.TextIOWrapper(raw_out_bytes, encoding="cp1252")
+        orig_stdout = sys.stdout
+        try:
+            sys.stdout = cp1252_stream
+            kkai_cli._ensure_utf8_stdio()
+            redact._ensure_utf8_stdio()
+            print("中文记忆 — 💡 ✅ 🟢")
+            cp1252_stream.flush()
+        finally:
+            sys.stdout = orig_stdout
+        self.assertIn("中文记忆 — 💡 ✅ 🟢", raw_out_bytes.getvalue().decode("utf-8"))
+
+        # Windows backslash regex replacement regression: calling `_upsert_marked_block` TWICE with `C:\Users\...`
+        win_block_target = self.tmp_dir / "win_agents_hook.md"
+        win_block_v1 = (
+            r'Run `"C:\Users\alice\Documents\kkMemo\kkmemo.cmd" context --cwd "$PWD"`' + "\n"
+            r"Literal escapes: \n \1 \u123 \U0001"
+        )
+        win_block_v2 = (
+            r'Run `"C:\Users\runneradmin\AppData\Local\Temp\kkMemo\kkmemo.cmd" sync --push`' + "\n"
+            r"Updated literal escapes: \1 \2 \n \Users\bob"
+        )
+        kkai_cli._upsert_marked_block(win_block_target, win_block_v1)
+        self.assertIn(r"C:\Users\alice\Documents\kkMemo\kkmemo.cmd", win_block_target.read_text(encoding="utf-8"))
+        kkai_cli._upsert_marked_block(win_block_target, win_block_v2)
+        second_block_txt = win_block_target.read_text(encoding="utf-8")
+        self.assertIn(r"C:\Users\runneradmin\AppData\Local\Temp\kkMemo\kkmemo.cmd", second_block_txt)
+        self.assertIn(r"\Users\bob", second_block_txt)
+        self.assertNotIn("alice", second_block_txt)
 
         # Windows CLI & Shell RC resolution (do not pollute pure PowerShell homes with ~/.bashrc)
         self.assertEqual(kkai_cli._resolve_install_cli_bin(sample_root, is_windows=True), sample_root / "kkmemo.cmd")
@@ -2469,6 +2514,8 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         cmd_wrapper = oss_root / "kkmemo.cmd"
         self.assertTrue(cmd_wrapper.is_file())
         cmd_txt = cmd_wrapper.read_text(encoding="utf-8")
+        self.assertIn('set "PYTHONUTF8=1"', cmd_txt)
+        self.assertIn('set "PYTHONIOENCODING=utf-8"', cmd_txt)
         self.assertIn("py -3", cmd_txt)
         self.assertIn("python ", cmd_txt)
         self.assertIn("99-system\\scripts\\kkmemo_cli.py", cmd_txt)
@@ -2544,6 +2591,8 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
             cwd=crlf_vault,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
         )
         self.assertEqual(clean_commit.returncode, 0, f"pre-commit failed on clean repo: {clean_commit.stderr}")
 
@@ -2556,6 +2605,8 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
             cwd=crlf_vault,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
         )
         self.assertNotEqual(blocked_commit.returncode, 0)
 
