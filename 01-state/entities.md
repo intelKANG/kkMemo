@@ -19,7 +19,7 @@ summary: "平台无关的规范化实体与原子事实槽位台账（支持 [[e
 
 ## 1. 核心实体台账（设备节点 / 本地路径 / 代码库 / 常用服务 — 支持 `--slot key=val` 原地精确更新）
 
-- *(空白待建立：在初始化盘点或日常使用中由 `./kkai remember --type entity` 或 `./kkai slot` 自动登记与升级)*
+- *(空白待建立：在初始化盘点或日常使用中由 `./kkmemo remember --type entity` 或 `./kkmemo slot` 自动登记与升级)*
 
 ## 2. 平台无关的任意 AI 接入原则 (Platform-Agnostic Source Policy)
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-KKAI Sensitive Data Scrubber & Secret Scanner (v5.2 Production-Hardened, Zero-Dependency)
+kkMemo Sensitive Data Scrubber & Secret Scanner (v5.2 Production-Hardened, Zero-Dependency)
 Honors the architectural security boundary: "私仓不等于端到端加密，不上传凭据"
 """
 from __future__ import annotations
@@ -383,7 +383,7 @@ def scan_path(
         return report
 
     skip_dirs = {".git", "__pycache__", "node_modules", ".venv", "venv"}
-    skip_files = {".kkai.lock", ".DS_Store"}
+    skip_files = {".kkmemo.lock", ".kkai.lock", ".DS_Store"}
     extra_exact_names = {".cursorrules"}
 
     for root, dirs, files in os.walk(target, followlinks=False):
@@ -392,7 +392,7 @@ def scan_path(
             if d not in skip_dirs and not (Path(root) / d).is_symlink()
         ]
         for fname in files:
-            if fname in skip_files or fname.startswith(".kkai_fts.db"):
+            if fname in skip_files or fname.startswith((".kkmemo_fts.db", ".kkai_fts.db")):
                 continue
             if extensions and not (
                 fname.endswith(extensions)
@@ -411,7 +411,7 @@ def scan_path(
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        description="KKAI sensitive data scrubber and secret scanner."
+        description="kkMemo sensitive data scrubber and secret scanner."
     )
     parser.add_argument(
         "path",

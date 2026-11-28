@@ -1,4 +1,4 @@
-name: KKAI Cloud Auto-Compile & Connector Bridge
+name: kkMemo Cloud Auto-Compile & Connector Bridge
 
 on:
   push:
@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: kkai-auto-compile-${{ github.ref }}
+  group: kkmemo-auto-compile-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -24,7 +24,7 @@ jobs:
   auto-compile:
     if: >-
       (github.event_name == 'workflow_dispatch') ||
-      (github.event_name == 'push' && !contains(github.event.head_commit.message, '[kkai-sync]')) ||
+      (github.event_name == 'push' && !contains(github.event.head_commit.message, '[kkmemo-sync]') && !contains(github.event.head_commit.message, '[kkai-sync]')) ||
       (github.event_name == 'issues' && github.event.repository.private == true && github.event.issue.user.login == github.repository_owner)
     runs-on: ubuntu-latest
     steps:
@@ -42,6 +42,7 @@ jobs:
           python3 - << 'PYEOF'
           import os, subprocess
 
+          CLI = "./kkmemo" if os.path.exists("./kkmemo") else "./kkai"
           VALID_TYPES = {
               "decision", "adr", "insight", "playbook", "sop", "rule",
               "preference", "project", "entity", "task", "goal",
@@ -60,7 +61,7 @@ jobs:
               eff_title = clean_title or "Connector Memory"
               eff_content = body or eff_title
               subprocess.run([
-                  "./kkai", "remember",
+                  CLI, "remember",
                   f"--type={m_type}",
                   "--confirmed-by-user",
                   f"--source={m_src}",
@@ -77,7 +78,7 @@ jobs:
               eff_title = clean_title or "Connector Candidate"
               eff_content = body or eff_title
               subprocess.run([
-                  "./kkai", "inbox", "add",
+                  CLI, "inbox", "add",
                   f"--type={m_type}",
                   f"--source={m_src}",
                   f"--title={eff_title}",
@@ -92,7 +93,7 @@ jobs:
               completed = lines[0] if lines else (body or focus_title)
               next_steps = " ".join(lines[1:]) if len(lines) > 1 else "待接手继续"
               subprocess.run([
-                  "./kkai", "handoff",
+                  CLI, "handoff",
                   f"--source={m_src}",
                   f"--focus={focus_title}",
                   f"--completed={completed}",
@@ -108,7 +109,7 @@ jobs:
               eff_summary = (body.splitlines()[0][:140] if body else eff_title)
               eff_content = body or eff_title
               subprocess.run([
-                  "./kkai", "log-session",
+                  CLI, "log-session",
                   f"--source={src}",
                   f"--title={eff_title}",
                   f"--summary={eff_summary}",
@@ -118,14 +119,16 @@ jobs:
 
       - name: Scrub Secrets, Consolidate & Sync Kernel + Lenses
         run: |
-          git config user.name "KKAI-Cloud-Compiler"
+          CLI="./kkmemo"
+          [ -x "$CLI" ] || CLI="./kkai"
+          git config user.name "kkMemo-Cloud-Compiler"
           git config user.email "actions@github.com"
-          if ! ./kkai redact --check; then
+          if ! "$CLI" redact --check; then
             echo "::warning::Detected unredacted credential in pushed commit — scrubbed in HEAD, please rotate the exposed secret immediately!"
-            ./kkai redact --in-place
+            "$CLI" redact --in-place
           fi
-          ./kkai consolidate
-          ./kkai sync --push --no-harvest -m "chore(cloud-compile): auto-update kernel, lenses & catalog [kkai-sync] [skip ci]"
+          "$CLI" consolidate
+          "$CLI" sync --push --no-harvest -m "chore(cloud-compile): auto-update kernel, lenses & catalog [kkmemo-sync] [skip ci]"
 
       - name: Close Processed Connector Issue
         if: github.event_name == 'issues' && github.event.repository.private == true && github.event.issue.user.login == github.repository_owner
@@ -133,5 +136,5 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUM: ${{ github.event.issue.number }}
         run: |
-          gh issue comment "$ISSUE_NUM" --body "✅ 已由 KKAI 云端自代谢编译器自动入库并刷新 \`CONTEXT.md\` 与 \`00-lenses/\`。"
+          gh issue comment "$ISSUE_NUM" --body "✅ 已由 kkMemo 云端自代谢编译器自动入库并刷新 \`CONTEXT.md\` 与 \`00-lenses/\`。"
           gh issue close "$ISSUE_NUM"

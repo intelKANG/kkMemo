@@ -17,7 +17,7 @@ summary: "跨 Agent 后台定时任务与常驻守护进程独占锁台账（防
 
 # 后台自动化与常驻定时任务独占注册表 (Exclusive Automation Registry)
 
-> **🔒 独占执勤防撞锁 (`Exclusive Runner Lock`)**：任何自主型 Agent 创建 Cron / Heartbeat / 后台轮询前必须先查本表！若同 `id` 已有 `running` 或 `transferring` 状态的其他 `active_runner` 执勤，严禁重复创建；仅在主人明确下令移交时使用 `./kkai automation set ... --force-takeover` 并关停旧宿主物理触发器。
+> **🔒 独占执勤防撞锁 (`Exclusive Runner Lock`)**：任何自主型 Agent 创建 Cron / Heartbeat / 后台轮询前必须先查本表！若同 `id` 已有 `running` 或 `transferring` 状态的其他 `active_runner` 执勤，严禁重复创建；仅在主人明确下令移交时使用 `./kkmemo automation set ... --force-takeover` 并关停旧宿主物理触发器。
 
 ## 1. 活跃与已登记自动化任务表 (Registered Automations)
 

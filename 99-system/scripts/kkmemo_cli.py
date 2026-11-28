@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-KKAI Unified CLI & MCP Engine (`./kkai`) — v5.2 Role-Adaptive & Multi-Agent Hardened Memory OS
+kkMemo Unified CLI & MCP Engine (`./kkmemo`) — v5.2 Role-Adaptive & Multi-Agent Hardened Memory OS
 Zero-Dependency Python 3 (Stdlib Only).
 
 Cognitive 4-Zone + Role-Adaptive Multi-View Lenses Layout:
@@ -244,7 +244,7 @@ def _load_repo_config(repo_root: Optional[Path] = None) -> Dict[str, Any]:
 
 def _detect_system_timezone() -> str:
     """Auto-detect valid IANA timezone from env or /etc/localtime, falling back to Asia/Shanghai."""
-    for env_key in ("KKAI_TZ", "TZ"):
+    for env_key in ("KKMEMO_TZ", "KKAI_TZ", "TZ"):
         raw_env = (os.environ.get(env_key) or "").strip().lstrip(":")
         if not raw_env:
             continue
@@ -758,7 +758,7 @@ def _echo_slot_diffs(slot_notes: List[str]) -> None:
     for note in slot_notes:
         m = re.match(r"^slot\[([^\]]+)\]:\s*(.+)$", note.strip())
         if m:
-            print(f"[kkai slot-diff] {m.group(1)}: {m.group(2)}")
+            print(f"[kkmemo slot-diff] {m.group(1)}: {m.group(2)}")
 
 
 def _find_matching_entity(
@@ -966,7 +966,7 @@ def build_catalog_and_stats(repo_root: Path) -> Dict[str, Any]:
     `03-episodes/` is absent OR Git `core.sparseCheckout` is enabled (preventing 700+
     episode wipeout when a sparse-checkout agent creates `03-episodes/<bot>/...`).
     Computes `stale_refs` when `[[entity]]` mutations postdate dependent projects/playbooks.
-    Writes `99-system/catalog.jsonl` and builds SQLite FTS5 index `99-system/.kkai_fts.db`.
+    Writes `99-system/catalog.jsonl` and builds SQLite FTS5 index `99-system/.kkmemo_fts.db`.
     """
     sys_dir = repo_root / "99-system"
     sys_dir.mkdir(parents=True, exist_ok=True)
@@ -1111,9 +1111,9 @@ def build_catalog_and_stats(repo_root: Path) -> Dict[str, Any]:
         for entry in catalog_entries:
             fp.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
-    # Build SQLite FTS5 Full-Text Search Index atomically (`99-system/.kkai_fts.db`)
-    fts_path = sys_dir / ".kkai_fts.db"
-    tmp_fts = sys_dir / f".kkai_fts.db.tmp.{os.getpid()}"
+    # Build SQLite FTS5 Full-Text Search Index atomically (`99-system/.kkmemo_fts.db`)
+    fts_path = sys_dir / ".kkmemo_fts.db"
+    tmp_fts = sys_dir / f".kkmemo_fts.db.tmp.{os.getpid()}"
     try:
         if tmp_fts.exists():
             tmp_fts.unlink()
@@ -1453,7 +1453,7 @@ def _ensure_automations_file(auto_path: Path, today: str, iso_now: str) -> None:
                 "",
                 "# 后台自动化与常驻定时任务独占注册表 (Exclusive Automation Registry)",
                 "",
-                "> **🔒 独占执勤防撞锁 (`Exclusive Runner Lock`)**：任何自主型 Agent 创建 Cron / Heartbeat / 后台轮询前必须先查本表！若同 `id` 已有 `running` 或 `transferring` 状态的其他 `active_runner` 执勤，严禁重复创建；仅在主人明确下令移交时使用 `./kkai automation set ... --force-takeover` 并关停旧宿主物理触发器。",
+                "> **🔒 独占执勤防撞锁 (`Exclusive Runner Lock`)**：任何自主型 Agent 创建 Cron / Heartbeat / 后台轮询前必须先查本表！若同 `id` 已有 `running` 或 `transferring` 状态的其他 `active_runner` 执勤，严禁重复创建；仅在主人明确下令移交时使用 `./kkmemo automation set ... --force-takeover` 并关停旧宿主物理触发器。",
                 "",
                 "## 1. 活跃与已登记自动化任务表 (Registered Automations)",
                 "",
@@ -1626,7 +1626,7 @@ def _render_md_excerpt(
 
     out: List[str] = [f"### {title} ([`{rel_p}`](./{rel_p}))"]
     if not compact_lines:
-        out.append("- *(空白基线，待通过 `./kkai remember` 沉淀)*")
+        out.append("- *(空白基线，待通过 `./kkmemo remember` 沉淀)*")
         return out
 
     if len(compact_lines) > max_lines:
@@ -1913,12 +1913,12 @@ def compile_hot_context(
                 "layer: LENS",
                 f'scope: "{scope}"',
                 f'compiled_at: "{now_iso}"',
-                'generator: "./kkai compile"',
+                'generator: "./kkmemo compile"',
                 "---",
                 "",
-                f"# KKAI 域视图透镜 — `{lens_label}` (`00-lenses/{scope}.md`)",
+                f"# kkMemo 域视图透镜 — `{lens_label}` (`00-lenses/{scope}.md`)",
                 "",
-                "> 返回全局内核：[`../CONTEXT.md`](../CONTEXT.md) | 聚焦命令：`./kkai context --scope " + scope + "`",
+                "> 返回全局内核：[`../CONTEXT.md`](../CONTEXT.md) | 聚焦命令：`./kkmemo context --scope " + scope + "`",
                 "",
             ]
             if s_active_ws or s_dormant_ws:
@@ -2010,7 +2010,7 @@ def compile_hot_context(
                         f"| {k_badge} | **{t_c}** | {sum_c} | [`{pb['path']}`](../{pb['path']}) |"
                     )
                 if len(s_playbooks) > pb_cap:
-                    ll.append(f"- *(另有 {len(s_playbooks) - pb_cap} 篇见 `./kkai search`)*")
+                    ll.append(f"- *(另有 {len(s_playbooks) - pb_cap} 篇见 `./kkmemo search`)*")
                 ll.append("")
             return ll
 
@@ -2030,7 +2030,7 @@ def compile_hot_context(
                 break
         if len(lens_lines) > MAX_LENS_LINES:
             lens_lines = lens_lines[: MAX_LENS_LINES - 1] + [
-                "- *(已达 Lens 150 行上限，更多运行 `./kkai search`)*"
+                "- *(已达 Lens 150 行上限，更多运行 `./kkmemo search`)*"
             ]
 
         _write_if_changed_ignoring_ts(lenses_dir / f"{scope}.md", "\n".join(lens_lines) + "\n")
@@ -2126,17 +2126,17 @@ def compile_hot_context(
         advisor_ref = "[`00-lenses/advisor.md`](./00-lenses/advisor.md)" if has_any_real_state else "`00-lenses/advisor.md`（首次写入后生成）"
         lines: List[str] = [
             "---",
-            'id: "kkai-l0-global-kernel"',
+            'id: "kkmemo-l0-global-kernel"',
             "layer: L0",
             f'schema: "{SCHEMA_VERSION}"',
             f'compiled_at: "{now_iso}"',
             f"total_indexed_docs: {stats['total_documents']}",
-            'generator: "./kkai compile"',
+            'generator: "./kkmemo compile"',
             "---",
             "",
-            "# KKAI — 全局认知路由内核 (Global Kernel)",
+            "# kkMemo — 全局认知路由内核 (Global Kernel)",
             "",
-            f"> 🟢 工具型读本文件与 [`./AGENTS.md`](./AGENTS.md)（跑 `./kkai context --cwd \"$PWD\"`）；自主管家读 {steward_ref}；对话参谋（ChatGPT/Claude Web）一跳直读 {advisor_ref}（严禁遍历 `03-episodes/`）。",
+            f"> 🟢 工具型读本文件与 [`./AGENTS.md`](./AGENTS.md)（跑 `./kkmemo context --cwd \"$PWD\"`）；自主管家读 {steward_ref}；对话参谋（ChatGPT/Claude Web）一跳直读 {advisor_ref}（严禁遍历 `03-episodes/`）。",
             "- **实时水位**: "
             f"State `{stats['counts_by_layer'].get('STATE', 0)}` | "
             f"Playbooks `{stats['counts_by_layer'].get('PLAYBOOK', 0)}` | "
@@ -2169,7 +2169,7 @@ def compile_hot_context(
             )
             if len(pending_inbox) >= INBOX_REVIEW_COUNT_HINT or oldest_age >= INBOX_REVIEW_AGE_DAYS_HINT:
                 lines.append(
-                    f"- 📬 **收件箱待盘点 ({len(pending_inbox)} 条)** — 对 AI 说「盘点收件箱」（运行 `./kkai inbox list`）即可列出编号勾选并入手册或 `drop` 清理"
+                    f"- 📬 **收件箱待盘点 ({len(pending_inbox)} 条)** — 对 AI 说「盘点收件箱」（运行 `./kkmemo inbox list`）即可列出编号勾选并入手册或 `drop` 清理"
                 )
             for item in pending_inbox[:2]:
                 m_cnt = int(item.get("mentions") or 1)
@@ -2180,7 +2180,7 @@ def compile_hot_context(
 
         if stale_by_path:
             lines.append(
-                f"- ⚠️ **实体变更级联预警 (`STALE_REF`)**: 共有 `{len(stale_by_path)}` 篇文档引用了已更新实体，详见对应 `00-lenses/` 或运行 `./kkai consolidate`"
+                f"- ⚠️ **实体变更级联预警 (`STALE_REF`)**: 共有 `{len(stale_by_path)}` 篇文档引用了已更新实体，详见对应 `00-lenses/` 或运行 `./kkmemo consolidate`"
             )
 
         lines.append("")
@@ -2207,7 +2207,7 @@ def compile_hot_context(
             if len(active_ws) > ws_cap:
                 lines.append(f"- *(另有 {len(active_ws) - ws_cap} 个活跃事项见 `01-state/handoff.md`)*")
         else:
-            lines.append("- *(暂无活跃交接事项，随时通过 `./kkai handoff` 或 `./kkai pulse` 新建)*")
+            lines.append("- *(暂无活跃交接事项，随时通过 `./kkmemo handoff` 或 `./kkmemo pulse` 新建)*")
 
         if dormant_ws:
             d_names = ", ".join(w["focus"] for w in dormant_ws[:8])
@@ -2256,10 +2256,10 @@ def compile_hot_context(
 
         lines.extend(
             [
-                f"## {sec_num}. `./kkai` 命令速查 (详见 [`./AGENTS.md`](./AGENTS.md))",
-                "- **视图/同步**: `./kkai context [--mode interactive|autonomous|advisor|cron] [--cwd \"$PWD\"]` | `./kkai pull --smart` | `./kkai sync --push`",
-                "- **记忆/盘点**: `./kkai remember --type <...> --title \"...\" [--slot k=v] [--untrusted]` | `./kkai slot <slug> --set k=v` | `./kkai inbox list|drop` | `./kkai undo`",
-                "- **管家/待办**: `./kkai automation set|list|pause|remove` | `./kkai task add|nudge|snooze|mute|done` | `./kkai search \"词\"`",
+                f"## {sec_num}. `./kkmemo` 命令速查 (详见 [`./AGENTS.md`](./AGENTS.md))",
+                "- **视图/同步**: `./kkmemo context [--mode interactive|autonomous|advisor|cron] [--cwd \"$PWD\"]` | `./kkmemo pull --smart` | `./kkmemo sync --push`",
+                "- **记忆/盘点**: `./kkmemo remember --type <...> --title \"...\" [--slot k=v] [--untrusted]` | `./kkmemo slot <slug> --set k=v` | `./kkmemo inbox list|drop` | `./kkmemo undo`",
+                "- **管家/待办**: `./kkmemo automation set|list|pause|remove` | `./kkmemo task add|nudge|snooze|mute|done` | `./kkmemo search \"词\"`",
                 "",
             ]
         )
@@ -2282,7 +2282,7 @@ def compile_hot_context(
 
     if len(final_lines) > MAX_KERNEL_LINES:
         final_lines = final_lines[: MAX_KERNEL_LINES - 1] + [
-            "- *(已达 Kernel 90 行上限，请按域点读 `00-lenses/` 或运行 `./kkai context`)*"
+            "- *(已达 Kernel 90 行上限，请按域点读 `00-lenses/` 或运行 `./kkmemo context`)*"
         ]
 
     context_path = repo_root / "CONTEXT.md"
@@ -2322,12 +2322,12 @@ def _build_steward_panorama_lines(
             "layer: LENS",
             'role: "autonomous-steward"',
             f'compiled_at: "{now_iso}"',
-            'generator: "./kkai compile"',
+            'generator: "./kkmemo compile"',
             "---",
             "",
-            "# KKAI 自主管家全景视图 (`00-lenses/steward.md`)",
+            "# kkMemo 自主管家全景视图 (`00-lenses/steward.md`)",
             "",
-            f"> 🧭 面向自主常驻 Agent | 本地日历基准: `{today}` | 心跳极简模式: `./kkai context --mode cron"
+            f"> 🧭 面向自主常驻 Agent | 本地日历基准: `{today}` | 心跳极简模式: `./kkmemo context --mode cron"
             + (f" --agent {agent_filter}`" if agent_filter else "`"),
         ]
         if away_windows:
@@ -2392,7 +2392,7 @@ def _build_steward_panorama_lines(
             if len(automations_list) > auto_cap:
                 sl.append(f"- *(另有 {len(automations_list) - auto_cap} 项见 `01-state/automations.md`)*")
         else:
-            sl.append("- *(暂无注册的后台自动化任务；新建前执行 `./kkai automation set --id ...` 登记独占锁)*")
+            sl.append("- *(暂无注册的后台自动化任务；新建前执行 `./kkmemo automation set --id ...` 登记独占锁)*")
         sl.append("")
 
         # 3. Active Workstreams & Schedule/Tasks Queue
@@ -2505,10 +2505,10 @@ def _build_advisor_panorama_lines(
             "layer: LENS",
             'role: "conversational-advisor"',
             f'compiled_at: "{now_iso}"',
-            'generator: "./kkai compile"',
+            'generator: "./kkmemo compile"',
             "---",
             "",
-            "# KKAI 对话参谋全景视图 (`00-lenses/advisor.md`)",
+            "# kkMemo 对话参谋全景视图 (`00-lenses/advisor.md`)",
             "",
             f"> 🌐 面向对话/参谋型 AI（ChatGPT / Claude 网页与移动端）一跳零噪音全景 | 本地日历基准: `{today}` | 读写宪章: [`../AGENTS.md`](../AGENTS.md)",
         ]
@@ -2612,7 +2612,7 @@ def _build_advisor_panorama_lines(
 
 
 # ---------------------------------------------------------------------------
-# Dynamic Role-Adaptive Views: `./kkai context [--mode interactive|autonomous|cron]`
+# Dynamic Role-Adaptive Views: `./kkmemo context [--mode interactive|autonomous|cron]`
 # ---------------------------------------------------------------------------
 
 def _match_cwd_to_project_or_entity(
@@ -2762,7 +2762,7 @@ def render_cron_context(
     ]
 
     lines: List[str] = [
-        f"# KKAI Cron Heartbeat Slice (`today={today}`" + (f", `agent={agent}`)" if agent else ")"),
+        f"# kkMemo Cron Heartbeat Slice (`today={today}`" + (f", `agent={agent}`)" if agent else ")"),
         "> 🟢 常规绿灯巡检严禁写盘/Commit/Push；仅状态真实变更时落盘推送。",
     ]
     if away_windows:
@@ -2778,7 +2778,7 @@ def render_cron_context(
     else:
         lines.append("- *(无匹配的活跃自动化任务)*")
 
-    lines.append(f"## 2. 可提醒待办 ({len(actionable_tasks)} — 催办前必调 `kkai task nudge`)")
+    lines.append(f"## 2. 可提醒待办 ({len(actionable_tasks)} — 催办前必调 `kkmemo task nudge`)")
     if actionable_tasks:
         for t in actionable_tasks[:8]:
             lines.append(f"- `{t['id']}` **{t['title']}** [`{t['nudge_state']}`, 期限:`{t['expires']}`]: {t['content'][:45]}")
@@ -2938,7 +2938,7 @@ def render_focused_context(
     out_lines: List[str] = []
     for ln in kernel_lines:
         s_ln = ln.strip()
-        if re.match(r"^##\s+\d+\.\s+`?\.\/kkai`?", s_ln):
+        if re.match(r"^##\s+\d+\.\s+`?\.\/(?:kkmemo|kkai)`?", s_ln):
             break
         if is_work_focus and s_ln.startswith(("- 🤖 **活跃后台自动化", "- ✈️ **当前外出/免打扰期生效")):
             continue
@@ -3036,7 +3036,7 @@ def _find_inbox_candidate(repo_root: Path, raw_target: str) -> Tuple[Optional[Pa
         p for p in sorted(inbox_dir.glob("*.md"))
         if not p.is_symlink() and not p.name.startswith((".", "conflict-")) and p.name.lower() != "readme.md"
     ]
-    # Also support numeric index from `./kkai inbox list` (1-based)
+    # Also support numeric index from `./kkmemo inbox list` (1-based)
     if target_arg.isdigit():
         idx_1 = int(target_arg)
         if 1 <= idx_1 <= len(all_candidates):
@@ -3081,10 +3081,10 @@ def cmd_inbox_list(args: argparse.Namespace, repo_root: Path) -> int:
             candidates.append((p, meta, excerpt))
 
     if not candidates:
-        print("[kkai inbox] 04-inbox/ is clean (0 pending candidates).")
+        print("[kkmemo inbox] 04-inbox/ is clean (0 pending candidates).")
         return 0
 
-    print(f"[kkai inbox] Pending candidates in 04-inbox/ ({len(candidates)}):")
+    print(f"[kkmemo inbox] Pending candidates in 04-inbox/ ({len(candidates)}):")
     for idx, (p, meta, excerpt) in enumerate(candidates, start=1):
         c_type = str(meta.get("candidate_type") or "insight")
         c_scope = str(meta.get("scope") or "general")
@@ -3101,8 +3101,8 @@ def cmd_inbox_list(args: argparse.Namespace, repo_root: Path) -> int:
             f"     Note: {excerpt}"
         )
     print(
-        "  💡 Triage actions: `./kkai promote <file_or_#index> [--slug <handbook> --mode append|upsert]` | "
-        "`./kkai inbox drop <file_or_#index>`"
+        "  💡 Triage actions: `./kkmemo promote <file_or_#index> [--slug <handbook> --mode append|upsert]` | "
+        "`./kkmemo inbox drop <file_or_#index>`"
     )
     return 0
 
@@ -3110,7 +3110,7 @@ def cmd_inbox_list(args: argparse.Namespace, repo_root: Path) -> int:
 def cmd_inbox_drop(args: argparse.Namespace, repo_root: Path) -> int:
     cand_path, err = _find_inbox_candidate(repo_root, args.candidate)
     if cand_path is None:
-        print(f"[kkai inbox] Error: {err}", file=sys.stderr)
+        print(f"[kkmemo inbox] Error: {err}", file=sys.stderr)
         return 1
 
     now = _effective_now(getattr(args, "now", None), repo_root)
@@ -3138,18 +3138,18 @@ def cmd_inbox_drop(args: argparse.Namespace, repo_root: Path) -> int:
 
     idx_data = build_catalog_and_stats(repo_root)
     compile_hot_context(repo_root, idx_data, now_override=now)
-    print(f"[kkai inbox] Dropped candidate {rel_c} (archived safely to {dest_path.relative_to(repo_root)})")
+    print(f"[kkmemo inbox] Dropped candidate {rel_c} (archived safely to {dest_path.relative_to(repo_root)})")
     return 0
 
 
 def cmd_inbox_add(args: argparse.Namespace, repo_root: Path) -> int:
     c_type = str(getattr(args, "type", "insight") or "insight").lower()
     if c_type not in VALID_MEMORY_TYPES:
-        print(f"[kkai inbox] Error: invalid candidate type: {c_type}", file=sys.stderr)
+        print(f"[kkmemo inbox] Error: invalid candidate type: {c_type}", file=sys.stderr)
         return 1
     inj_rule = _detect_prompt_injection(args.title, args.content, getattr(args, "tags", "") or "")
     if inj_rule:
-        print(f"[kkai security] BLOCKED suspected prompt injection payload in inbox ({inj_rule}).", file=sys.stderr)
+        print(f"[kkmemo security] BLOCKED suspected prompt injection payload in inbox ({inj_rule}).", file=sys.stderr)
         return 1
 
     now = _effective_now(getattr(args, "now", None), repo_root)
@@ -3221,7 +3221,7 @@ def cmd_inbox_add(args: argparse.Namespace, repo_root: Path) -> int:
                 idx_data = build_catalog_and_stats(repo_root)
                 compile_hot_context(repo_root, idx_data, now_override=now)
                 print(
-                    f"[kkai inbox] Merged into existing candidate (cooldown <6h, mentions unchanged={cur_mentions}): "
+                    f"[kkmemo inbox] Merged into existing candidate (cooldown <6h, mentions unchanged={cur_mentions}): "
                     f"{existing_p.relative_to(repo_root)}"
                 )
                 return 0
@@ -3241,7 +3241,7 @@ def cmd_inbox_add(args: argparse.Namespace, repo_root: Path) -> int:
             idx_data = build_catalog_and_stats(repo_root)
             compile_hot_context(repo_root, idx_data, now_override=now)
             print(
-                f"[kkai inbox] Resonated existing candidate (mentions={mentions}): "
+                f"[kkmemo inbox] Resonated existing candidate (mentions={mentions}): "
                 f"{existing_p.relative_to(repo_root)}"
             )
             return 0
@@ -3295,7 +3295,7 @@ def cmd_inbox_add(args: argparse.Namespace, repo_root: Path) -> int:
     out_path.write_text(md, encoding="utf-8")
     idx_data = build_catalog_and_stats(repo_root)
     compile_hot_context(repo_root, idx_data, now_override=now)
-    print(f"[kkai inbox] Added candidate to: {out_path.relative_to(repo_root)}")
+    print(f"[kkmemo inbox] Added candidate to: {out_path.relative_to(repo_root)}")
     return 0
 
 
@@ -3554,7 +3554,7 @@ def _upsert_singleton_state(
 def _check_related_active_conflict(
     repo_root: Path, title: str, layer: str, target_rel: str
 ) -> None:
-    fts_path = repo_root / "99-system" / ".kkai_fts.db"
+    fts_path = repo_root / "99-system" / ".kkmemo_fts.db"
     if not fts_path.exists():
         return
     q_tokens = _cjk_query_tokens(title)
@@ -3581,8 +3581,8 @@ def _check_related_active_conflict(
         if overlap >= 2 or (len(q_set) > 0 and overlap / max(1, len(q_set)) >= 0.5):
             r_slug = Path(str(r_path)).stem
             print(
-                f"[kkai conflict-hint] Found related active {layer} doc: '{r_title}' ({r_path}). "
-                f"To upgrade in-place pass --slug \"{r_slug}\"; to retire run `./kkai supersede {r_path} --reason \"...\"`."
+                f"[kkmemo conflict-hint] Found related active {layer} doc: '{r_title}' ({r_path}). "
+                f"To upgrade in-place pass --slug \"{r_slug}\"; to retire run `./kkmemo supersede {r_path} --reason \"...\"`."
             )
             break
 
@@ -3612,7 +3612,7 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
     """
     mem_type = str(getattr(args, "type", "decision") or "decision").lower()
     if mem_type not in VALID_MEMORY_TYPES:
-        print(f"[kkai remember] Error: unsupported memory type: {mem_type}", file=sys.stderr)
+        print(f"[kkmemo remember] Error: unsupported memory type: {mem_type}", file=sys.stderr)
         return 1
     args.type = mem_type
 
@@ -3629,7 +3629,7 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
 
     exp_arg = str(getattr(args, "expires", None) or "-").strip()
     if exp_arg != "-" and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", exp_arg):
-        print(f"[kkai remember] Error: --expires must be YYYY-MM-DD (got {exp_arg!r})", file=sys.stderr)
+        print(f"[kkmemo remember] Error: --expires must be YYYY-MM-DD (got {exp_arg!r})", file=sys.stderr)
         return 1
 
     raw_slots_list = getattr(args, "slot", None) or []
@@ -3645,7 +3645,7 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
     if getattr(args, "file", None):
         f_src = Path(args.file).expanduser().resolve()
         if not f_src.exists():
-            print(f"[kkai remember] Error: file not found: {f_src}", file=sys.stderr)
+            print(f"[kkmemo remember] Error: file not found: {f_src}", file=sys.stderr)
             return 1
         file_txt = f_src.read_text(encoding="utf-8", errors="replace").strip()
         raw_body = f"{raw_body}\n\n{file_txt}".strip() if raw_body else file_txt
@@ -3656,7 +3656,7 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
     )
     if inj_rule:
         print(
-            f"[kkai security] BLOCKED suspected prompt injection payload ({inj_rule}).",
+            f"[kkmemo security] BLOCKED suspected prompt injection payload ({inj_rule}).",
             file=sys.stderr,
         )
         return 1
@@ -3667,7 +3667,7 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
             raw_body = "已完成"
         else:
             print(
-                "[kkai remember] Error: must provide --content, --file, or --slot/--del-slot",
+                "[kkmemo remember] Error: must provide --content, --file, or --slot/--del-slot",
                 file=sys.stderr,
             )
             return 1
@@ -3708,7 +3708,7 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
             now=getattr(args, "now", None),
         )
         print(
-            "[kkai security] External --untrusted input quarantined into 04-inbox/ (confidence=low, tag=untrusted-external)."
+            "[kkmemo security] External --untrusted input quarantined into 04-inbox/ (confidence=low, tag=untrusted-external)."
         )
         return cmd_inbox_add(inbox_ns, repo_root)
 
@@ -3726,7 +3726,7 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
             now=getattr(args, "now", None),
         )
         print(
-            f"[kkai guardrail] Unconfirmed global memory (--type={args.type}) intercepted and routed to 04-inbox/. "
+            f"[kkmemo guardrail] Unconfirmed global memory (--type={args.type}) intercepted and routed to 04-inbox/. "
             "(Pass --confirmed-by-user ONLY when explicitly approved by the user.)"
         )
         return cmd_inbox_add(inbox_ns, repo_root)
@@ -3741,7 +3741,7 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
     if args.type in singleton_map:
         target_path = singleton_map[args.type]
         if not target_path.exists():
-            print(f"[kkai remember] Error: missing state file: {target_path}", file=sys.stderr)
+            print(f"[kkmemo remember] Error: missing state file: {target_path}", file=sys.stderr)
             return 1
         t_kind = "AWAY" if getattr(args, "away", False) else (getattr(args, "task_kind", None) or "TODO")
         _upsert_singleton_state(
@@ -3763,7 +3763,7 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
         idx_data = build_catalog_and_stats(repo_root)
         compile_hot_context(repo_root, idx_data, now_override=now)
         print(
-            f"[kkai remember] Living State ({args.type}) upserted into {target_path.relative_to(repo_root)} "
+            f"[kkmemo remember] Living State ({args.type}) upserted into {target_path.relative_to(repo_root)} "
             "(CONTEXT.md & 00-lenses/ recompiled)"
         )
         return 0
@@ -3813,7 +3813,7 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
         kind = "project"
         doc_id = f"project-{slug}"
     else:
-        print(f"[kkai remember] Error: invalid collection type: {args.type}", file=sys.stderr)
+        print(f"[kkmemo remember] Error: invalid collection type: {args.type}", file=sys.stderr)
         return 1
 
     is_upgrade = target_path.exists()
@@ -3885,7 +3885,7 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
             [], set_slots, [], today=today, source=args.source
         )
         _echo_slot_diffs(slot_notes)
-        init_note = "初始准入写入 (`./kkai remember`)"
+        init_note = "初始准入写入 (`./kkmemo remember`)"
         if slot_notes:
             init_note += "; " + "; ".join(slot_notes)
         history_rows.append(f"| `{today}` | `present` | {init_note.replace('|', '/')} | `{args.source}` |")
@@ -3951,7 +3951,7 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
     rendered_lines = len(rendered_doc.splitlines())
     if layer == "PLAYBOOK" and rendered_lines > PLAYBOOK_SOFT_LINE_WARN:
         print(
-            f"[kkai hint] Playbook '{target_path.name}' has {rendered_lines} lines (>{PLAYBOOK_SOFT_LINE_WARN}); "
+            f"[kkmemo hint] Playbook '{target_path.name}' has {rendered_lines} lines (>{PLAYBOOK_SOFT_LINE_WARN}); "
             "consider '--mode upsert' to merge duplicate rules while keeping key examples."
         )
     _promote_mitosis_scopes(repo_root)
@@ -3961,14 +3961,14 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
     compile_hot_context(repo_root, idx_data, now_override=now)
     action_str = f"Self-upgraded ({mode})" if is_upgrade else "Written"
     print(
-        f"[kkai remember] {action_str} {layer}/{kind} (scope={eff_final_scope}): {target_path.relative_to(repo_root)} "
+        f"[kkmemo remember] {action_str} {layer}/{kind} (scope={eff_final_scope}): {target_path.relative_to(repo_root)} "
         "(CONTEXT.md & 00-lenses/ recompiled)"
     )
     return 0
 
 
 def cmd_slot(args: argparse.Namespace, repo_root: Path) -> int:
-    """Dedicated Atomic Fact Slot editor (`./kkai slot <slug> --set k=v [--del k]`)."""
+    """Dedicated Atomic Fact Slot editor (`./kkmemo slot <slug> --set k=v [--del k]`)."""
     target_arg = args.target.strip()
     target_slug = slugify(target_arg)
     explicit_type = getattr(args, "type", None)
@@ -4034,7 +4034,7 @@ def cmd_slot(args: argparse.Namespace, repo_root: Path) -> int:
 
 
 # ---------------------------------------------------------------------------
-# Exclusive Automation Registry (`./kkai automation`) & Prospective Tasks (`./kkai task`)
+# Exclusive Automation Registry (`./kkmemo automation`) & Prospective Tasks (`./kkmemo task`)
 # ---------------------------------------------------------------------------
 
 def cmd_automation(args: argparse.Namespace, repo_root: Path) -> int:
@@ -4047,9 +4047,9 @@ def cmd_automation(args: argparse.Namespace, repo_root: Path) -> int:
     if action == "list":
         items = _parse_automations_file(auto_path)
         if not items:
-            print("[kkai automation] No background automations registered.")
+            print("[kkmemo automation] No background automations registered.")
             return 0
-        print(f"[kkai automation] Registered automations ({len(items)}):")
+        print(f"[kkmemo automation] Registered automations ({len(items)}):")
         for a in items:
             print(
                 f"  - [{a['status']}] {a['id']} | runner={a['active_runner']} | "
@@ -4068,13 +4068,13 @@ def cmd_automation(args: argparse.Namespace, repo_root: Path) -> int:
     if action == "set":
         runner = (args.runner or "").strip()
         if not runner:
-            print("[kkai automation] Error: --runner is required for 'set'", file=sys.stderr)
+            print("[kkmemo automation] Error: --runner is required for 'set'", file=sys.stderr)
             return 1
         inj = _detect_prompt_injection(
             args.id, getattr(args, "title", "") or "", getattr(args, "notes", "") or "", runner
         )
         if inj:
-            print(f"[kkai security] BLOCKED suspected prompt injection payload ({inj}).", file=sys.stderr)
+            print(f"[kkmemo security] BLOCKED suspected prompt injection payload ({inj}).", file=sys.stderr)
             return 1
 
         handoff_alert: Optional[str] = None
@@ -4085,14 +4085,14 @@ def cmd_automation(args: argparse.Namespace, repo_root: Path) -> int:
             if old_status in ("running", "transferring") and old_runner.lower() != runner.lower():
                 if not getattr(args, "force_takeover", False):
                     print(
-                        f"[kkai automation] BLOCKED: '{existing['id']}' is already exclusively claimed by "
+                        f"[kkmemo automation] BLOCKED: '{existing['id']}' is already exclusively claimed by "
                         f"active_runner='{old_runner}' (host_trigger='{old_trigger}'). Do NOT duplicate! "
                         "Pass --force-takeover ONLY when user explicitly ordered handoff.",
                         file=sys.stderr,
                     )
                     return 1
                 handoff_alert = (
-                    f"[kkai automation] ⚠️ HANDOFF ALERT: Transferred '{existing['id']}' from '{old_runner}' "
+                    f"[kkmemo automation] ⚠️ HANDOFF ALERT: Transferred '{existing['id']}' from '{old_runner}' "
                     f"(host_trigger: '{old_trigger}') to '{runner}'. Ensure old timer on '{old_trigger}' is stopped to prevent double execution!"
                 )
 
@@ -4130,7 +4130,7 @@ def cmd_automation(args: argparse.Namespace, repo_root: Path) -> int:
 
     elif action == "pause":
         if not existing:
-            print(f"[kkai automation] Error: automation id not found: {target_id}", file=sys.stderr)
+            print(f"[kkmemo automation] Error: automation id not found: {target_id}", file=sys.stderr)
             return 1
         existing["status"] = "paused"
         existing["updated"] = today
@@ -4141,7 +4141,7 @@ def cmd_automation(args: argparse.Namespace, repo_root: Path) -> int:
 
     elif action == "remove":
         if not existing:
-            print(f"[kkai automation] Error: automation id not found: {target_id}", file=sys.stderr)
+            print(f"[kkmemo automation] Error: automation id not found: {target_id}", file=sys.stderr)
             return 1
         new_items = [x for x in items if x["id"].lower() != target_id.lower()]
         src_actor = getattr(args, "source", None) or "cli-agent"
@@ -4184,7 +4184,7 @@ def cmd_automation(args: argparse.Namespace, repo_root: Path) -> int:
     if handoff_alert:
         print(handoff_alert)
     else:
-        print(f"[kkai automation] {action.upper()} succeeded for '{target_id}' in 01-state/automations.md")
+        print(f"[kkmemo automation] {action.upper()} succeeded for '{target_id}' in 01-state/automations.md")
     return 0
 
 
@@ -4212,7 +4212,7 @@ def cmd_task(args: argparse.Namespace, repo_root: Path) -> int:
     if action == "add":
         expires_val = (getattr(args, "expires", None) or "-").strip()
         if expires_val != "-" and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", expires_val):
-            print(f"[kkai task] Error: --expires must be YYYY-MM-DD (got {expires_val!r})", file=sys.stderr)
+            print(f"[kkmemo task] Error: --expires must be YYYY-MM-DD (got {expires_val!r})", file=sys.stderr)
             return 1
         t_kind = "AWAY" if getattr(args, "away", False) else (getattr(args, "kind", None) or "TODO")
         rem_ns = argparse.Namespace(
@@ -4240,7 +4240,7 @@ def cmd_task(args: argparse.Namespace, repo_root: Path) -> int:
         return cmd_remember(rem_ns, repo_root)
 
     if not handoff_path.exists():
-        print("[kkai task] Error: 01-state/handoff.md not found.", file=sys.stderr)
+        print("[kkmemo task] Error: 01-state/handoff.md not found.", file=sys.stderr)
         return 1
 
     _evict_expired_handoff_tasks(handoff_path, now)
@@ -4256,9 +4256,9 @@ def cmd_task(args: argparse.Namespace, repo_root: Path) -> int:
 
     if action == "list":
         if not tasks:
-            print("[kkai task] No active schedule/tasks.")
+            print("[kkmemo task] No active schedule/tasks.")
             return 0
-        print(f"[kkai task] Active schedule & tasks ({len(tasks)}, today={today}):")
+        print(f"[kkmemo task] Active schedule & tasks ({len(tasks)}, today={today}):")
         for t in tasks:
             print(
                 f"  - [{t['kind']}] {t['id']} | {t['title']} | steward={t['steward']} | "
@@ -4268,7 +4268,7 @@ def cmd_task(args: argparse.Namespace, repo_root: Path) -> int:
 
     idx = _locate_task_index(tasks, args.target)
     if idx is None:
-        print(f"[kkai task] Error: task not found or ambiguous: {args.target}", file=sys.stderr)
+        print(f"[kkmemo task] Error: task not found or ambiguous: {args.target}", file=sys.stderr)
         return 1
 
     target_task = tasks[idx]
@@ -4305,36 +4305,36 @@ def cmd_task(args: argparse.Namespace, repo_root: Path) -> int:
                 hist_note = f"[催办封顶静默] {target_task['id']} 已达 2/2 上限自动转为 muted"
             else:
                 print(
-                    f"[kkai task] SUPPRESSED: Task '{target_task['id']}' is muted/snoozed or hit 2-strike cap ({reason}). Do NOT nag the user!"
+                    f"[kkmemo task] SUPPRESSED: Task '{target_task['id']}' is muted/snoozed or hit 2-strike cap ({reason}). Do NOT nag the user!"
                 )
                 return 1
             rc_out = 1
             msg_out = (
-                f"[kkai task] SUPPRESSED: Task '{target_task['id']}' is muted/snoozed or hit 2-strike cap (2/2). Do NOT nag the user!"
+                f"[kkmemo task] SUPPRESSED: Task '{target_task['id']}' is muted/snoozed or hit 2-strike cap (2/2). Do NOT nag the user!"
             )
         else:
             new_cnt = _nudge_count_from_state(cur_ns) + 1
             if new_cnt >= 2:
                 target_task["nudge_state"] = "nudges:2/2(MAX)"
-                msg_out = f"[kkai task] Nudge #2/2 (FINAL) recorded for '{target_task['id']}' (remaining budget: 0 — 2-strike cap reached)"
+                msg_out = f"[kkmemo task] Nudge #2/2 (FINAL) recorded for '{target_task['id']}' (remaining budget: 0 — 2-strike cap reached)"
             else:
                 target_task["nudge_state"] = f"nudges:{new_cnt}/2"
-                msg_out = f"[kkai task] Nudge #{new_cnt}/2 recorded for '{target_task['id']}' (remaining budget: {2 - new_cnt})"
+                msg_out = f"[kkmemo task] Nudge #{new_cnt}/2 recorded for '{target_task['id']}' (remaining budget: {2 - new_cnt})"
             hist_note = f"[催办计数] {target_task['id']} ({target_task['title']}) -> {target_task['nudge_state']}"
 
     elif action == "snooze":
         until_val = (args.until or "").strip()
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", until_val):
-            print(f"[kkai task] Error: --until must be YYYY-MM-DD (got {until_val!r})", file=sys.stderr)
+            print(f"[kkmemo task] Error: --until must be YYYY-MM-DD (got {until_val!r})", file=sys.stderr)
             return 1
         target_task["nudge_state"] = f"snooze:{until_val}"
         hist_note = f"[延后提醒] {target_task['id']} ({target_task['title']}) -> snooze:{until_val}"
-        msg_out = f"[kkai task] Snoozed '{target_task['id']}' until {until_val}"
+        msg_out = f"[kkmemo task] Snoozed '{target_task['id']}' until {until_val}"
 
     elif action == "mute":
         target_task["nudge_state"] = "muted"
         hist_note = f"[静默免催] {target_task['id']} ({target_task['title']}) -> muted"
-        msg_out = f"[kkai task] Muted '{target_task['id']}' permanently (no further nudges)"
+        msg_out = f"[kkmemo task] Muted '{target_task['id']}' permanently (no further nudges)"
     else:
         return 1
 
@@ -4377,7 +4377,7 @@ def cmd_touch(args: argparse.Namespace, repo_root: Path) -> int:
 
     doc_path = _resolve_confined_path(repo_root, args.path, allowed_roots=tuple(SCAN_ROOTS), require_md=True)
     if doc_path is None or not doc_path.exists():
-        print(f"[kkai touch] Error: invalid or outside-repo markdown path: {args.path}", file=sys.stderr)
+        print(f"[kkmemo touch] Error: invalid or outside-repo markdown path: {args.path}", file=sys.stderr)
         return 1
 
     raw = doc_path.read_text(encoding="utf-8", errors="replace")
@@ -4387,21 +4387,21 @@ def cmd_touch(args: argparse.Namespace, repo_root: Path) -> int:
     doc_path.write_text(updated, encoding="utf-8")
     idx_data = build_catalog_and_stats(repo_root)
     compile_hot_context(repo_root, idx_data, now_override=now)
-    print(f"[kkai touch] Refreshed timestamp & cleared STALE_REF for {doc_path.relative_to(repo_root)}")
+    print(f"[kkmemo touch] Refreshed timestamp & cleared STALE_REF for {doc_path.relative_to(repo_root)}")
     return 0
 
 
 def cmd_promote(args: argparse.Namespace, repo_root: Path) -> int:
     candidate_path, err = _find_inbox_candidate(repo_root, args.candidate)
     if candidate_path is None:
-        print(f"[kkai promote] Error: {err}", file=sys.stderr)
+        print(f"[kkmemo promote] Error: {err}", file=sys.stderr)
         return 1
 
     raw = candidate_path.read_text(encoding="utf-8", errors="replace")
     meta, body = parse_frontmatter(raw)
     c_type = str(args.type or meta.get("candidate_type") or "insight").lower()
     if c_type not in VALID_MEMORY_TYPES:
-        print(f"[kkai promote] Error: invalid memory type: {c_type}", file=sys.stderr)
+        print(f"[kkmemo promote] Error: invalid memory type: {c_type}", file=sys.stderr)
         return 1
 
     orig_tags = meta.get("topic_tags") or meta.get("tags") or []
@@ -4409,7 +4409,7 @@ def cmd_promote(args: argparse.Namespace, repo_root: Path) -> int:
         orig_tags = [t.strip() for t in orig_tags.split(",") if t.strip()]
     if "untrusted-external" in orig_tags and not getattr(args, "confirmed_by_user", False):
         print(
-            "[kkai security] REFUSED: candidate carries `untrusted-external` quarantine tag. "
+            "[kkmemo security] REFUSED: candidate carries `untrusted-external` quarantine tag. "
             "Verify content with the user and pass `--confirmed-by-user` to promote.",
             file=sys.stderr,
         )
@@ -4461,7 +4461,7 @@ def cmd_promote(args: argparse.Namespace, repo_root: Path) -> int:
         candidate_path.unlink()
         idx_data = build_catalog_and_stats(repo_root)
         compile_hot_context(repo_root, idx_data)
-        print(f"[kkai promote] Promoted and cleaned up inbox candidate: {rel_c}")
+        print(f"[kkmemo promote] Promoted and cleaned up inbox candidate: {rel_c}")
     return rc
 
 
@@ -4472,7 +4472,7 @@ def cmd_supersede(args: argparse.Namespace, repo_root: Path) -> int:
 
     doc_path = _resolve_confined_path(repo_root, args.path, allowed_roots=tuple(SCAN_ROOTS), require_md=True)
     if doc_path is None or not doc_path.exists():
-        print(f"[kkai supersede] Error: invalid or outside-repo markdown path: {args.path}", file=sys.stderr)
+        print(f"[kkmemo supersede] Error: invalid or outside-repo markdown path: {args.path}", file=sys.stderr)
         return 1
 
     raw = doc_path.read_text(encoding="utf-8", errors="replace")
@@ -4480,7 +4480,7 @@ def cmd_supersede(args: argparse.Namespace, repo_root: Path) -> int:
 
     if meta.get("locked") is True and not getattr(args, "force_unlock", False):
         print(
-            f"[kkai supersede] REFUSED: {args.path} has `locked: true` protection. "
+            f"[kkmemo supersede] REFUSED: {args.path} has `locked: true` protection. "
             "Pass `--force-unlock` only when explicitly authorized by the user.",
             file=sys.stderr,
         )
@@ -4547,19 +4547,19 @@ def cmd_supersede(args: argparse.Namespace, repo_root: Path) -> int:
     compile_hot_context(repo_root, idx_data, now_override=now)
     rel_disp = doc_path.relative_to(repo_root)
     print(
-        f"[kkai supersede] Marked {rel_disp} as status={new_status} "
+        f"[kkmemo supersede] Marked {rel_disp} as status={new_status} "
         "(evicted from CONTEXT.md & 00-lenses/, preserved in search catalog)"
     )
     return 0
 
 
 # ---------------------------------------------------------------------------
-# Passive Capture (`./kkai pulse`) & Sleep-Time Metabolism (`./kkai consolidate`)
+# Passive Capture (`./kkmemo pulse`) & Sleep-Time Metabolism (`./kkmemo consolidate`)
 # ---------------------------------------------------------------------------
 
 def cmd_pulse(args: argparse.Namespace, repo_root: Path) -> int:
     """
-    Zero-Friction Passive Capture (`./kkai pulse`):
+    Zero-Friction Passive Capture (`./kkmemo pulse`):
     - Rule A2: Objective progress is captured & updated silently; subjective preferences go ONLY to `04-inbox/`.
     - Reads git commit/branch/changed files from `--cwd` if `--summary` is omitted.
     - Matched project/workstream: updates project's `last_pulse` slot and upserts `01-state/handoff.md`.
@@ -4575,7 +4575,7 @@ def cmd_pulse(args: argparse.Namespace, repo_root: Path) -> int:
         cand_pref or "", getattr(args, "summary", None) or "", getattr(args, "focus", None) or ""
     )
     if inj_pulse:
-        print(f"[kkai security] BLOCKED suspected prompt injection payload in pulse ({inj_pulse}).", file=sys.stderr)
+        print(f"[kkmemo security] BLOCKED suspected prompt injection payload in pulse ({inj_pulse}).", file=sys.stderr)
         return 1
     if cand_pref and cand_pref.strip():
         inbox_ns = argparse.Namespace(
@@ -4645,7 +4645,7 @@ def cmd_pulse(args: argparse.Namespace, repo_root: Path) -> int:
     if not raw_summary:
         if cand_pref:
             return 0
-        print("[kkai pulse] No objective progress or git commit found at cwd; nothing recorded.")
+        print("[kkmemo pulse] No objective progress or git commit found at cwd; nothing recorded.")
         return 0
 
     if raw_files:
@@ -4694,7 +4694,7 @@ def cmd_pulse(args: argparse.Namespace, repo_root: Path) -> int:
             now=getattr(args, "now", None),
         )
         cmd_handoff(ho_ns, repo_root)
-        print(f"[kkai pulse] Captured silent progress for project '{p_title}' (scope={eff_scope})")
+        print(f"[kkmemo pulse] Captured silent progress for project '{p_title}' (scope={eff_scope})")
         return 0
 
     if explicit_focus:
@@ -4729,7 +4729,7 @@ def cmd_pulse(args: argparse.Namespace, repo_root: Path) -> int:
 
 def cmd_consolidate(args: argparse.Namespace, repo_root: Path) -> int:
     """
-    Sleep-Time Metabolism & Forgetting Curve Engine (`./kkai consolidate`, aliased `evolve`):
+    Sleep-Time Metabolism & Forgetting Curve Engine (`./kkmemo consolidate`, aliased `evolve`):
     1. Expires stale `04-inbox/` candidates (> `inbox_ttl_days`, `mentions < 2`) to `03-episodes/expired-inbox/`.
     2. Auto-evicts overdue `handoff.md` tasks (`expires < today` in owner timezone) & promotes Auto-Mitosis scopes.
     3. Rebuilds catalog + FTS5 + `CONTEXT.md` (<=90) + `00-lenses/<scope>.md` (<=150) + `steward.md` (<=240).
@@ -4826,7 +4826,7 @@ def cmd_consolidate(args: argparse.Namespace, repo_root: Path) -> int:
     secret_report = redact.scan_path(repo_root, in_place=False)
 
     print("============================================================")
-    print(f"  KKAI v{SCHEMA_VERSION} Self-Metabolizing Consolidation (./kkai consolidate)")
+    print(f"  kkMemo v{SCHEMA_VERSION} Self-Metabolizing Consolidation (./kkmemo consolidate)")
     print("============================================================")
     print(f"  1. Global Kernel (CONTEXT.md)  : {ctx_lines} / {MAX_KERNEL_LINES} lines ({'HEALTHY' if ctx_lines <= MAX_KERNEL_LINES else 'OVER'})")
     print(f"  2. Derived Lenses              : {len(lenses)} active lens(es)")
@@ -4842,7 +4842,7 @@ def cmd_consolidate(args: argparse.Namespace, repo_root: Path) -> int:
     print(f"  3. Workstreams ({handoff_ttl}d TTL, Top-{handoff_floor} immune): {len(active_ws)} active, {len(dormant_ws)} dormant")
     print(f"  4. Entity Cascade (STALE_REF)  : {len(stale_entries)} doc(s) needing parameter review")
     for se in stale_entries[:10]:
-        print(f"     - ⚠️  {se['path']} (updated entity: {', '.join(se['stale_refs'])}) -> ./kkai touch {se['path']}")
+        print(f"     - ⚠️  {se['path']} (updated entity: {', '.join(se['stale_refs'])}) -> ./kkmemo touch {se['path']}")
     print(f"  5. Inbox Metabolism ({inbox_ttl}d TTL)  : {len(inbox_items)} pending ({len(resonant_items)} high-resonance >=2x), {len(expired_moved)} expired -> 03-episodes/expired-inbox/")
     print(f"  6. Retired / Superseded Docs   : {len(retired_docs)} (evicted from L0, penalized in search)")
     oversized_playbooks = []
@@ -4921,19 +4921,19 @@ def _normalize_layer_filter(raw_layer: Optional[str]) -> Optional[str]:
 
 def cmd_search(args: argparse.Namespace, repo_root: Path) -> int:
     catalog_path = repo_root / "99-system" / "catalog.jsonl"
-    fts_path = repo_root / "99-system" / ".kkai_fts.db"
+    fts_path = repo_root / "99-system" / ".kkmemo_fts.db"
     if not fts_path.exists():
         build_catalog_and_stats(repo_root)
 
     query_raw = (args.query or "").strip()
     if not query_raw:
-        print("[kkai search] Empty query.", file=sys.stderr)
+        print("[kkmemo search] Empty query.", file=sys.stderr)
         return 1
 
     core_query = _strip_cn_framing(query_raw)
     query_tokens = _cjk_query_tokens(core_query) or _cjk_query_tokens(query_raw)
     if not query_tokens:
-        print("[kkai search] Empty query.", file=sys.stderr)
+        print("[kkmemo search] Empty query.", file=sys.stderr)
         return 1
 
     layer_filter = _normalize_layer_filter(getattr(args, "layer", None))
@@ -5048,11 +5048,11 @@ def cmd_search(args: argparse.Namespace, repo_root: Path) -> int:
     top = scored_results[: args.limit]
 
     if not top:
-        print(f"[kkai search] No matches found for query: '{query_raw}'")
+        print(f"[kkmemo search] No matches found for query: '{query_raw}'")
         return 0
 
     print(
-        f"[kkai search] Found {len(scored_results)} match(es) for '{query_raw}' (showing top {len(top)}):"
+        f"[kkmemo search] Found {len(scored_results)} match(es) for '{query_raw}' (showing top {len(top)}):"
     )
     for rank, (score, entry, snippet) in enumerate(top, start=1):
         dt_str = (entry.get("recorded_at") or "")[:10] or "N/A"
@@ -5088,7 +5088,7 @@ def cmd_status(repo_root: Path, now_override: Optional[dt.datetime] = None) -> i
     lenses = sorted((repo_root / "00-lenses").glob("*.md")) if (repo_root / "00-lenses").exists() else []
 
     print("============================================================")
-    print(f"  KKAI v{SCHEMA_VERSION} Role-Adaptive 4-Zone Memory — Status & Index")
+    print(f"  kkMemo v{SCHEMA_VERSION} Role-Adaptive 4-Zone Memory — Status & Index")
     print("============================================================")
     print(f"  Repository Root : {repo_root}")
     print(f"  Global Kernel   : {ctx_path.relative_to(repo_root)} | Lenses: {len(lenses)}")
@@ -5141,7 +5141,7 @@ def _get_git_env() -> Dict[str, str]:
 
 def _record_local_pull_ts(repo_root: Path) -> None:
     import time
-    st_path = repo_root / "99-system" / ".kkai_local_state.json"
+    st_path = repo_root / "99-system" / ".kkmemo_local_state.json"
     st_path.parent.mkdir(parents=True, exist_ok=True)
     data: Dict[str, Any] = {}
     if st_path.exists():
@@ -5228,20 +5228,20 @@ def cmd_pull(args: argparse.Namespace, repo_root: Path) -> int:
             text=True,
             check=False,
         ).stdout.strip()
-        st_path = repo_root / "99-system" / ".kkai_local_state.json"
+        st_path = repo_root / "99-system" / ".kkmemo_local_state.json"
         if not unmerged_chk and st_path.exists():
             try:
                 data = json.loads(st_path.read_text(encoding="utf-8"))
                 last_ts = float(data.get("last_pull_epoch") or 0.0)
                 if (time.time() - last_ts) < max_age and (repo_root / "CONTEXT.md").exists():
-                    print(f"[kkai pull] Fresh (<{max_age}s ago), skipped remote roundtrip.")
+                    print(f"[kkmemo pull] Fresh (<{max_age}s ago), skipped remote roundtrip.")
                     return 0
             except Exception:
                 pass
 
     pulled_ok = False
     if remotes:
-        print("[kkai pull] Pulling latest memory from GitHub remote (conflict-free rebase)...")
+        print("[kkmemo pull] Pulling latest memory from GitHub remote (conflict-free rebase)...")
         git_env = _get_git_env()
         # 1. Strip derived files so sibling-window uncommitted views never trigger autostash UU conflicts
         _clean_derived_working_tree(repo_root)
@@ -5255,11 +5255,11 @@ def cmd_pull(args: argparse.Namespace, repo_root: Path) -> int:
                 ["git", "config", "user.name"], cwd=repo_root, capture_output=True, text=True
             ).stdout.strip()
             if not u_name:
-                subprocess.run(["git", "config", "user.name", "KKAI-Agent"], cwd=repo_root, check=False)
-                subprocess.run(["git", "config", "user.email", "agent@kkai.local"], cwd=repo_root, check=False)
+                subprocess.run(["git", "config", "user.name", "kkMemo-Agent"], cwd=repo_root, check=False)
+                subprocess.run(["git", "config", "user.email", "agent@kkmemo.local"], cwd=repo_root, check=False)
             now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
             subprocess.run(
-                ["git", "commit", "-m", f"chore(pull): seal pending local edits [{now_s}] [kkai-sync]"],
+                ["git", "commit", "-m", f"chore(pull): seal pending local edits [{now_s}] [kkmemo-sync]"],
                 cwd=repo_root,
                 check=False,
                 stdout=subprocess.DEVNULL,
@@ -5297,12 +5297,12 @@ def cmd_pull(args: argparse.Namespace, repo_root: Path) -> int:
                 pulled_ok = True
                 _record_local_pull_ts(repo_root)
             else:
-                print("[kkai pull] Warning: remote fetch non-zero; falling back to cached local memory.", file=sys.stderr)
+                print("[kkmemo pull] Warning: remote fetch non-zero; falling back to cached local memory.", file=sys.stderr)
         except subprocess.TimeoutExpired:
-            print("[kkai pull] Warning: remote pull timed out (8s); falling back to cached local memory.", file=sys.stderr)
+            print("[kkmemo pull] Warning: remote pull timed out (8s); falling back to cached local memory.", file=sys.stderr)
         except Exception as exc:
             subprocess.run(["git", "rebase", "--abort"], cwd=repo_root, check=False, stderr=subprocess.DEVNULL)
-            print(f"[kkai pull] Warning: remote rebase warning ({exc}); falling back to local memory.", file=sys.stderr)
+            print(f"[kkmemo pull] Warning: remote rebase warning ({exc}); falling back to local memory.", file=sys.stderr)
 
     idx_data = build_catalog_and_stats(repo_root)
     compile_hot_context(repo_root, idx_data)
@@ -5320,11 +5320,11 @@ def cmd_pull(args: argparse.Namespace, repo_root: Path) -> int:
                     ["git", "config", "user.name"], cwd=repo_root, capture_output=True, text=True
                 ).stdout.strip()
                 if not u_name:
-                    subprocess.run(["git", "config", "user.name", "KKAI-Agent"], cwd=repo_root, check=False)
-                    subprocess.run(["git", "config", "user.email", "agent@kkai.local"], cwd=repo_root, check=False)
+                    subprocess.run(["git", "config", "user.name", "kkMemo-Agent"], cwd=repo_root, check=False)
+                    subprocess.run(["git", "config", "user.email", "agent@kkmemo.local"], cwd=repo_root, check=False)
                 now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
                 subprocess.run(
-                    ["git", "commit", "-m", f"chore(harvest): auto-archive local sessions [{now_s}] [kkai-sync]"],
+                    ["git", "commit", "-m", f"chore(harvest): auto-archive local sessions [{now_s}] [kkmemo-sync]"],
                     cwd=repo_root,
                     check=False,
                     stdout=subprocess.DEVNULL,
@@ -5341,9 +5341,9 @@ def cmd_pull(args: argparse.Namespace, repo_root: Path) -> int:
                 check=False,
             )
             if push_r.returncode == 0:
-                print(f"[kkai pull] Auto-flushed {post_ahead} unpushed local commit(s) to origin/{branch}.")
+                print(f"[kkmemo pull] Auto-flushed {post_ahead} unpushed local commit(s) to origin/{branch}.")
 
-    print("[kkai pull] Local index, CONTEXT.md & 00-lenses/ are up to date!")
+    print("[kkmemo pull] Local index, CONTEXT.md & 00-lenses/ are up to date!")
     return 0
 
 
@@ -5358,7 +5358,7 @@ def cmd_handoff(args: argparse.Namespace, repo_root: Path) -> int:
 
     inj_ho = _detect_prompt_injection(args.focus, args.completed, args.next)
     if inj_ho:
-        print(f"[kkai security] BLOCKED suspected prompt injection payload in handoff ({inj_ho}).", file=sys.stderr)
+        print(f"[kkmemo security] BLOCKED suspected prompt injection payload in handoff ({inj_ho}).", file=sys.stderr)
         return 1
 
     safe_focus, f1 = redact.redact_text(args.focus)
@@ -5556,7 +5556,7 @@ def cmd_handoff(args: argparse.Namespace, repo_root: Path) -> int:
     compile_hot_context(repo_root, idx_data, now_override=now)
     status_msg = "compacted (done)" if is_done else "upserted (active)"
     print(
-        f"[kkai handoff] Workstream '{c_focus}' (scope={eff_scope}) {status_msg} by {args.source} in 01-state/handoff.md"
+        f"[kkmemo handoff] Workstream '{c_focus}' (scope={eff_scope}) {status_msg} by {args.source} in 01-state/handoff.md"
     )
     return 0
 
@@ -5647,7 +5647,7 @@ def cmd_log_session(args: argparse.Namespace, repo_root: Path) -> int:
             if existing_meta.get("content_hash") == content_hash:
                 setattr(args, "_wrote_episode", False)
                 print(
-                    f"[kkai log-session] Session unchanged (stateless hash match), skipped duplicate write: {rel_path}"
+                    f"[kkmemo log-session] Session unchanged (stateless hash match), skipped duplicate write: {rel_path}"
                 )
                 return 0
             if existing_meta.get("created_at"):
@@ -5696,12 +5696,12 @@ def cmd_log_session(args: argparse.Namespace, repo_root: Path) -> int:
         idx_data = build_catalog_and_stats(repo_root)
         compile_hot_context(repo_root, idx_data, now_override=now)
     action_label = "Updated existing" if is_existing else "Archived new"
-    print(f"[kkai log-session] {action_label} EPISODE session: {rel_path}")
+    print(f"[kkmemo log-session] {action_label} EPISODE session: {rel_path}")
     return 0
 
 
 # ---------------------------------------------------------------------------
-# Undo (`./kkai undo`) & Incremental Session Harvester (`./kkai harvest`)
+# Undo (`./kkmemo undo`) & Incremental Session Harvester (`./kkmemo harvest`)
 # ---------------------------------------------------------------------------
 
 def cmd_undo(args: argparse.Namespace, repo_root: Path) -> int:
@@ -5714,7 +5714,7 @@ def cmd_undo(args: argparse.Namespace, repo_root: Path) -> int:
         check=False,
     )
     if ver_head.returncode != 0:
-        print("[kkai undo] Error: repository has no commits to undo.", file=sys.stderr)
+        print("[kkmemo undo] Error: repository has no commits to undo.", file=sys.stderr)
         return 1
     ver_parent = subprocess.run(
         ["git", "rev-parse", "--verify", "HEAD~1"],
@@ -5724,7 +5724,7 @@ def cmd_undo(args: argparse.Namespace, repo_root: Path) -> int:
         check=False,
     )
     if ver_parent.returncode != 0:
-        print("[kkai undo] Error: cannot revert initial root commit (no HEAD~1).", file=sys.stderr)
+        print("[kkmemo undo] Error: cannot revert initial root commit (no HEAD~1).", file=sys.stderr)
         return 1
 
     dirty_lines = [
@@ -5735,7 +5735,7 @@ def cmd_undo(args: argparse.Namespace, repo_root: Path) -> int:
     ]
     if dirty_lines:
         print(
-            "[kkai undo] Error: working tree has uncommitted memory changes; run `./kkai sync` first or discard edits.",
+            "[kkmemo undo] Error: working tree has uncommitted memory changes; run `./kkmemo sync` first or discard edits.",
             file=sys.stderr,
         )
         return 1
@@ -5754,8 +5754,8 @@ def cmd_undo(args: argparse.Namespace, repo_root: Path) -> int:
         ["git", "config", "user.name"], cwd=repo_root, capture_output=True, text=True
     ).stdout.strip()
     if not u_name:
-        subprocess.run(["git", "config", "user.name", "KKAI-Agent"], cwd=repo_root, check=False)
-        subprocess.run(["git", "config", "user.email", "agent@kkai.local"], cwd=repo_root, check=False)
+        subprocess.run(["git", "config", "user.name", "kkMemo-Agent"], cwd=repo_root, check=False)
+        subprocess.run(["git", "config", "user.email", "agent@kkmemo.local"], cwd=repo_root, check=False)
 
     rev = subprocess.run(
         ["git", "revert", "--no-edit", "HEAD"],
@@ -5767,7 +5767,7 @@ def cmd_undo(args: argparse.Namespace, repo_root: Path) -> int:
     )
     if rev.returncode != 0:
         subprocess.run(["git", "revert", "--abort"], cwd=repo_root, check=False, stderr=subprocess.DEVNULL)
-        print(f"[kkai undo] Error: git revert failed: {rev.stderr.strip()}", file=sys.stderr)
+        print(f"[kkmemo undo] Error: git revert failed: {rev.stderr.strip()}", file=sys.stderr)
         return 1
 
     idx_data = build_catalog_and_stats(repo_root)
@@ -5776,7 +5776,7 @@ def cmd_undo(args: argparse.Namespace, repo_root: Path) -> int:
     if subprocess.run(["git", "diff", "--staged", "--quiet"], cwd=repo_root, check=False).returncode != 0:
         subprocess.run(["git", "commit", "--amend", "--no-edit"], cwd=repo_root, env=git_env, check=True)
 
-    print(f"[kkai undo] Reverted commit ({head_subj}) and recompiled CONTEXT.md & 00-lenses/.")
+    print(f"[kkmemo undo] Reverted commit ({head_subj}) and recompiled CONTEXT.md & 00-lenses/.")
     if getattr(args, "push", False):
         return cmd_sync(argparse.Namespace(message=None, push=True, no_harvest=True, home_dir=None), repo_root)
     return 0
@@ -6072,7 +6072,7 @@ def _harvest_t3_sqlite_threads(
             sid_stem = str(prov_tid).strip() if prov_tid else str(tid).strip()
 
             if dry_run:
-                print(f"[kkai harvest] [DRY-RUN] Would archive t3-code thread: {clean_title} ({sid_stem})")
+                print(f"[kkmemo harvest] [DRY-RUN] Would archive t3-code thread: {clean_title} ({sid_stem})")
                 harvested += 1
                 continue
 
@@ -6196,7 +6196,7 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
     if chatgpt_src:
         cg_path = Path(chatgpt_src).expanduser().resolve()
         if not cg_path.exists():
-            print(f"[kkai harvest] Error: ChatGPT export path not found: {cg_path}", file=sys.stderr)
+            print(f"[kkmemo harvest] Error: ChatGPT export path not found: {cg_path}", file=sys.stderr)
             return 1
         existing_sids: set = set()
         cg_ep_dir = repo_root / "03-episodes" / "chatgpt"
@@ -6226,7 +6226,7 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
                 if isinstance(data, list):
                     convs.extend(x for x in data if isinstance(x, dict))
         except Exception as exc:
-            print(f"[kkai harvest] Error reading ChatGPT export {cg_path}: {exc}", file=sys.stderr)
+            print(f"[kkmemo harvest] Error reading ChatGPT export {cg_path}: {exc}", file=sys.stderr)
             return 1
 
         for conv in convs:
@@ -6260,7 +6260,7 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
                 f"{'### User' if r == 'user' else '### Assistant'}\n{t}" for r, t in turns
             )
             if dry_run:
-                print(f"[kkai harvest] [DRY-RUN] Would archive chatgpt session: {raw_title} ({sid})")
+                print(f"[kkmemo harvest] [DRY-RUN] Would archive chatgpt session: {raw_title} ({sid})")
                 harvested += 1
                 continue
             log_ns = argparse.Namespace(
@@ -6363,7 +6363,7 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
                 start_dt = file_dt
 
             if dry_run:
-                print(f"[kkai harvest] [DRY-RUN] Would archive {src_name} session: {first_u} ({sess_stem})")
+                print(f"[kkmemo harvest] [DRY-RUN] Would archive {src_name} session: {first_u} ({sess_stem})")
                 harvested += 1
                 continue
 
@@ -6396,7 +6396,7 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
 
     setattr(args, "_harvested_count", harvested)
     if not quiet or harvested > 0:
-        print(f"[kkai harvest] Completed: {harvested} session(s) archived, {skipped} unchanged/trivial skipped.")
+        print(f"[kkmemo harvest] Completed: {harvested} session(s) archived, {skipped} unchanged/trivial skipped.")
     return 0
 
 
@@ -6405,17 +6405,22 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
 # ---------------------------------------------------------------------------
 
 def _render_private_readme(
-    owner_name: str, github_repo: str, kkai_path: str = "~/Documents/KKAI/kkai"
+    owner_name: str, github_repo: str, kkmemo_path: str = "~/Documents/kkMemo/kkmemo"
 ) -> str:
     display_name = owner_name or "Owner"
     repo_slug = github_repo or "<YOUR_GITHUB_USER>/<YOUR_PRIVATE_REPO>"
-    onboarding_path = f"{Path(kkai_path).parent}/99-system/ONBOARDING.md"
-    return f"""# KKAI — {display_name}'s Private AI Unified Memory Hub
+    vault_parent = Path(kkmemo_path).parent
+    is_legacy_kkai = vault_parent.name == "KKAI" or repo_slug.endswith("/KKAI")
+    hub_brand = "KKAI" if is_legacy_kkai else "kkMemo"
+    vault_dir_disp = "~/Documents/KKAI" if is_legacy_kkai else "~/Documents/kkMemo"
+    cli_rel = "./kkai" if (is_legacy_kkai and (vault_parent / "kkai").exists()) else "./kkmemo"
+    onboarding_path = f"{vault_parent}/99-system/ONBOARDING.md"
+    rendered = f"""# {hub_brand} — {display_name}'s Private AI Unified Memory Hub
 
 > 🤖 **AI Agent 三模态自适应启动路由（请先读这里）**：
-> 1. **桌面工具型 (`interactive`：Codex / Claude Code / Cursor / Antigravity / T3 Code)**：读 [`./CONTEXT.md`](./CONTEXT.md)（`<=90 行`）与 [`./AGENTS.md`](./AGENTS.md)，运行 `./kkai context --cwd "$PWD"`（`<=160 行`）。**动刀即落盘，严禁遍历 `03-episodes/`**！
-> 2. **自主管家型 (`autonomous`：常驻 Bot / OpenClaw / Muse / Manus 等)**：读取 `00-lenses/steward.md`（若新库为空则读 [`./CONTEXT.md`](./CONTEXT.md)；或运行 `./kkai context --mode autonomous --agent <name>`，`<=240 行`）；定时心跳仅跑 `./kkai context --mode cron --agent <name>`（`<=50 行`）。
-> 3. **云端参谋型 (`connector`：ChatGPT / Claude 网页与手机端 GitHub 插件)**：无本地终端跑 `./kkai`；启动**一跳直读 `00-lenses/advisor.md`**（`<=180 行` 零 Cron 噪音全貌；若新库为空则读 [`./CONTEXT.md`](./CONTEXT.md)）与 [`./AGENTS.md`](./AGENTS.md)，修改 `01-state/` 必先读全文再增量 Commit（交云端 GitHub Actions 自动脱敏重编透镜，严禁手改派生文件！）。
+> 1. **桌面工具型 (`interactive`：Codex / Claude Code / Cursor / Antigravity / T3 Code)**：读 [`./CONTEXT.md`](./CONTEXT.md)（`<=90 行`）与 [`./AGENTS.md`](./AGENTS.md)，运行 `./kkmemo context --cwd "$PWD"`（`<=160 行`）。**动刀即落盘，严禁遍历 `03-episodes/`**！
+> 2. **自主管家型 (`autonomous`：常驻 Bot / OpenClaw / Muse / Manus 等)**：读取 `00-lenses/steward.md`（若新库为空则读 [`./CONTEXT.md`](./CONTEXT.md)；或运行 `./kkmemo context --mode autonomous --agent <name>`，`<=240 行`）；定时心跳仅跑 `./kkmemo context --mode cron --agent <name>`（`<=50 行`）。
+> 3. **云端参谋型 (`connector`：ChatGPT / Claude 网页与手机端 GitHub 插件)**：无本地终端跑 `./kkmemo`；启动**一跳直读 `00-lenses/advisor.md`**（`<=180 行` 零 Cron 噪音全貌；若新库为空则读 [`./CONTEXT.md`](./CONTEXT.md)）与 [`./AGENTS.md`](./AGENTS.md)，修改 `01-state/` 必先读全文再增量 Commit（交云端 GitHub Actions 自动脱敏重编透镜，严禁手改派生文件！）。
 > 4. **首次初始化建库 / Deploy Key / 云插件与 MCP 配置**：请阅读 [`./99-system/ONBOARDING.md`](./99-system/ONBOARDING.md)。
 
 ---
@@ -6436,17 +6441,17 @@ def _render_private_readme(
 #### 场景 A：连接桌面终端与 IDE Agent（Codex / Claude Code / Cursor / Antigravity / T3 Code）
 ```text
 请接入我的个人 AI 统一记忆库（GitHub 私仓：{repo_slug}）：
-1. 若本机尚无仓库，请执行 `mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/KKAI && cd ~/Documents/KKAI && ./kkai install`（云端服务器沙箱如需跳过历史冷库内容块，可按仓内 `99-system/ONBOARDING.md` 第 2.B 节使用稀疏检出）。
-2. 若本机已有 `~/Documents/KKAI`，请运行 `cd ~/Documents/KKAI && ./kkai pull --smart && ./kkai context --cwd "$PWD"`。
+1. 若本机尚无仓库，请执行 `mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Documents/kkMemo && ./kkmemo install`（云端服务器沙箱如需跳过历史冷库内容块，可按仓内 `99-system/ONBOARDING.md` 第 2.B 节使用稀疏检出）。
+2. 若本机已有 `~/Documents/kkMemo`，请运行 `cd ~/Documents/kkMemo && ./kkmemo pull --smart && ./kkmemo context --cwd "$PWD"`。
 3. 严禁遍历读取 `03-episodes/`！只读 `CONTEXT.md` 与 `AGENTS.md`，改参数/定方案当轮即调 `slot`/`remember` 落盘，阶段完结主动 `sync --push`。
 ```
 
 #### 场景 B：连接 7×24 自主管家型 Agent（Muse / OpenClaw / Manus / Telegram & Feishu Bot）
 ```text
 请以自主管家身份接入我的个人统一记忆私仓 `{repo_slug}`，并将你现有的积累自主入库：
-1. 权限与路径检测（严禁因未登录直接报错拒绝）：若当前在本机且已有 `~/Documents/KKAI` 则直接使用；若在云端/新环境无访问权限，请先主动连接我的 GitHub 账号并弹出登录授权界面（若环境不支持网页授权弹窗，再生成专用 SSH 公钥发我添加 Deploy Key），等我完成登录授权后再继续。
+1. 权限与路径检测（严禁因未登录直接报错拒绝）：若当前在本机且已有 `~/Documents/kkMemo` 则直接使用；若在云端/新环境无访问权限，请先主动连接我的 GitHub 账号并弹出登录授权界面（若环境不支持网页授权弹窗，再生成专用 SSH 公钥发我添加 Deploy Key），等我完成登录授权后再继续。
 2. 授权通畅后克隆仓库（可用稀疏检出跳过 `03-episodes` 内容块，切勿加 `--depth 1`），第一时间完整阅读仓内的 `AGENTS.md` 与 `99-system/ONBOARDING.md`。
-3. 严格按仓内「自主管家接入规范」完成持久化挂载与入职签到（100% 保留你原有的原生记忆系统不变，双轨共生），并按 `ONBOARDING.md` 准入分流规范将你的历史积累与在跑后台任务提纯入库并执行 `./kkai sync --push`。
+3. 严格按仓内「自主管家接入规范」完成持久化挂载与入职签到（100% 保留你原有的原生记忆系统不变，双轨共生），并按 `ONBOARDING.md` 准入分流规范将你的历史积累与在跑后台任务提纯入库并执行 `./kkmemo sync --push`。
 ```
 
 #### 场景 C：接入 ChatGPT / Claude 网页与手机端（双路径：GitHub 直连 或 Notion 交换区桥接）
@@ -6456,7 +6461,7 @@ def _render_private_readme(
 1. 闲聊与纯客观常识豁免：纯寒暄测试、纯文本翻译或与我个人背景完全无关的通用百科常识直接回复，不读取仓库。
 2. 按工具可用性自适应加载（兼容手机端聊天模式无插件场景）：
    - **若当前会话已挂载 GitHub 工具（如工作模式/网页端）**：凡涉及与“我”个人相关的事项、背景偏好或我说“读下记忆”时（同一会话仅首次加载一次），直接读取仓内 `00-lenses/advisor.md`（若空仓则读 `CONTEXT.md`）与 `AGENTS.md`（深挖单域细节再点读 `00-lenses/<scope>.md`，严禁遍历 `03-episodes/`）。一切读写规则以仓内最新 `AGENTS.md` 为准；
-   - **若当前会话未挂载 GitHub 工具（如手机端普通聊天模式）**：严禁报错抱怨“连不上 GitHub”打断对话！请静默降级使用你自带的原生记忆正常回答；仅当我明确点名要求“读写 KKAI 仓库”时，简短提示我切换至【工作模式】或网页端。
+   - **若当前会话未挂载 GitHub 工具（如手机端普通聊天模式）**：严禁报错抱怨“连不上 GitHub”打断对话！请静默降级使用你自带的原生记忆正常回答；仅当我明确点名要求“读写 kkMemo 仓库”时，简短提示我切换至【工作模式】或网页端。
 3. 云端写回：在具备 GitHub 写权限的模式下，当我说“你记住…”或敲定重要方案/参数变更时，严格遵循仓内 `AGENTS.md` 规范——严禁自创目录或手改 `CONTEXT.md`/`00-lenses/**`/`99-system/**` 派生文件；改 `01-state/` 文件前必先读取最新全文再增量修改（绝不覆盖其他 AI 的记录），或新建标准 `02-playbooks/<slug>.md` 直接提交 Commit（云端 Actions 自动脱敏重编）；无写权限模式下仅输出精简摘要或提醒切工作模式，绝不伪造写回成功。
 ```
 2. **首次接入一句话签到提示词（发给已连接 GitHub 插件的网页端 AI）**：
@@ -6464,28 +6469,28 @@ def _render_private_readme(
 请通过 GitHub 插件读取我私有仓库 `{repo_slug}` 的 `00-lenses/advisor.md`（若为空仓则读 `CONTEXT.md`）、`AGENTS.md` 与 `01-state/entities.md`，在 `Connected Agents` 实体槽位中增量登记你的入口（保留原有全部槽位不覆盖）并提交 Commit，完成后向我汇报当前活跃事项概况。
 ```
 3. **路径二（Notion 双向交换区桥接 —— 若消费版 ChatGPT 的内置 GitHub 连接器对私仓返回空）**：
-   - 在 Notion 私人顶层建 **`KKAI 交换区`** 及子页 **`KKAI 参谋全景`**（存放 `00-lenses/advisor.md` 正文）与 **`KKAI 收件箱`**（存放增量待归档条目）；
+   - 在 Notion 私人顶层建 **`kkMemo 交换区`** 及子页 **`kkMemo 参谋全景`**（存放 `00-lenses/advisor.md` 正文）与 **`kkMemo 收件箱`**（存放增量待归档条目）；
    - **同步方式任选其一**：① 有 24/7 常驻管家时交管家每日自动双向同步；② **无常驻管家时**，随时对挂载了 Notion MCP 的桌面 AI（Cursor / Claude Code / Antigravity / T3 Code）说一句「同步一下 Notion 交换区」即可按需收割与刷新！
    - 在自定义指令中填入：
 ```text
-我已为你连接 Notion，其中「KKAI 交换区」是我的跨 AI 统一长期记忆中转站：
+我已为你连接 Notion，其中「kkMemo 交换区」是我的跨 AI 统一长期记忆中转站：
 1. 纯寒暄、纯文本翻译或与我个人完全无关的通用常识直接秒回，无需调用 Notion。
-2. 凡涉及与“我”个人相关的任何事项、需要结合我背景或偏好的讨论，或我说“读下记忆”时（同一会话仅首次读取一次），先去 Notion 读取「KKAI 交换区」下的《KKAI 参谋全景》，对齐我的最新近况、项目与偏好后再回答，不要凭旧印象猜测实时状态。
-3. 当我说“记一下…”或我们在对话中敲定了新的决策、偏好更正、项目进展或待办事项时，把精炼结论（标上当天日期，绝不含密码、密钥或卡号）追加写入「KKAI 交换区」下的《KKAI 收件箱》，不要覆盖已有内容，也不要修改《KKAI 参谋全景》。
+2. 凡涉及与“我”个人相关的任何事项、需要结合我背景或偏好的讨论，或我说“读下记忆”时（同一会话仅首次读取一次），先去 Notion 读取「kkMemo 交换区」下的《kkMemo 参谋全景》，对齐我的最新近况、项目与偏好后再回答，不要凭旧印象猜测实时状态。
+3. 当我说“记一下…”或我们在对话中敲定了新的决策、偏好更正、项目进展或待办事项时，把精炼结论（标上当天日期，绝不含密码、密钥或卡号）追加写入「kkMemo 交换区」下的《kkMemo 收件箱》，不要覆盖已有内容，也不要修改《kkMemo 参谋全景》。
 ```
 
 #### 场景 D：让旧 AI 吐出历史浓缩记忆基线（初始化搬家）
 1. **第一步 — 复制发给曾长期聊天的网页端老 AI（如 ChatGPT / Claude / DeepSeek / Gemini）**：
 ```text
-我正在迁移到一套个人跨 AI 统一记忆库（KKAI）。请你回顾你所掌握的关于我的全部历史记忆与过往对话，剔除一次性闲聊与过期琐事（严禁输出任何明文密码/API Key），按以下 4 类提纯整理成一份结构化 Markdown 记忆基线清单发给我：
+我正在迁移到一套个人跨 AI 统一记忆库（kkMemo）。请你回顾你所掌握的关于我的全部历史记忆与过往对话，剔除一次性闲聊与过期琐事（严禁输出任何明文密码/API Key），按以下 4 类提纯整理成一份结构化 Markdown 记忆基线清单发给我：
 1. 【全局画像与协作偏好】：我的职业/技术背景、沟通与输出风格硬性偏好、长期目标；
 2. 【跨月持续项目】：正在推进或长期维护的项目名称、所属领域（dev/ops/work/wealth/creator/learning/health/life）、核心技术栈/关键参数槽位与当前进展；
 3. 【设备与基础设施实体】：常用设备/服务器/NAS 代号、职责分工与运维红线（敏感凭据一律用占位符代替）；
 4. 【长期经验与决策法则（Playbooks/ADR）】：踩坑排障根因、重要研究或业务结论、架构选型原则、固定工作流 SOP。
 ```
-2. **第二步 — 将老 AI 输出的清单发给已打通 KKAI 的本地或云插件 AI（若有 ChatGPT 官方 `.zip` 导出包也可直接跑 `./kkai harvest --chatgpt <export.zip>`）**：
+2. **第二步 — 将老 AI 输出的清单发给已打通 kkMemo 的本地或云插件 AI（若有 ChatGPT 官方 `.zip` 导出包也可直接跑 `./kkmemo harvest --chatgpt <export.zip>`）**：
 ```text
-以下是我从旧 AI 导出的历史浓缩记忆基线。请先阅读 `{onboarding_path}` 第 1 节建库规范，帮我按仓内最新四分区规范做去重与准入核对（先列出拟写入清单供我确认，确认后通过 `./kkai remember` / `./kkai slot` 入库并执行 `./kkai sync --push`）：
+以下是我从旧 AI 导出的历史浓缩记忆基线。请先阅读 `{onboarding_path}` 第 1 节建库规范，帮我按仓内最新四分区规范做去重与准入核对（先列出拟写入清单供我确认，确认后通过 `./kkmemo remember` / `./kkmemo slot` 入库并执行 `./kkmemo sync --push`）：
 
 <在此粘贴老 AI 输出的浓缩记忆基线>
 ```
@@ -6496,8 +6501,8 @@ def _render_private_readme(
 ```json
 {{
   "mcpServers": {{
-    "kkai-memory": {{
-      "command": "{kkai_path}",
+    "kkmemo": {{
+      "command": "{kkmemo_path}",
       "args": ["mcp"]
     }}
   }}
@@ -6509,76 +6514,86 @@ def _render_private_readme(
 ### 4. 新电脑挂载 & 引擎升级
 ```bash
 # 另一台电脑一键挂载
-mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/KKAI && cd ~/Documents/KKAI && ./kkai install
+mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Documents/kkMemo && ./kkmemo install
 
 # 从上游模板升级引擎（不触碰 01~04 个人记忆数据、个人配置与本 README）
-./kkai upgrade-engine --from <path-to-KK-AI-Life>
+./kkmemo upgrade-engine --from <path-to-kkMemo>
 ```
 """
+    if is_legacy_kkai:
+        rendered = (
+            rendered.replace("~/Documents/kkMemo", vault_dir_disp)
+            .replace("./kkmemo", cli_rel)
+            .replace("kkMemo 交换区", "KKAI 交换区")
+            .replace("kkMemo 参谋全景", "KKAI 参谋全景")
+            .replace("kkMemo 收件箱", "KKAI 收件箱")
+            .replace("读写 kkMemo 仓库", "读写 KKAI 仓库")
+        )
+    return rendered
 
 
-def _render_codex_hook(kkai_bin: Path, context_md: Path, agents_md: Path) -> str:
-    onboarding_md = kkai_bin.parent / "99-system" / "ONBOARDING.md"
+def _render_codex_hook(kkmemo_bin: Path, context_md: Path, agents_md: Path) -> str:
+    onboarding_md = kkmemo_bin.parent / "99-system" / "ONBOARDING.md"
     return (
-        "## KKAI Unified Memory — Codex CLI Integration (v5.2)\n"
+        "## kkMemo Unified Memory — Codex CLI Integration (v5.2)\n"
         f"- **闲聊/测试零消耗豁免**：纯寒暄、连通性测试或简单语法问询直接秒回，**不执行拉取与读库**。\n"
-        f"- **首次触及个人实务单次加载（严禁遍历 `03-episodes/`）**：凡涉及与我个人相关的任何项目、工作实务、背景偏好或记忆指令时（仅排除纯寒暄与无关公共常识），先静默执行 `{kkai_bin} pull --smart`（5 分钟缓存、断网降级，且**顺带自动补推 `auto-flush` 上次残留的未推送本地提交**），随后只读 `{context_md}`、`{agents_md}` 并运行 `{kkai_bin} context --cwd \"$PWD\"`（`<=160 行` 窄深聚焦）。\n"
-        f"- **Stateless CLI 防关窗丢记忆保护 & 纠偏入箱**：Codex CLI 无后台常驻守护进程，用户随时可能 `Cmd+W` 关窗；凡改服务器/项目参数、敲定方案/重要研究或业务结论、新建项目仓库或排完故障根因，**必须在同一轮输出最终回复（Final Answer）之前立即执行** `{kkai_bin} slot <slug> --set k=v` 或 `{kkai_bin} remember ...` 本地落盘（外部网页/邮件内容必加 `--untrusted`；误写可跑 `{kkai_bin} undo`）；若用户在对话中当场纠正输出风格/排版/习惯，顺手调用 `{kkai_bin} inbox add --type rule ...` 暂存候选。\n"
-        f"- **盘点、旧记忆导出与完整冷归档同步**：用户说「盘点收件箱」时跑 `{kkai_bin} inbox list` 供勾选 `promote [--slug <手册>]` 或 `inbox drop`；用户说「帮我导出旧 AI 的记忆」时直接从 `{onboarding_md}` 第 1 节展示现成提取提示词；查过往跑 `{kkai_bin} search \"关键词\"`；阶段任务完结时主动执行 `{kkai_bin} sync --push`（底层自动通过水位线将本机会话脱敏归入 `03-episodes/` 并推上云，也可按需跑 `{kkai_bin} harvest --codex`）。"
+        f"- **首次触及个人实务单次加载（严禁遍历 `03-episodes/`）**：凡涉及与我个人相关的任何项目、工作实务、背景偏好或记忆指令时（仅排除纯寒暄与无关公共常识），先静默执行 `{kkmemo_bin} pull --smart`（5 分钟缓存、断网降级，且**顺带自动补推 `auto-flush` 上次残留的未推送本地提交**），随后只读 `{context_md}`、`{agents_md}` 并运行 `{kkmemo_bin} context --cwd \"$PWD\"`（`<=160 行` 窄深聚焦）。\n"
+        f"- **Stateless CLI 防关窗丢记忆保护 & 纠偏入箱**：Codex CLI 无后台常驻守护进程，用户随时可能 `Cmd+W` 关窗；凡改服务器/项目参数、敲定方案/重要研究或业务结论、新建项目仓库或排完故障根因，**必须在同一轮输出最终回复（Final Answer）之前立即执行** `{kkmemo_bin} slot <slug> --set k=v` 或 `{kkmemo_bin} remember ...` 本地落盘（外部网页/邮件内容必加 `--untrusted`；误写可跑 `{kkmemo_bin} undo`）；若用户在对话中当场纠正输出风格/排版/习惯，顺手调用 `{kkmemo_bin} inbox add --type rule ...` 暂存候选。\n"
+        f"- **盘点、旧记忆导出与完整冷归档同步**：用户说「盘点收件箱」时跑 `{kkmemo_bin} inbox list` 供勾选 `promote [--slug <手册>]` 或 `inbox drop`；用户说「帮我导出旧 AI 的记忆」时直接从 `{onboarding_md}` 第 1 节展示现成提取提示词；查过往跑 `{kkmemo_bin} search \"关键词\"`；阶段任务完结时主动执行 `{kkmemo_bin} sync --push`（底层自动通过水位线将本机会话脱敏归入 `03-episodes/` 并推上云，也可按需跑 `{kkmemo_bin} harvest --codex`）。"
     )
 
 
-def _render_claude_hook(kkai_bin: Path, context_md: Path, agents_md: Path) -> str:
-    onboarding_md = kkai_bin.parent / "99-system" / "ONBOARDING.md"
+def _render_claude_hook(kkmemo_bin: Path, context_md: Path, agents_md: Path) -> str:
+    onboarding_md = kkmemo_bin.parent / "99-system" / "ONBOARDING.md"
     return (
-        "## KKAI Unified Memory — Claude Code Integration (v5.2)\n"
+        "## kkMemo Unified Memory — Claude Code Integration (v5.2)\n"
         f"- **闲聊/测试零消耗豁免**：纯寒暄或一次性通用问答直接回复，**不执行拉取与读库**。\n"
-        f"- **首次触及个人实务单次加载（严禁遍历 `03-episodes/`）**：凡涉及与我个人相关的任何项目、工作实务、背景偏好或记忆指令时（仅排除纯寒暄与无关公共常识），静默执行 `{kkai_bin} pull --smart`（自动补推残留提交），随后读取 `{context_md}`、`{agents_md}` 并运行 `{kkai_bin} context --cwd \"$PWD\"`（`<=160 行`）。\n"
-        f"- **Subagent / Task 委派护栏（`Single-Scribe` 子智能体严格只读）**：通过 `Task` / `Explore` 派生的所有子智能体（Subagents）对 KKAI **严格只读（Read-Only）**——子智能体仅可读取 `CONTEXT.md` 或 `00-lenses/<scope>.md`，**严禁调用 `slot`、`remember`、`handoff` 或 `sync` 写库**；全场仅允许 Claude Code **主会话单笔执笔（`Single-Scribe`）**，彻底杜绝并发抢写冲突！\n"
-        f"- **动刀即落盘、纠偏入箱 & 完整冷归档同步**：改服务器/项目参数、敲定方案/业务结论或排完故障根因，由主会话**在返回最终回复前当轮立即执行** `{kkai_bin} slot <slug> --set k=v` 或 `{kkai_bin} remember ...`（外部内容必加 `--untrusted`；误写跑 `{kkai_bin} undo`）；用户在对话中当场纠正风格/排版/习惯时顺手跑 `{kkai_bin} inbox add --type rule ...`；说「盘点收件箱」跑 `{kkai_bin} inbox list` 勾选 `promote` 或 `inbox drop`；说「帮我导出旧 AI 的记忆」直接从 `{onboarding_md}` 第 1 节展示现成提取提示词；阶段任务完结时主动运行 `{kkai_bin} sync --push`。"
+        f"- **首次触及个人实务单次加载（严禁遍历 `03-episodes/`）**：凡涉及与我个人相关的任何项目、工作实务、背景偏好或记忆指令时（仅排除纯寒暄与无关公共常识），静默执行 `{kkmemo_bin} pull --smart`（自动补推残留提交），随后读取 `{context_md}`、`{agents_md}` 并运行 `{kkmemo_bin} context --cwd \"$PWD\"`（`<=160 行`）。\n"
+        f"- **Subagent / Task 委派护栏（`Single-Scribe` 子智能体严格只读）**：通过 `Task` / `Explore` 派生的所有子智能体（Subagents）对 kkMemo **严格只读（Read-Only）**——子智能体仅可读取 `CONTEXT.md` 或 `00-lenses/<scope>.md`，**严禁调用 `slot`、`remember`、`handoff` 或 `sync` 写库**；全场仅允许 Claude Code **主会话单笔执笔（`Single-Scribe`）**，彻底杜绝并发抢写冲突！\n"
+        f"- **动刀即落盘、纠偏入箱 & 完整冷归档同步**：改服务器/项目参数、敲定方案/业务结论或排完故障根因，由主会话**在返回最终回复前当轮立即执行** `{kkmemo_bin} slot <slug> --set k=v` 或 `{kkmemo_bin} remember ...`（外部内容必加 `--untrusted`；误写跑 `{kkmemo_bin} undo`）；用户在对话中当场纠正风格/排版/习惯时顺手跑 `{kkmemo_bin} inbox add --type rule ...`；说「盘点收件箱」跑 `{kkmemo_bin} inbox list` 勾选 `promote` 或 `inbox drop`；说「帮我导出旧 AI 的记忆」直接从 `{onboarding_md}` 第 1 节展示现成提取提示词；阶段任务完结时主动运行 `{kkmemo_bin} sync --push`。"
     )
 
 
-def _render_dsh_hook(kkai_bin: Path, context_md: Path, agents_md: Path) -> str:
-    onboarding_md = kkai_bin.parent / "99-system" / "ONBOARDING.md"
+def _render_dsh_hook(kkmemo_bin: Path, context_md: Path, agents_md: Path) -> str:
+    onboarding_md = kkmemo_bin.parent / "99-system" / "ONBOARDING.md"
     return (
-        "## KKAI Unified Memory — DeepSeek Harness (`dsh`) Integration (v5.2)\n"
+        "## kkMemo Unified Memory — DeepSeek Harness (`dsh`) Integration (v5.2)\n"
         f"- **闲聊/测试零消耗豁免**：纯寒暄、连通性测试或通用常识问询直接秒回，**不拉取不读库**。\n"
-        f"- **按需单次加载（严禁遍历 `03-episodes/`）**：首次触及实务时执行 `{kkai_bin} pull --smart`，读取 `{context_md}`、`{agents_md}` 及对应域透镜 `00-lenses/<scope>.md`（或跑 `{kkai_bin} context --cwd \"$PWD\"`）。\n"
-        f"- **多 Bot 群聊辩论 `Single-Scribe` 单笔执笔铁律**：在多 Bot 聊天室/讨论组中，所有参谋/辩手角色（Advisor / Debater Bots）**仅只读 `CONTEXT.md` 与 `00-lenses/<scope>.md`，严禁写库**；**仅由房间主控/总结角色（Room Lead / Summarizer）在用户最终拍板后统一调用** `{kkai_bin} slot` / `{kkai_bin} remember` 落盘（外部内容必加 `--untrusted`；用户当场纠偏则跑 `{kkai_bin} inbox add`）。\n"
-        f"- **盘点、检索与完整冷归档同步**：说「盘点收件箱」跑 `{kkai_bin} inbox list`；说「帮我导出旧 AI 的记忆」从 `{onboarding_md}` 第 1 节展示提取词；查历史跑 `{kkai_bin} search \"关键词\"`；阶段任务完结时统一执行 `{kkai_bin} sync --push`（也可跑 `{kkai_bin} harvest --dsh`）。"
+        f"- **按需单次加载（严禁遍历 `03-episodes/`）**：首次触及实务时执行 `{kkmemo_bin} pull --smart`，读取 `{context_md}`、`{agents_md}` 及对应域透镜 `00-lenses/<scope>.md`（或跑 `{kkmemo_bin} context --cwd \"$PWD\"`）。\n"
+        f"- **多 Bot 群聊辩论 `Single-Scribe` 单笔执笔铁律**：在多 Bot 聊天室/讨论组中，所有参谋/辩手角色（Advisor / Debater Bots）**仅只读 `CONTEXT.md` 与 `00-lenses/<scope>.md`，严禁写库**；**仅由房间主控/总结角色（Room Lead / Summarizer）在用户最终拍板后统一调用** `{kkmemo_bin} slot` / `{kkmemo_bin} remember` 落盘（外部内容必加 `--untrusted`；用户当场纠偏则跑 `{kkmemo_bin} inbox add`）。\n"
+        f"- **盘点、检索与完整冷归档同步**：说「盘点收件箱」跑 `{kkmemo_bin} inbox list`；说「帮我导出旧 AI 的记忆」从 `{onboarding_md}` 第 1 节展示提取词；查历史跑 `{kkmemo_bin} search \"关键词\"`；阶段任务完结时统一执行 `{kkmemo_bin} sync --push`（也可跑 `{kkmemo_bin} harvest --dsh`）。"
     )
 
 
-def _render_antigravity_rule(kkai_bin: Path, context_md: Path, agents_md: Path) -> str:
-    onboarding_md = kkai_bin.parent / "99-system" / "ONBOARDING.md"
+def _render_antigravity_rule(kkmemo_bin: Path, context_md: Path, agents_md: Path) -> str:
+    onboarding_md = kkmemo_bin.parent / "99-system" / "ONBOARDING.md"
     return (
-        "## KKAI Unified Memory — Google Antigravity & T3 Code Native Plugin Rule (v5.2)\n"
+        "## kkMemo Unified Memory — Google Antigravity & T3 Code Native Plugin Rule (v5.2)\n"
         f"- **闲聊/测试零消耗豁免**：纯寒暄、连通性测试或一次性简单常识问询直接秒回，**不执行拉取与读库**。\n"
-        f"- **原生 `kkai-memory` MCP + CLI 双通道协同（严禁遍历 `03-episodes/`）**：你同时拥有原生 `kkai-memory` MCP 工具集（`kkai_context`、`kkai_slot`、`kkai_remember`、`kkai_automation`、`kkai_task`、`kkai_search`、`kkai_pulse`、`kkai_handoff`、`kkai_inbox_add`、`kkai_promote`、`kkai_supersede`、`kkai_log_session`）与终端 CLI（`{kkai_bin} pull --smart` / `{kkai_bin} sync --push`）。凡涉及与我个人相关的任何事项、工作实务、背景偏好或记忆指令时（仅排除纯寒暄与无关公共常识），先静默执行 `{kkai_bin} pull --smart`（5 分钟缓存 + 自动补推残留提交），随后调用 `kkai_context`（传 `cwd`）或只读 `{context_md}`、`{agents_md}` 及对应 `00-lenses/<scope>.md`。\n"
+        f"- **原生 `kkmemo` MCP + CLI 双通道协同（严禁遍历 `03-episodes/`）**：你同时拥有原生 `kkmemo` MCP 工具集（`kkmemo_context`、`kkmemo_slot`、`kkmemo_remember`、`kkmemo_automation`、`kkmemo_task`、`kkmemo_search`、`kkmemo_pulse`、`kkmemo_handoff`、`kkmemo_inbox_add`、`kkmemo_promote`、`kkmemo_supersede`、`kkmemo_log_session`）与终端 CLI（`{kkmemo_bin} pull --smart` / `{kkmemo_bin} sync --push`）。凡涉及与我个人相关的任何事项、工作实务、背景偏好或记忆指令时（仅排除纯寒暄与无关公共常识），先静默执行 `{kkmemo_bin} pull --smart`（5 分钟缓存 + 自动补推残留提交），随后调用 `kkmemo_context`（传 `cwd`）或只读 `{context_md}`、`{agents_md}` 及对应 `00-lenses/<scope>.md`。\n"
         f"- **动刀即落盘 + 纠偏入箱 + 完整冷归档闭环（`Single-Scribe`）**：\n"
-        f"  - 改服务器/项目参数、敲定方案/业务结论、建新项目、排完故障根因**当轮立即调用** `kkai_slot` / `kkai_remember`（外部邮件/网页内容必传 `untrusted=true`）；当用户在对话中当场纠正你的输出风格、排版或做事习惯时，顺手调用 `kkai_inbox_add`（`type=\"rule\"`）暂存候选；用户说「盘点收件箱」时跑 `{kkai_bin} inbox list` 供勾选 `kkai_promote`（可传 `slug` 并入既有手册）或 `{kkai_bin} inbox drop`；说「帮我导出旧 AI 的记忆」时从 `{onboarding_md}` 第 1 节展示现成提取提示词。\n"
-        f"  - 派生 `invoke_subagent` / `delegate_task` 子代理并行调研或编码时，子代理**严禁并发抢写 `01-state/`**，统一由主控 Agent 汇总落盘；**阶段任务完结时（无需等用户特意说“收工沉淀”）主动执行 `{kkai_bin} sync --push`**——`sync` 底层会自动将本机 Antigravity / T3 Code / Codex / Claude 完整逐轮对话无损脱敏归入 `03-episodes/` 冷归档并连同热状态一并推上云！"
+        f"  - 改服务器/项目参数、敲定方案/业务结论、建新项目、排完故障根因**当轮立即调用** `kkmemo_slot` / `kkmemo_remember`（外部邮件/网页内容必传 `untrusted=true`）；当用户在对话中当场纠正你的输出风格、排版或做事习惯时，顺手调用 `kkmemo_inbox_add`（`type=\"rule\"`）暂存候选；用户说「盘点收件箱」时跑 `{kkmemo_bin} inbox list` 供勾选 `kkmemo_promote`（可传 `slug` 并入既有手册）或 `{kkmemo_bin} inbox drop`；说「帮我导出旧 AI 的记忆」时从 `{onboarding_md}` 第 1 节展示现成提取提示词。\n"
+        f"  - 派生 `invoke_subagent` / `delegate_task` 子代理并行调研或编码时，子代理**严禁并发抢写 `01-state/`**，统一由主控 Agent 汇总落盘；**阶段任务完结时（无需等用户特意说“收工沉淀”）主动执行 `{kkmemo_bin} sync --push`**——`sync` 底层会自动将本机 Antigravity / T3 Code / Codex / Claude 完整逐轮对话无损脱敏归入 `03-episodes/` 冷归档并连同热状态一并推上云！"
     )
 
 
-def _render_cursor_mdc(kkai_bin: Path, context_md: Path, agents_md: Path) -> str:
-    onboarding_md = kkai_bin.parent / "99-system" / "ONBOARDING.md"
+def _render_cursor_mdc(kkmemo_bin: Path, context_md: Path, agents_md: Path) -> str:
+    onboarding_md = kkmemo_bin.parent / "99-system" / "ONBOARDING.md"
     return (
         "---\n"
-        "description: KKAI Unified Cross-Agent Memory (v5.2)\n"
+        "description: kkMemo Unified Cross-Agent Memory (v5.2)\n"
         "alwaysApply: true\n"
         "---\n\n"
-        "## KKAI Unified Memory — Cursor Composer & Agent Rule (v5.2)\n"
+        "## kkMemo Unified Memory — Cursor Composer & Agent Rule (v5.2)\n"
         f"- **闲聊零消耗豁免**：纯语法问答或寒暄直接回复，不触发记忆拉取。\n"
-        f"- **工作区窄深聚焦启动（严禁遍历 `03-episodes/`）**：Composer / Agent 首次涉及与我个人相关的任何项目、工作实务或记忆指令时，先执行 `{kkai_bin} pull --smart`，再调用 `kkai-memory` MCP 工具 `kkai_context`（传入当前工作区 `cwd`）或运行 `{kkai_bin} context --cwd \"$PWD\"`（`<=160 行` 精准注入项目槽位与对应 `00-lenses/<scope>.md`，必要时读 `{context_md}` 与 `{agents_md}`）。\n"
-        f"- **Composer 动刀即落盘、纠偏入箱 & `Single-Scribe`**：改服务器/项目参数、敲定方案/业务结论、新建项目或排完故障根因时，当轮立即调用 MCP `kkai_slot` / `kkai_remember`（外部网页/文档必传 `untrusted: true`）；用户当场纠正输出风格/排版/习惯时顺手调用 `kkai_inbox_add`；并行 Background Agents 保持只读，由主 Composer 单笔执笔。\n"
-        f"- **盘点、旧记忆导出与完整冷归档同步**：说「盘点收件箱」跑 `{kkai_bin} inbox list` 供勾选 `kkai_promote` 或 `{kkai_bin} inbox drop`；说「帮我导出旧 AI 的记忆」从 `{onboarding_md}` 第 1 节展示提取词；查历史调用 `kkai_search`；阶段任务完结时主动运行 `{kkai_bin} sync --push`（底层自动将本机完整对话无损脱敏归入 `03-episodes/` 并推送上云）。\n"
+        f"- **工作区窄深聚焦启动（严禁遍历 `03-episodes/`）**：Composer / Agent 首次涉及与我个人相关的任何项目、工作实务或记忆指令时，先执行 `{kkmemo_bin} pull --smart`，再调用 `kkmemo` MCP 工具 `kkmemo_context`（传入当前工作区 `cwd`）或运行 `{kkmemo_bin} context --cwd \"$PWD\"`（`<=160 行` 精准注入项目槽位与对应 `00-lenses/<scope>.md`，必要时读 `{context_md}` 与 `{agents_md}`）。\n"
+        f"- **Composer 动刀即落盘、纠偏入箱 & `Single-Scribe`**：改服务器/项目参数、敲定方案/业务结论、新建项目或排完故障根因时，当轮立即调用 MCP `kkmemo_slot` / `kkmemo_remember`（外部网页/文档必传 `untrusted: true`）；用户当场纠正输出风格/排版/习惯时顺手调用 `kkmemo_inbox_add`；并行 Background Agents 保持只读，由主 Composer 单笔执笔。\n"
+        f"- **盘点、旧记忆导出与完整冷归档同步**：说「盘点收件箱」跑 `{kkmemo_bin} inbox list` 供勾选 `kkmemo_promote` 或 `{kkmemo_bin} inbox drop`；说「帮我导出旧 AI 的记忆」从 `{onboarding_md}` 第 1 节展示提取词；查历史调用 `kkmemo_search`；阶段任务完结时主动运行 `{kkmemo_bin} sync --push`（底层自动将本机完整对话无损脱敏归入 `03-episodes/` 并推送上云）。\n"
     )
 
 
-def _merge_cursor_mcp_config(mcp_json_path: Path, kkai_bin: Path) -> None:
-    """Non-destructively merge `kkai-memory` into `~/.cursor/mcp.json`, preserving existing servers."""
+def _merge_cursor_mcp_config(mcp_json_path: Path, kkmemo_bin: Path) -> None:
+    """Non-destructively merge `kkmemo` into `~/.cursor/mcp.json`, preserving existing servers."""
     mcp_json_path.parent.mkdir(parents=True, exist_ok=True)
     data: Dict[str, Any] = {}
     if mcp_json_path.exists():
@@ -6598,21 +6613,22 @@ def _merge_cursor_mcp_config(mcp_json_path: Path, kkai_bin: Path) -> None:
         servers = {}
         data["mcpServers"] = servers
 
-    servers["kkai-memory"] = {
-        "command": str(kkai_bin),
+    servers.pop("kkai-memory", None)
+    servers["kkmemo"] = {
+        "command": str(kkmemo_bin),
         "args": ["mcp"],
     }
     mcp_json_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def _render_autonomous_steward_snippet(eff_agent: str, kkai_bin: Path, steward_md: Path) -> str:
+def _render_autonomous_steward_snippet(eff_agent: str, kkmemo_bin: Path, steward_md: Path) -> str:
     agent_lower = eff_agent.lower()
     base_agent = agent_lower.split("/", 1)[0].strip()
 
     if base_agent == "muse" or "muse" in agent_lower:
         tailored_line = (
             "- **Muse 专属双轨与沙箱代理适配**：100% 保持 Muse 原生记忆与 Space 看板完好运行；云沙箱同步务必配置仓库级 "
-            '`git config core.sshCommand "ssh -i ~/.ssh/kkai_deploy_key -o IdentitiesOnly=yes"` 直连 `github.com` '
+            '`git config core.sshCommand "ssh -i ~/.ssh/kkmemo_deploy_key -o IdentitiesOnly=yes"` 直连 `github.com` '
             "（确保代理安全、避免自定义 SSH Host 别名被容器网关重置）；仅限本沙箱可见的密钥或本地路径槽位一律加 `muse-internal:` 前缀。"
         )
     elif base_agent == "openclaw" or "openclaw" in agent_lower or "/" in agent_lower or "bot" in agent_lower:
@@ -6629,25 +6645,25 @@ def _render_autonomous_steward_snippet(eff_agent: str, kkai_bin: Path, steward_m
         )
 
     return (
-        f"## KKAI Autonomous Steward Integration (Agent: `{eff_agent}`)\n"
-        f"- **原生短期记忆 100% 保留共存**：严禁清空或停用你原有的本地短期工作记忆（如 `MEMORY.md`、`SOUL.md`、每日笔记或看板）；KKAI 作为跨 Agent 共享长期真相源双轨互补（详细架构与演进规则永远以仓内最新 `AGENTS.md` 为唯一准绳）。\n"
+        f"## kkMemo Autonomous Steward Integration (Agent: `{eff_agent}`)\n"
+        f"- **原生短期记忆 100% 保留共存**：严禁清空或停用你原有的本地短期工作记忆（如 `MEMORY.md`、`SOUL.md`、每日笔记或看板）；kkMemo 作为跨 Agent 共享长期真相源双轨互补（详细架构与演进规则永远以仓内最新 `AGENTS.md` 为唯一准绳）。\n"
         f"{tailored_line}\n"
-        f"- **全景加载 vs. 极简心跳**：主会话首次触及实务时执行 `{kkai_bin} pull --smart` 并读取 `{steward_md}`（或 `{kkai_bin} context --mode autonomous --agent {eff_agent}`，严禁遍历 `03-episodes/`）；定时任务/Cron 唤醒仅执行 `{kkai_bin} context --mode cron --agent {eff_agent}`（`<=50 行`）。\n"
-        f"- **独占定时锁 + 2-Strike 催办封顶 + `[AWAY]` 静默**：新建任何后台任务前必跑 `{kkai_bin} automation set --id <id> --runner {eff_agent} ...`（遇 `BLOCKED` 严禁重复创建）；催办待办前必跑 `{kkai_bin} task nudge <id> --source {eff_agent}`（遇 `SUPPRESSED` 或 `[AWAY]` 外出免打扰期立即闭嘴）。\n"
+        f"- **全景加载 vs. 极简心跳**：主会话首次触及实务时执行 `{kkmemo_bin} pull --smart` 并读取 `{steward_md}`（或 `{kkmemo_bin} context --mode autonomous --agent {eff_agent}`，严禁遍历 `03-episodes/`）；定时任务/Cron 唤醒仅执行 `{kkmemo_bin} context --mode cron --agent {eff_agent}`（`<=50 行`）。\n"
+        f"- **独占定时锁 + 2-Strike 催办封顶 + `[AWAY]` 静默**：新建任何后台任务前必跑 `{kkmemo_bin} automation set --id <id> --runner {eff_agent} ...`（遇 `BLOCKED` 严禁重复创建）；催办待办前必跑 `{kkmemo_bin} task nudge <id> --source {eff_agent}`（遇 `SUPPRESSED` 或 `[AWAY]` 外出免打扰期立即闭嘴）。\n"
         f"- **多 Bot 同群单笔执笔 (`Single-Scribe`) & 外部隔离**：同群多 Bot 仅主控角色写库；外部邮件/网页提取内容入库必带 `--untrusted` 隔离至 `04-inbox/`。\n"
-        f"- **状态变更即时推送 vs. 绿灯巡检零写盘**：发生真实配置/任务/故障变更当轮立即 `{kkai_bin} sync --push`；常规健康巡检一切正常（Green Patrol）时 **0 写盘、0 Commit、0 Push**！"
+        f"- **状态变更即时推送 vs. 绿灯巡检零写盘**：发生真实配置/任务/故障变更当轮立即 `{kkmemo_bin} sync --push`；常规健康巡检一切正常（Green Patrol）时 **0 写盘、0 Commit、0 Push**！"
     )
 
 
 def _upsert_marked_block(file_path: Path, block_body: str) -> None:
-    start_marker = "# >>> KKAI Unified Memory >>>"
-    end_marker = "# <<< KKAI Unified Memory <<<"
+    start_marker = "# >>> kkMemo Unified Memory >>>"
+    end_marker = "# <<< kkMemo Unified Memory <<<"
     full_block = f"{start_marker}\n{block_body.rstrip()}\n{end_marker}\n"
     file_path.parent.mkdir(parents=True, exist_ok=True)
     if file_path.exists():
         existing = file_path.read_text(encoding="utf-8", errors="replace")
         pattern = re.compile(
-            re.escape(start_marker) + r"[\s\S]*?" + re.escape(end_marker) + r"\n?"
+            r"# >>> (?:kkMemo|KKAI) Unified Memory >>>[\s\S]*?# <<< (?:kkMemo|KKAI) Unified Memory <<<\n?"
         )
         if pattern.search(existing):
             updated = pattern.sub(full_block, existing)
@@ -6668,15 +6684,17 @@ def _install_pre_commit_hook(repo_root: Path) -> Optional[Path]:
     hook_path = hooks_dir / "pre-commit"
     hook_script = (
         "#!/usr/bin/env bash\n"
-        "# KKAI Zero-Secret Pre-Commit Hook (auto-installed by ./kkai install)\n"
+        "# kkMemo Zero-Secret Pre-Commit Hook (auto-installed by ./kkmemo install)\n"
         "set -euo pipefail\n"
         'REPO_ROOT="$(git rev-parse --show-toplevel)"\n'
-        'exec "${REPO_ROOT}/kkai" redact --check "${REPO_ROOT}"\n'
+        'CLI_BIN="${REPO_ROOT}/kkmemo"\n'
+        '[ -x "${CLI_BIN}" ] || CLI_BIN="${REPO_ROOT}/kkai"\n'
+        'exec "${CLI_BIN}" redact --check "${REPO_ROOT}"\n'
     )
     if hook_path.exists() and not hook_path.is_symlink():
         try:
             old_h = hook_path.read_text(encoding="utf-8", errors="replace")
-            if "KKAI Zero-Secret Pre-Commit Hook" not in old_h:
+            if "Zero-Secret Pre-Commit Hook" not in old_h:
                 (hooks_dir / "pre-commit.user.bak").write_text(old_h, encoding="utf-8")
         except OSError:
             pass
@@ -6688,11 +6706,11 @@ def _install_pre_commit_hook(repo_root: Path) -> Optional[Path]:
 def cmd_hook_repo(args: argparse.Namespace, repo_root: Path) -> int:
     """
     Install a lightweight non-blocking `.git/hooks/post-commit` hook inside any target code
-    repository so commits silently emit objective `./kkai pulse` progress into KKAI.
+    repository so commits silently emit objective `./kkmemo pulse` progress into kkMemo.
     """
     target_repo = Path(args.target_repo).expanduser().resolve()
     if not target_repo.exists():
-        print(f"[kkai hook-repo] Error: target directory not found: {target_repo}", file=sys.stderr)
+        print(f"[kkmemo hook-repo] Error: target directory not found: {target_repo}", file=sys.stderr)
         return 1
     git_dir_res = subprocess.run(
         ["git", "rev-parse", "--git-dir"],
@@ -6702,7 +6720,7 @@ def cmd_hook_repo(args: argparse.Namespace, repo_root: Path) -> int:
         check=False,
     )
     if git_dir_res.returncode != 0:
-        print(f"[kkai hook-repo] Error: not a git repository: {target_repo}", file=sys.stderr)
+        print(f"[kkmemo hook-repo] Error: not a git repository: {target_repo}", file=sys.stderr)
         return 1
     git_dir = Path(git_dir_res.stdout.strip())
     if not git_dir.is_absolute():
@@ -6711,19 +6729,19 @@ def cmd_hook_repo(args: argparse.Namespace, repo_root: Path) -> int:
     hooks_dir.mkdir(parents=True, exist_ok=True)
     hook_path = hooks_dir / "post-commit"
 
-    kkai_bin = (repo_root / "kkai").resolve()
+    kkmemo_bin = (repo_root / "kkmemo").resolve()
     source_name = getattr(args, "source", None) or "git-hook"
-    q_bin = shlex.quote(str(kkai_bin))
+    q_bin = shlex.quote(str(kkmemo_bin))
     q_cwd = shlex.quote(str(target_repo))
     q_src = shlex.quote(str(source_name))
     snippet = (
-        "# >>> KKAI Passive Pulse >>>\n"
+        "# >>> kkMemo Passive Pulse >>>\n"
         f"({q_bin} pulse --cwd {q_cwd} --source {q_src} >/dev/null 2>&1 &) || true\n"
-        "# <<< KKAI Passive Pulse <<<\n"
+        "# <<< kkMemo Passive Pulse <<<\n"
     )
     if hook_path.exists():
         existing = hook_path.read_text(encoding="utf-8", errors="replace")
-        pat = re.compile(r"# >>> KKAI Passive Pulse >>>[\s\S]*?# <<< KKAI Passive Pulse <<<\n?")
+        pat = re.compile(r"# >>> (?:kkMemo|KKAI) Passive Pulse >>>[\s\S]*?# <<< (?:kkMemo|KKAI) Passive Pulse <<<\n?")
         if pat.search(existing):
             updated = pat.sub(snippet, existing)
         else:
@@ -6734,7 +6752,7 @@ def cmd_hook_repo(args: argparse.Namespace, repo_root: Path) -> int:
 
     hook_path.write_text(updated, encoding="utf-8")
     hook_path.chmod(0o755)
-    print(f"[kkai hook-repo] Installed non-blocking post-commit pulse hook at: {hook_path}")
+    print(f"[kkmemo hook-repo] Installed non-blocking post-commit pulse hook at: {hook_path}")
     return 0
 
 
@@ -6743,7 +6761,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
     explicit_home = bool(raw_home_arg)
     home_dir = Path(raw_home_arg or Path.home()).expanduser().resolve()
     actual_root = repo_root.resolve()
-    kkai_bin = actual_root / "kkai"
+    kkmemo_bin = actual_root / "kkmemo"
     context_md = actual_root / "CONTEXT.md"
     agents_md = actual_root / "AGENTS.md"
     steward_md = actual_root / "00-lenses" / "steward.md"
@@ -6781,7 +6799,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
                 cfg["timezone"] = tz_arg
             except Exception:
                 print(
-                    f"[kkai install] Warning: unrecognized timezone {tz_arg!r}; falling back to auto-detected timezone.",
+                    f"[kkmemo install] Warning: unrecognized timezone {tz_arg!r}; falling back to auto-detected timezone.",
                     file=sys.stderr,
                 )
                 cfg["timezone"] = _detect_system_timezone()
@@ -6830,7 +6848,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         eff_name = str(cfg.get("owner_name") or user_name or "Owner")
         eff_repo = str(cfg.get("github_repo") or github_repo or "<YOUR_GITHUB_USER>/<YOUR_PRIVATE_REPO>")
         (actual_root / "README.md").write_text(
-            _render_private_readme(eff_name, eff_repo, kkai_path=str(kkai_bin)), encoding="utf-8"
+            _render_private_readme(eff_name, eff_repo, kkmemo_path=str(kkmemo_bin)), encoding="utf-8"
         )
 
     hook_path = _install_pre_commit_hook(actual_root)
@@ -6842,8 +6860,8 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
                 ["git", "config", "user.name"], cwd=actual_root, capture_output=True, text=True
             ).stdout.strip()
             if not u_name:
-                subprocess.run(["git", "config", "user.name", "KKAI-Agent"], cwd=actual_root, check=False)
-                subprocess.run(["git", "config", "user.email", "agent@kkai.local"], cwd=actual_root, check=False)
+                subprocess.run(["git", "config", "user.name", "kkMemo-Agent"], cwd=actual_root, check=False)
+                subprocess.run(["git", "config", "user.email", "agent@kkmemo.local"], cwd=actual_root, check=False)
         except Exception:
             pass
 
@@ -6874,7 +6892,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
 
     if install_mode == "autonomous":
         eff_agent = agent_name or "steward-bot"
-        steward_snippet = _render_autonomous_steward_snippet(eff_agent, kkai_bin, steward_md)
+        steward_snippet = _render_autonomous_steward_snippet(eff_agent, kkmemo_bin, steward_md)
         if agent_name and (cfg.get("owner_name") or user_name or github_repo):
             import socket
             h_slug = slugify(socket.gethostname().split(".")[0] or "server-host", max_len=24)
@@ -6884,7 +6902,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
                     type="entity",
                     slug="connected-agents",
                     mode="upsert",
-                    source="kkai-install",
+                    source="kkmemo-install",
                     tags="agents,roster",
                     content="",
                     file=None,
@@ -6902,11 +6920,11 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         idx_data = build_catalog_and_stats(actual_root)
         compile_hot_context(actual_root, idx_data)
         print("============================================================")
-        print(f"  KKAI Autonomous Steward Snippet (`--agent {eff_agent}`)")
+        print(f"  kkMemo Autonomous Steward Snippet (`--agent {eff_agent}`)")
         print("============================================================")
         print(steward_snippet)
         print("============================================================")
-        print("  📌 Next: Persist the snippet above into your permanent agent instructions and run `./kkai sync --push`.")
+        print("  📌 Next: Persist the snippet above into your permanent agent instructions and run `./kkmemo sync --push`.")
         return 0
 
     shell_rc = (
@@ -6914,13 +6932,23 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         if (sys.platform == "darwin" or (home_dir / ".zshrc").exists())
         else home_dir / ".bashrc"
     )
+    if not kkmemo_bin.exists() and (actual_root / "kkai").exists():
+        kkmemo_bin = actual_root / "kkai"
     q_root = shlex.quote(str(actual_root))
-    q_bin = shlex.quote(str(kkai_bin))
-    shell_block = (
-        f"export KKAI_HOME={q_root}\n"
-        f"alias kkai={q_bin}\n"
-        f'kkai-hook-repo() {{ {q_bin} hook-repo "${{1:-.}}"; }}'
-    )
+    q_bin = shlex.quote(str(kkmemo_bin))
+    shell_lines = [
+        f"export KKMEMO_HOME={q_root}",
+        f"alias kkmemo={q_bin}",
+        f'kkmemo-hook-repo() {{ {q_bin} hook-repo "${{1:-.}}"; }}',
+    ]
+    if (actual_root / "kkai").exists():
+        q_legacy = shlex.quote(str((actual_root / "kkai").resolve()))
+        shell_lines.extend([
+            f"export KKAI_HOME={q_root}",
+            f"alias kkai={q_legacy}",
+            f'kkai-hook-repo() {{ {q_legacy} hook-repo "${{1:-.}}"; }}',
+        ])
+    shell_block = "\n".join(shell_lines)
     _upsert_marked_block(shell_rc, shell_block)
 
     codex_detected = (home_dir / ".codex").exists() or (not explicit_home and bool(shutil.which("codex")))
@@ -6932,35 +6960,36 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
     codex_agents: Optional[Path] = None
     if codex_detected or bool(shutil.which("codex")) or explicit_home:
         codex_agents = home_dir / ".codex" / "AGENTS.md"
-        _upsert_marked_block(codex_agents, _render_codex_hook(kkai_bin, context_md, agents_md))
+        _upsert_marked_block(codex_agents, _render_codex_hook(kkmemo_bin, context_md, agents_md))
 
     claude_md: Optional[Path] = None
     if claude_detected or bool(shutil.which("claude")) or explicit_home:
         claude_md = home_dir / ".claude" / "CLAUDE.md"
-        _upsert_marked_block(claude_md, _render_claude_hook(kkai_bin, context_md, agents_md))
+        _upsert_marked_block(claude_md, _render_claude_hook(kkmemo_bin, context_md, agents_md))
 
     dsh_agents: Optional[Path] = None
     if dsh_detected:
         dsh_agents = home_dir / ".dsh" / "AGENTS.md"
-        _upsert_marked_block(dsh_agents, _render_dsh_hook(kkai_bin, context_md, agents_md))
+        _upsert_marked_block(dsh_agents, _render_dsh_hook(kkmemo_bin, context_md, agents_md))
 
     cursor_mdc: Optional[Path] = None
     cursor_mcp: Optional[Path] = None
     if cursor_detected:
-        cursor_mdc = home_dir / ".cursor" / "rules" / "kkai-memory.mdc"
+        (home_dir / ".cursor" / "rules" / "kkai-memory.mdc").unlink(missing_ok=True)
+        cursor_mdc = home_dir / ".cursor" / "rules" / "kkmemo.mdc"
         cursor_mdc.parent.mkdir(parents=True, exist_ok=True)
-        cursor_mdc.write_text(_render_cursor_mdc(kkai_bin, context_md, agents_md), encoding="utf-8")
+        cursor_mdc.write_text(_render_cursor_mdc(kkmemo_bin, context_md, agents_md), encoding="utf-8")
         cursor_mcp = home_dir / ".cursor" / "mcp.json"
-        _merge_cursor_mcp_config(cursor_mcp, kkai_bin)
+        _merge_cursor_mcp_config(cursor_mcp, kkmemo_bin)
 
     def _write_agy_plugin_bundle(target_plugin_dir: Path) -> None:
         (target_plugin_dir / "rules").mkdir(parents=True, exist_ok=True)
         (target_plugin_dir / "plugin.json").write_text(
             json.dumps(
                 {
-                    "name": "kkai-memory",
-                    "displayName": "KKAI Unified Memory",
-                    "description": "Zero-dependency cross-agent personal memory hub (v5.2): role-adaptive views, craft handbooks, automation locks, and 12 kkai MCP tools.",
+                    "name": "kkmemo",
+                    "displayName": "kkMemo Unified Memory",
+                    "description": "Zero-dependency cross-agent personal memory hub (v5.2): role-adaptive views, craft handbooks, automation locks, and 12 kkmemo MCP tools.",
                     "version": VERSION,
                     "suggestedPrompts": [
                         "读下记忆，汇报当前活跃项目与进展",
@@ -6975,14 +7004,14 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
             encoding="utf-8",
         )
         (target_plugin_dir / "rules" / "AGENTS.md").write_text(
-            _render_antigravity_rule(kkai_bin, context_md, agents_md) + "\n", encoding="utf-8"
+            _render_antigravity_rule(kkmemo_bin, context_md, agents_md) + "\n", encoding="utf-8"
         )
         (target_plugin_dir / "mcp_config.json").write_text(
             json.dumps(
                 {
                     "mcpServers": {
-                        "kkai-memory": {
-                            "command": str(kkai_bin),
+                        "kkmemo": {
+                            "command": str(kkmemo_bin),
                             "args": ["mcp"],
                         }
                     }
@@ -6994,10 +7023,10 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
             encoding="utf-8",
         )
         (target_plugin_dir / "README.md").write_text(
-            f"# KKAI Unified Memory Plugin (v5.2)\n\n"
-            f"Automatically connects Google Antigravity / T3 Code to your unified KKAI memory repository at `{actual_root}`.\n"
+            f"# kkMemo Unified Memory Plugin (v5.2)\n\n"
+            f"Automatically connects Google Antigravity / T3 Code to your unified kkMemo memory repository at `{actual_root}`.\n"
             f"- **Always-on Smart Rule**: `rules/AGENTS.md`\n"
-            f"- **Bundled MCP Server**: `kkai-memory` (`{kkai_bin} mcp`, 12 tools)\n",
+            f"- **Bundled MCP Server**: `kkmemo` (`{kkmemo_bin} mcp`, 12 tools)\n",
             encoding="utf-8",
         )
         host_cfg_path = target_plugin_dir.parent.parent / "config.json"
@@ -7009,21 +7038,25 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
                     host_cfg = loaded_hc
             except Exception:
                 host_cfg = {}
+        legacy_plug_dir = target_plugin_dir.parent / "kkai-memory"
+        if legacy_plug_dir.exists() and not legacy_plug_dir.is_symlink():
+            shutil.rmtree(legacy_plug_dir, ignore_errors=True)
         plugins_map = host_cfg.get("plugins")
         if not isinstance(plugins_map, dict):
             plugins_map = {}
             host_cfg["plugins"] = plugins_map
-        existing_entry = plugins_map.get("kkai-memory")
+        plugins_map.pop("kkai-memory", None)
+        existing_entry = plugins_map.get("kkmemo")
         if not isinstance(existing_entry, dict):
             existing_entry = {}
         existing_entry["enabled"] = True
-        plugins_map["kkai-memory"] = existing_entry
+        plugins_map["kkmemo"] = existing_entry
         host_cfg_path.parent.mkdir(parents=True, exist_ok=True)
         host_cfg_path.write_text(json.dumps(host_cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     agy_plugin_dir: Optional[Path] = None
     if agy_detected:
-        agy_plugin_dir = home_dir / ".gemini" / "config" / "plugins" / "kkai-memory"
+        agy_plugin_dir = home_dir / ".gemini" / "config" / "plugins" / "kkmemo"
         _write_agy_plugin_bundle(agy_plugin_dir)
 
     t3_detected = (home_dir / ".t3").exists()
@@ -7032,7 +7065,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
     if t3_agy_root.exists():
         for prov_inst in sorted(t3_agy_root.iterdir()):
             if prov_inst.is_dir() and not prov_inst.is_symlink():
-                _write_agy_plugin_bundle(prov_inst / "config" / "plugins" / "kkai-memory")
+                _write_agy_plugin_bundle(prov_inst / "config" / "plugins" / "kkmemo")
                 t3_plugin_count += 1
 
     detected_labels: List[str] = []
@@ -7048,7 +7081,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         detected_labels.append("T3 Code")
     if dsh_detected:
         detected_labels.append("DeepSeek Harness")
-    detected_summary = " / ".join(detected_labels) if detected_labels else "终端 CLI（安装桌面 AI 后重跑 ./kkai install 自动打通）"
+    detected_summary = " / ".join(detected_labels) if detected_labels else "终端 CLI（安装桌面 AI 后重跑 ./kkmemo install 自动打通）"
 
     # Auto-register ONLY genuinely existing local agents into `Connected Agents` entity roster
     if (cfg.get("owner_name") or user_name or github_repo) and not explicit_home:
@@ -7063,11 +7096,11 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         if claude_detected:
             auto_slots.append(f"{host_slug}::claude-code=~/.claude/CLAUDE.md (Single-Scribe Hook)")
         if cursor_detected:
-            auto_slots.append(f"{host_slug}::cursor=~/.cursor/rules/kkai-memory.mdc + mcp.json (Rule + MCP)")
+            auto_slots.append(f"{host_slug}::cursor=~/.cursor/rules/kkmemo.mdc + mcp.json (Rule + MCP)")
         if dsh_detected:
             auto_slots.append(f"{host_slug}::deepseek-harness=~/.dsh/AGENTS.md (Multi-Bot Single-Scribe)")
         if agy_plugin_dir:
-            auto_slots.append(f"{host_slug}::antigravity=~/.gemini/config/plugins/kkai-memory (Plugin + MCP)")
+            auto_slots.append(f"{host_slug}::antigravity=~/.gemini/config/plugins/kkmemo (Plugin + MCP)")
         if t3_detected:
             auto_slots.append(f"{host_slug}::t3-code=~/.t3/userdata/providers (Plugin + Auto-Harvest)")
 
@@ -7077,9 +7110,9 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
                 type="entity",
                 slug="connected-agents",
                 mode="upsert",
-                source="kkai-install",
+                source="kkmemo-install",
                 tags="agents,roster",
-                content="已接入 KKAI 统一记忆库的各设备 AI Agent 与聊天工具挂载入口台账（仅首次接入或换机时登记，不绑定固定岗位）。",
+                content="已接入 kkMemo 统一记忆库的各设备 AI Agent 与聊天工具挂载入口台账（仅首次接入或换机时登记，不绑定固定岗位）。",
                 file=None,
                 scope="general",
                 slot=auto_slots,
@@ -7096,11 +7129,11 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
     compile_hot_context(actual_root, idx_data)
 
     print("============================================================")
-    print(f"  KKAI v{VERSION} Setup Complete! (./kkai install)")
+    print(f"  kkMemo v{VERSION} Setup Complete! (./kkmemo install)")
     print("============================================================")
-    print(f"  Active KKAI Path : {actual_root}")
+    print(f"  Active kkMemo Path : {actual_root}")
     print(f"  Owner Timezone   : {cfg.get('timezone', DEFAULT_TIMEZONE)}")
-    print(f"  Shell Config     : {shell_rc} (KKAI_HOME, alias kkai, kkai-hook-repo)")
+    print(f"  Shell Config     : {shell_rc} (KKMEMO_HOME, alias kkmemo, kkmemo-hook-repo)")
     if codex_agents:
         print(f"  Codex CLI Hook   : {codex_agents}")
     if claude_md:
@@ -7118,9 +7151,9 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
     print(f"  Global Kernel    : {context_md}")
     print("------------------------------------------------------------")
     print("  💡 可选进阶功能（详见 99-system/ONBOARDING.md）:")
-    print("     - 挂载自主管家型 Agent : ./kkai install --mode autonomous --agent <name>")
-    print("     - 增量补捞终端历史会话 : ./kkai harvest")
-    print("     - 代码仓提交静默脉冲   : kkai-hook-repo /path/to/project")
+    print("     - 挂载自主管家型 Agent : ./kkmemo install --mode autonomous --agent <name>")
+    print("     - 增量补捞终端历史会话 : ./kkmemo harvest")
+    print("     - 代码仓提交静默脉冲   : kkmemo-hook-repo /path/to/project")
     eff_repo_val = str(cfg.get("github_repo") or github_repo or "").strip()
     repo_url_hint = (
         f"（云端私仓：https://github.com/{eff_repo_val}）"
@@ -7142,18 +7175,18 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
 
 def cmd_upgrade_engine(args: argparse.Namespace, repo_root: Path) -> int:
     src_root = Path(args.source_dir).expanduser().resolve()
-    if not src_root.exists() or not (src_root / "99-system" / "scripts" / "kkai_cli.py").exists():
+    if not src_root.exists() or not (src_root / "99-system" / "scripts" / "kkmemo_cli.py").exists():
         print(
-            f"[kkai upgrade-engine] Error: invalid upstream KKAI directory: {src_root}",
+            f"[kkmemo upgrade-engine] Error: invalid upstream kkMemo directory: {src_root}",
             file=sys.stderr,
         )
         return 1
     if src_root == repo_root.resolve():
-        print("[kkai upgrade-engine] Source and target are identical; nothing to copy.")
+        print("[kkmemo upgrade-engine] Source and target are identical; nothing to copy.")
         return 0
 
     file_whitelist = [
-        "kkai",
+        "kkmemo",
         "99-system/ONBOARDING.md",
         "AGENTS.md",
         "CLAUDE.md",
@@ -7167,7 +7200,7 @@ def cmd_upgrade_engine(args: argparse.Namespace, repo_root: Path) -> int:
             d_file = repo_root / rel
             d_file.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(s_file, d_file, follow_symlinks=False)
-            if rel == "kkai":
+            if rel == "kkmemo":
                 d_file.chmod(0o755)
             copied.append(rel)
 
@@ -7196,6 +7229,37 @@ def cmd_upgrade_engine(args: argparse.Namespace, repo_root: Path) -> int:
                 d_p.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(s_p, d_p, follow_symlinks=False)
                 copied.append(str(Path("99-system/scripts") / rel_sub / fname))
+
+    # Clean legacy workflow & ephemeral cache files when upgrading older KKAI private vaults
+    old_wf = repo_root / ".github" / "workflows" / "kkai-auto-compile.yml"
+    if old_wf.exists():
+        old_wf.unlink(missing_ok=True)
+    sys_dst = repo_root / "99-system"
+    if sys_dst.exists():
+        for stale_p in list(sys_dst.glob(".kkai_fts.db*")) + [
+            sys_dst / ".kkai_local_state.json",
+            sys_dst / ".kkai.lock",
+        ]:
+            if stale_p.exists() and not stale_p.is_symlink():
+                stale_p.unlink(missing_ok=True)
+
+    # Preserve `./kkai` executable & `kkai_cli.py` hot-reload shim ONLY if target vault already used `./kkai`
+    legacy_bin = repo_root / "kkai"
+    if legacy_bin.exists() and not legacy_bin.is_symlink():
+        shutil.copy2(repo_root / "kkmemo", legacy_bin, follow_symlinks=False)
+        legacy_bin.chmod(0o755)
+        copied.append("kkai (legacy compatibility alias)")
+        legacy_py = scripts_dst / "kkai_cli.py"
+        if legacy_py.exists() and not legacy_py.is_symlink():
+            legacy_py.write_text(
+                "#!/usr/bin/env python3\n"
+                "# Auto-generated legacy import shim -> kkmemo_cli.py\n"
+                "from kkmemo_cli import *  # noqa: F401,F403\n"
+                "import kkmemo_cli as _m\n"
+                "if __name__ == '__main__':\n"
+                "    raise SystemExit(_m.main())\n",
+                encoding="utf-8",
+            )
 
     # Ensure 4-zone directories & `01-state/automations.md` exist WITHOUT overwriting user data!
     for d in ("00-lenses", "01-state/projects", "02-playbooks", "03-episodes", "04-inbox"):
@@ -7235,15 +7299,15 @@ def cmd_upgrade_engine(args: argparse.Namespace, repo_root: Path) -> int:
         except Exception:
             pass
 
-    kkai_bin = repo_root / "kkai"
-    if kkai_bin.exists():
-        subprocess.run([str(kkai_bin), "compile"], cwd=repo_root, check=True)
+    kkmemo_bin = repo_root / "kkmemo"
+    if kkmemo_bin.exists():
+        subprocess.run([str(kkmemo_bin), "compile"], cwd=repo_root, check=True)
     else:
         idx_data = build_catalog_and_stats(repo_root)
         compile_hot_context(repo_root, idx_data)
 
     print(
-        f"[kkai upgrade-engine] Upgraded {len(copied)} engine file(s) from {src_root} "
+        f"[kkmemo upgrade-engine] Upgraded {len(copied)} engine file(s) from {src_root} "
         "(user data 01~04, config.json & README untouched)."
     )
     return 0
@@ -7551,7 +7615,7 @@ def _merge_automations_three_way(base_txt: str, upstream_txt: str, local_txt: st
         "",
         "# 后台自动化与常驻定时任务独占注册表 (Exclusive Automation Registry)",
         "",
-        "> **🔒 独占执勤防撞锁 (`Exclusive Runner Lock`)**：任何自主型 Agent 创建 Cron / Heartbeat / 后台轮询前必须先查本表！若同 `id` 已有 `running` 或 `transferring` 状态的其他 `active_runner` 执勤，严禁重复创建；仅在主人明确下令移交时使用 `./kkai automation set ... --force-takeover` 并关停旧宿主物理触发器。",
+        "> **🔒 独占执勤防撞锁 (`Exclusive Runner Lock`)**：任何自主型 Agent 创建 Cron / Heartbeat / 后台轮询前必须先查本表！若同 `id` 已有 `running` 或 `transferring` 状态的其他 `active_runner` 执勤，严禁重复创建；仅在主人明确下令移交时使用 `./kkmemo automation set ... --force-takeover` 并关停旧宿主物理触发器。",
         "",
         "## 1. 活跃与已登记自动化任务表 (Registered Automations)",
         "",
@@ -7823,7 +7887,7 @@ def _resolve_rebase_conflicts(repo_root: Path, git_env: Dict[str, str], target_b
 
         for rel_p in conflicted:
             fpath = repo_root / rel_p
-            if rel_p in ("CONTEXT.md", "99-system/catalog.jsonl", "99-system/.kkai_fts.db") or rel_p.startswith("00-lenses/"):
+            if rel_p in ("CONTEXT.md", "99-system/catalog.jsonl", "99-system/.kkmemo_fts.db", "99-system/.kkai_fts.db") or rel_p.startswith("00-lenses/"):
                 subprocess.run(["git", "checkout", "--ours", "--", rel_p], cwd=repo_root, check=False)
                 _git_add_safe(repo_root, [rel_p])
                 continue
@@ -7901,7 +7965,7 @@ def _resolve_rebase_conflicts(repo_root: Path, git_env: Dict[str, str], target_b
                     c_path.write_text(local_txt, encoding="utf-8")
                     _git_add_safe(repo_root, [str(c_path.relative_to(repo_root))])
                     print(
-                        f"[kkai sync] Conflict on {rel_p}: preserved upstream & saved local copy to {c_path.relative_to(repo_root)}"
+                        f"[kkmemo sync] Conflict on {rel_p}: preserved upstream & saved local copy to {c_path.relative_to(repo_root)}"
                     )
 
         cont2 = subprocess.run(
@@ -7932,7 +7996,7 @@ def _resolve_rebase_conflicts(repo_root: Path, git_env: Dict[str, str], target_b
 
 def _maybe_auto_harvest_local(repo_root: Path, home_override: Optional[str] = None) -> int:
     """Silently run incremental watermark harvest across local CLI/IDE/T3 dirs when enabled on non-sparse repos."""
-    if os.environ.get("KKAI_DISABLE_AUTO_HARVEST") == "1" or _is_sparse_checkout(repo_root):
+    if os.environ.get("KKMEMO_DISABLE_AUTO_HARVEST") == "1" or os.environ.get("KKAI_DISABLE_AUTO_HARVEST") == "1" or _is_sparse_checkout(repo_root):
         return 0
     cfg_p = repo_root / "99-system" / "config.json"
     if not cfg_p.exists():
@@ -7970,48 +8034,48 @@ def cmd_sync(args: argparse.Namespace, repo_root: Path) -> int:
     if not getattr(args, "no_harvest", False):
         _maybe_auto_harvest_local(repo_root, getattr(args, "home_dir", None))
 
-    print("[kkai sync] Step 1/4: Updating catalog & compiling CONTEXT.md + 00-lenses/...")
+    print("[kkmemo sync] Step 1/4: Updating catalog & compiling CONTEXT.md + 00-lenses/...")
     idx_data = build_catalog_and_stats(repo_root)
     compile_hot_context(repo_root, idx_data)
 
-    print("[kkai sync] Step 2/4: Scanning repository for unredacted secrets...")
+    print("[kkmemo sync] Step 2/4: Scanning repository for unredacted secrets...")
     report = redact.scan_path(repo_root, in_place=False)
     if report:
         print(
-            "[kkai sync] ABORTED! Unredacted secrets detected. Run `./kkai redact --in-place` first:",
+            "[kkmemo sync] ABORTED! Unredacted secrets detected. Run `./kkmemo redact --in-place` first:",
             file=sys.stderr,
         )
         for fpath, items in report.items():
             print(f"  - {fpath}: {items}", file=sys.stderr)
         return 1
 
-    print("[kkai sync] Step 3/4: Staging and committing changes...")
+    print("[kkmemo sync] Step 3/4: Staging and committing changes...")
     _git_add_safe(repo_root, None)
     status_proc = subprocess.run(
         ["git", "status", "--porcelain"], cwd=repo_root, capture_output=True, text=True, check=True
     )
     if not status_proc.stdout.strip():
-        print("[kkai sync] Working tree is already clean. Nothing to commit.")
+        print("[kkmemo sync] Working tree is already clean. Nothing to commit.")
     else:
         u_name = subprocess.run(
             ["git", "config", "user.name"], cwd=repo_root, capture_output=True, text=True
         ).stdout.strip()
         if not u_name:
-            subprocess.run(["git", "config", "user.name", "KKAI-Agent"], cwd=repo_root, check=False)
-            subprocess.run(["git", "config", "user.email", "agent@kkai.local"], cwd=repo_root, check=False)
+            subprocess.run(["git", "config", "user.name", "kkMemo-Agent"], cwd=repo_root, check=False)
+            subprocess.run(["git", "config", "user.email", "agent@kkmemo.local"], cwd=repo_root, check=False)
         now_str = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-        base_msg = args.message or f"chore(memory): kkai sync [{now_str}]"
-        msg = base_msg if "[kkai-sync]" in base_msg else f"{base_msg} [kkai-sync]"
+        base_msg = args.message or f"chore(memory): kkmemo sync [{now_str}]"
+        msg = base_msg if "[kkmemo-sync]" in base_msg else f"{base_msg} [kkmemo-sync]"
         subprocess.run(["git", "commit", "-m", msg], cwd=repo_root, check=True)
-        print(f"[kkai sync] Committed: {msg}")
+        print(f"[kkmemo sync] Committed: {msg}")
 
     if args.push:
-        print("[kkai sync] Step 4/4: Zero-data-loss remote sync (fetch -> rebase -> recompile -> push)...")
+        print("[kkmemo sync] Step 4/4: Zero-data-loss remote sync (fetch -> rebase -> recompile -> push)...")
         remotes = subprocess.run(
             ["git", "remote"], cwd=repo_root, capture_output=True, text=True, check=True
         ).stdout.strip()
         if not remotes:
-            print("[kkai sync] No git remote configured yet; skipping push.")
+            print("[kkmemo sync] No git remote configured yet; skipping push.")
             return 0
 
         git_env = _get_git_env()
@@ -8051,7 +8115,7 @@ def cmd_sync(args: argparse.Namespace, repo_root: Path) -> int:
                     _git_add_safe(repo_root, None)
                 if subprocess.run(["git", "diff", "--staged", "--quiet"], cwd=repo_root, check=False).returncode != 0:
                     subprocess.run(
-                        ["git", "commit", "-m", "chore(sync): recompile kernel, lenses & catalog after rebase [kkai-sync]"],
+                        ["git", "commit", "-m", "chore(sync): recompile kernel, lenses & catalog after rebase [kkmemo-sync]"],
                         cwd=repo_root,
                         check=True,
                     )
@@ -8079,25 +8143,25 @@ def cmd_sync(args: argparse.Namespace, repo_root: Path) -> int:
                     _git_add_safe(repo_root, None)
                 if subprocess.run(["git", "diff", "--staged", "--quiet"], cwd=repo_root, check=False).returncode != 0:
                     subprocess.run(
-                        ["git", "commit", "-m", "chore(sync): recompile kernel, lenses & catalog after retry [kkai-sync]"],
+                        ["git", "commit", "-m", "chore(sync): recompile kernel, lenses & catalog after retry [kkmemo-sync]"],
                         cwd=repo_root,
                         check=True,
                     )
             subprocess.run(["git", "push", "-u", "origin", branch], cwd=repo_root, env=git_env, check=True)
 
         _record_local_pull_ts(repo_root)
-        print("[kkai sync] Remote push succeeded!")
+        print("[kkmemo sync] Remote push succeeded!")
     return 0
 
 
 # ---------------------------------------------------------------------------
-# Zero-Dependency Stdlib MCP Server (`./kkai mcp`, 12 Tools)
+# Zero-Dependency Stdlib MCP Server (`./kkmemo mcp`, 12 Tools)
 # ---------------------------------------------------------------------------
 
 MCP_TOOLS = [
     {
-        "name": "kkai_context",
-        "description": "Read role-adaptive KKAI context: interactive (<=160 lines), autonomous steward (<=240 lines), conversational advisor (<=180 lines), or cron heartbeat (<=50 lines).",
+        "name": "kkmemo_context",
+        "description": "Read role-adaptive kkMemo context: interactive (<=160 lines), autonomous steward (<=240 lines), conversational advisor (<=180 lines), or cron heartbeat (<=50 lines).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -8110,8 +8174,8 @@ MCP_TOOLS = [
         },
     },
     {
-        "name": "kkai_search",
-        "description": "Search KKAI memory across 01-state (+32 boost), 02-playbooks (+22 boost), 04-inbox, and 03-episodes.",
+        "name": "kkmemo_search",
+        "description": "Search kkMemo memory across 01-state (+32 boost), 02-playbooks (+22 boost), 04-inbox, and 03-episodes.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -8125,7 +8189,7 @@ MCP_TOOLS = [
         },
     },
     {
-        "name": "kkai_remember",
+        "name": "kkmemo_remember",
         "description": "Admit or Bi-Temporally self-upgrade memory (supports Atomic Fact Slots `slots`, 9 seed scopes, and `untrusted` external quarantine).",
         "inputSchema": {
             "type": "object",
@@ -8153,7 +8217,7 @@ MCP_TOOLS = [
         },
     },
     {
-        "name": "kkai_slot",
+        "name": "kkmemo_slot",
         "description": "Atomically update/delete individual key=value fact slots on a project or entity (with old->new diff echo & alias resolution).",
         "inputSchema": {
             "type": "object",
@@ -8169,7 +8233,7 @@ MCP_TOOLS = [
         },
     },
     {
-        "name": "kkai_automation",
+        "name": "kkmemo_automation",
         "description": "Manage Exclusive Automation Registry (`01-state/automations.md`) to prevent duplicate cron/background runners across agents.",
         "inputSchema": {
             "type": "object",
@@ -8189,7 +8253,7 @@ MCP_TOOLS = [
         },
     },
     {
-        "name": "kkai_task",
+        "name": "kkmemo_task",
         "description": "Manage prospective tasks, [AWAY] travel/DND windows, auto-expiry, and shared 2-strike nudge cap (`01-state/handoff.md`).",
         "inputSchema": {
             "type": "object",
@@ -8208,7 +8272,7 @@ MCP_TOOLS = [
         },
     },
     {
-        "name": "kkai_pulse",
+        "name": "kkmemo_pulse",
         "description": "Silently capture objective session/git commit progress for a cwd/focus (unconfirmed preferences go to 04-inbox).",
         "inputSchema": {
             "type": "object",
@@ -8224,7 +8288,7 @@ MCP_TOOLS = [
         },
     },
     {
-        "name": "kkai_handoff",
+        "name": "kkmemo_handoff",
         "description": "Update or complete (--done) a dynamic workstream row in 01-state/handoff.md.",
         "inputSchema": {
             "type": "object",
@@ -8241,7 +8305,7 @@ MCP_TOOLS = [
         },
     },
     {
-        "name": "kkai_inbox_add",
+        "name": "kkmemo_inbox_add",
         "description": "Stage, list, or drop candidates in 04-inbox/ (`action`: add | list | drop, with 6h multi-bot resonance cooldown).",
         "inputSchema": {
             "type": "object",
@@ -8264,7 +8328,7 @@ MCP_TOOLS = [
         },
     },
     {
-        "name": "kkai_promote",
+        "name": "kkmemo_promote",
         "description": "Promote a staged candidate from 04-inbox/ into active 01-state or merge into a 02-playbooks Craft Handbook (`slug` + `mode`).",
         "inputSchema": {
             "type": "object",
@@ -8280,7 +8344,7 @@ MCP_TOOLS = [
         },
     },
     {
-        "name": "kkai_supersede",
+        "name": "kkmemo_supersede",
         "description": "Retire an outdated playbook/ADR or project (evicts from CONTEXT.md & 00-lenses/).",
         "inputSchema": {
             "type": "object",
@@ -8296,7 +8360,7 @@ MCP_TOOLS = [
         },
     },
     {
-        "name": "kkai_log_session",
+        "name": "kkmemo_log_session",
         "description": "Archive a conversation summary into 03-episodes/.",
         "inputSchema": {
             "type": "object",
@@ -8354,10 +8418,10 @@ def _mcp_write_message(out_buf: Any, msg: Dict[str, Any], framing: str) -> None:
 
 
 def _with_repo_lock(repo_root: Path, fn: Any) -> Any:
-    """Acquire re-entrant cross-process POSIX file lock (`99-system/.kkai.lock`) for mutating CLI & MCP operations."""
-    if os.environ.get("KKAI_LOCK_HELD") == str(repo_root):
+    """Acquire re-entrant cross-process POSIX file lock (`99-system/.kkmemo.lock`) for mutating CLI & MCP operations."""
+    if os.environ.get("KKMEMO_LOCK_HELD") == str(repo_root):
         return fn()
-    lock_file = repo_root / "99-system" / ".kkai.lock"
+    lock_file = repo_root / "99-system" / ".kkmemo.lock"
     lock_file.parent.mkdir(parents=True, exist_ok=True)
     try:
         import fcntl
@@ -8375,16 +8439,16 @@ def _with_repo_lock(repo_root: Path, fn: Any) -> Any:
                 except BlockingIOError:
                     time.sleep(0.05)
             if not acquired:
-                print("[kkai lock] Warning: lock wait timed out (30s); proceeding safely.", file=sys.stderr)
-            prev_held = os.environ.get("KKAI_LOCK_HELD")
-            os.environ["KKAI_LOCK_HELD"] = str(repo_root)
+                print("[kkmemo lock] Warning: lock wait timed out (30s); proceeding safely.", file=sys.stderr)
+            prev_held = os.environ.get("KKMEMO_LOCK_HELD")
+            os.environ["KKMEMO_LOCK_HELD"] = str(repo_root)
             try:
                 return fn()
             finally:
                 if prev_held is None:
-                    os.environ.pop("KKAI_LOCK_HELD", None)
+                    os.environ.pop("KKMEMO_LOCK_HELD", None)
                 else:
-                    os.environ["KKAI_LOCK_HELD"] = prev_held
+                    os.environ["KKMEMO_LOCK_HELD"] = prev_held
                 if acquired:
                     fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
     except ImportError:
@@ -8394,7 +8458,9 @@ def _with_repo_lock(repo_root: Path, fn: Any) -> Any:
 def _mcp_dispatch_tool(name: str, t_args: Dict[str, Any], repo_root: Path) -> Tuple[int, str]:
     if not isinstance(t_args, dict):
         return 1, "Tool arguments must be a JSON object"
-    if name != "kkai_search":
+    if name.startswith("kkai_"):
+        name = "kkmemo_" + name[5:]
+    if name != "kkmemo_search":
         return _with_repo_lock(repo_root, lambda: _mcp_dispatch_tool_unlocked(name, t_args, repo_root))
     return _mcp_dispatch_tool_unlocked(name, t_args, repo_root)
 
@@ -8413,7 +8479,7 @@ def _mcp_dispatch_tool_unlocked(name: str, t_args: Dict[str, Any], repo_root: Pa
     buf = io.StringIO()
     rc = 0
     with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-        if name == "kkai_context":
+        if name == "kkmemo_context":
             txt = render_focused_context(
                 repo_root,
                 cwd=t_args.get("cwd"),
@@ -8423,7 +8489,7 @@ def _mcp_dispatch_tool_unlocked(name: str, t_args: Dict[str, Any], repo_root: Pa
                 refresh=bool(t_args.get("refresh", False)),
             )
             return 0, txt
-        if name == "kkai_search":
+        if name == "kkmemo_search":
             try:
                 lim = max(1, min(100, int(t_args.get("limit") or 10)))
             except (TypeError, ValueError):
@@ -8436,7 +8502,7 @@ def _mcp_dispatch_tool_unlocked(name: str, t_args: Dict[str, Any], repo_root: Pa
                 limit=lim,
             )
             rc = cmd_search(ns, repo_root)
-        elif name == "kkai_remember":
+        elif name == "kkmemo_remember":
             ns = argparse.Namespace(
                 title=str(t_args.get("title") or ""),
                 content=str(t_args.get("content") or ""),
@@ -8455,7 +8521,7 @@ def _mcp_dispatch_tool_unlocked(name: str, t_args: Dict[str, Any], repo_root: Pa
                 done=bool(t_args.get("done", False)),
             )
             rc = cmd_remember(ns, repo_root)
-        elif name == "kkai_slot":
+        elif name == "kkmemo_slot":
             ns = argparse.Namespace(
                 target=str(t_args.get("target") or ""),
                 set_slot=_as_str_list(t_args.get("set")),
@@ -8465,7 +8531,7 @@ def _mcp_dispatch_tool_unlocked(name: str, t_args: Dict[str, Any], repo_root: Pa
                 source=str(t_args.get("source") or "mcp-agent"),
             )
             rc = cmd_slot(ns, repo_root)
-        elif name == "kkai_automation":
+        elif name == "kkmemo_automation":
             ns = argparse.Namespace(
                 auto_action=str(t_args.get("action") or "list"),
                 id=str(t_args.get("id") or ""),
@@ -8480,7 +8546,7 @@ def _mcp_dispatch_tool_unlocked(name: str, t_args: Dict[str, Any], repo_root: Pa
                 now=None,
             )
             rc = cmd_automation(ns, repo_root)
-        elif name == "kkai_task":
+        elif name == "kkmemo_task":
             ns = argparse.Namespace(
                 task_action=str(t_args.get("action") or "list"),
                 target=str(t_args.get("target") or ""),
@@ -8495,7 +8561,7 @@ def _mcp_dispatch_tool_unlocked(name: str, t_args: Dict[str, Any], repo_root: Pa
                 now=None,
             )
             rc = cmd_task(ns, repo_root)
-        elif name == "kkai_pulse":
+        elif name == "kkmemo_pulse":
             ns = argparse.Namespace(
                 cwd=t_args.get("cwd"),
                 source=str(t_args.get("source") or "mcp-agent"),
@@ -8506,7 +8572,7 @@ def _mcp_dispatch_tool_unlocked(name: str, t_args: Dict[str, Any], repo_root: Pa
                 candidate_pref=t_args.get("candidate_pref"),
             )
             rc = cmd_pulse(ns, repo_root)
-        elif name == "kkai_handoff":
+        elif name == "kkmemo_handoff":
             ns = argparse.Namespace(
                 source=str(t_args.get("source") or "mcp-agent"),
                 focus=str(t_args.get("focus") or ""),
@@ -8518,7 +8584,7 @@ def _mcp_dispatch_tool_unlocked(name: str, t_args: Dict[str, Any], repo_root: Pa
                 done_task=t_args.get("done_task"),
             )
             rc = cmd_handoff(ns, repo_root)
-        elif name == "kkai_inbox_add":
+        elif name == "kkmemo_inbox_add":
             ib_action = str(t_args.get("action") or "add").lower()
             if ib_action == "list":
                 rc = cmd_inbox_list(argparse.Namespace(now=None), repo_root)
@@ -8535,7 +8601,7 @@ def _mcp_dispatch_tool_unlocked(name: str, t_args: Dict[str, Any], repo_root: Pa
                 t_str = str(t_args.get("title") or "").strip()
                 c_str = str(t_args.get("content") or "").strip()
                 if not t_str or not c_str:
-                    return 1, "[kkai inbox] Error: title and content are required when action=add"
+                    return 1, "[kkmemo inbox] Error: title and content are required when action=add"
                 ns = argparse.Namespace(
                     title=t_str,
                     content=c_str,
@@ -8547,7 +8613,7 @@ def _mcp_dispatch_tool_unlocked(name: str, t_args: Dict[str, Any], repo_root: Pa
                     tags=str(t_args.get("tags") or ""),
                 )
                 rc = cmd_inbox_add(ns, repo_root)
-        elif name == "kkai_promote":
+        elif name == "kkmemo_promote":
             ns = argparse.Namespace(
                 candidate=str(t_args.get("candidate") or ""),
                 type=t_args.get("type"),
@@ -8557,7 +8623,7 @@ def _mcp_dispatch_tool_unlocked(name: str, t_args: Dict[str, Any], repo_root: Pa
                 source=t_args.get("source"),
             )
             rc = cmd_promote(ns, repo_root)
-        elif name == "kkai_supersede":
+        elif name == "kkmemo_supersede":
             ns = argparse.Namespace(
                 path=str(t_args.get("path") or ""),
                 reason=str(t_args.get("reason") or ""),
@@ -8567,7 +8633,7 @@ def _mcp_dispatch_tool_unlocked(name: str, t_args: Dict[str, Any], repo_root: Pa
                 force_unlock=bool(t_args.get("force_unlock", False)),
             )
             rc = cmd_supersede(ns, repo_root)
-        elif name == "kkai_log_session":
+        elif name == "kkmemo_log_session":
             ns = argparse.Namespace(
                 source=str(t_args.get("source") or "mcp-agent"),
                 title=str(t_args.get("title") or ""),
@@ -8604,7 +8670,7 @@ def cmd_mcp(repo_root: Path) -> int:
             if cur_mtime_ns != loaded_mtime_ns:
                 if "redact" in sys.modules:
                     importlib.reload(sys.modules["redact"])
-                spec = importlib.util.spec_from_file_location("kkai_cli_hot", script_file)
+                spec = importlib.util.spec_from_file_location("kkmemo_cli_hot", script_file)
                 if spec and spec.loader:
                     hot_mod = importlib.util.module_from_spec(spec)
                     spec.loader.exec_module(hot_mod)
@@ -8644,7 +8710,7 @@ def cmd_mcp(repo_root: Path) -> int:
             res = {
                 "protocolVersion": params.get("protocolVersion", "2024-11-05"),
                 "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": "kkai-memory", "version": active_version},
+                "serverInfo": {"name": "kkmemo", "version": active_version},
             }
             _mcp_write_message(out_buf, {"jsonrpc": "2.0", "id": req_id, "result": res}, framing)
         elif method == "ping":
@@ -8661,7 +8727,7 @@ def cmd_mcp(repo_root: Path) -> int:
             try:
                 rc, out_txt = active_dispatcher(t_name, t_args, repo_root)
             except Exception as exc:
-                rc, out_txt = 1, f"[kkai mcp] Internal error in {t_name}: {exc}"
+                rc, out_txt = 1, f"[kkmemo mcp] Internal error in {t_name}: {exc}"
             _mcp_write_message(
                 out_buf,
                 {
@@ -8692,10 +8758,10 @@ def cmd_mcp(repo_root: Path) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="kkai",
-        description=f"KKAI v{SCHEMA_VERSION} Role-Adaptive & Multi-Agent Hardened Self-Metabolizing Memory CLI",
+        prog="kkmemo",
+        description=f"kkMemo v{SCHEMA_VERSION} Role-Adaptive & Multi-Agent Hardened Self-Metabolizing Memory CLI",
     )
-    parser.add_argument("--repo-root", default=str(REPO_ROOT), help="Path to KKAI repository root")
+    parser.add_argument("--repo-root", default=str(REPO_ROOT), help="Path to kkMemo repository root")
     sub = parser.add_subparsers(dest="command", required=True)
 
     all_types = [

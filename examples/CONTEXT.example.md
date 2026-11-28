@@ -1,21 +1,21 @@
 ---
-id: "kkai-l0-global-kernel"
+id: "kkmemo-l0-global-kernel"
 layer: L0
 schema: "5.2"
 compiled_at: "2026-11-28T06:00:00Z"
 total_indexed_docs: 18
-generator: "./kkai compile"
+generator: "./kkmemo compile"
 ---
 
-# KKAI — 全局认知路由内核 (Global Kernel)
+# kkMemo — 全局认知路由内核 (Global Kernel)
 
-> 🟢 工具型读本文件与 [`../AGENTS.md`](../AGENTS.md)（跑 `./kkai context --cwd "$PWD"`）；自主管家读 `00-lenses/steward.md`；对话参谋（ChatGPT/Claude Web）一跳直读 `00-lenses/advisor.md`（严禁遍历 `03-episodes/`）。
+> 🟢 工具型读本文件与 [`../AGENTS.md`](../AGENTS.md)（跑 `./kkmemo context --cwd "$PWD"`）；自主管家读 `00-lenses/steward.md`；对话参谋（ChatGPT/Claude Web）一跳直读 `00-lenses/advisor.md`（严禁遍历 `03-episodes/`）。
 - **实时水位**: State `7` | Playbooks `6` | Episodes `4` | Inbox `3` | Lenses `3`
 - ✈️ **当前外出/免打扰期生效**: **京都秋季休假** (至 `2026-11-24`) — 自动型 Agent 暂停非紧急居家/本机类催办
 - 🤖 **活跃后台自动化 (2 项)**: `ssl-patrol[ops-bot/infra]`, `morning-digest[steward-bot]` — 自动型建定时任务前必查 [`../01-state/automations.md`](../01-state/automations.md) 或 `00-lenses/steward.md`
-- 📬 **收件箱待盘点 (3 条)** — 对 AI 说「盘点收件箱」（运行 `./kkai inbox list`）即可列出编号勾选并入手册或 `drop` 清理
+- 📬 **收件箱待盘点 (3 条)** — 对 AI 说「盘点收件箱」（运行 `./kkmemo inbox list`）即可列出编号勾选并入手册或 `drop` 清理
 - 💡 待确认候选 [高频共振 x3]: **偏好 Markdown 表格优先于长篇段落** (`04-inbox/2026-11-18-markdown-tables.md`) — 对 AI 说“确认转正 偏好 Markdown 表格优先于长”即可升入主记忆
-- ⚠️ **实体变更级联预警 (`STALE_REF`)**: 共有 `1` 篇文档引用了已更新实体，详见对应 `00-lenses/` 或运行 `./kkai consolidate`
+- ⚠️ **实体变更级联预警 (`STALE_REF`)**: 共有 `1` 篇文档引用了已更新实体，详见对应 `00-lenses/` 或运行 `./kkmemo consolidate`
 
 ## 1. 全局画像与硬性红线 (`01-state/profile.md`)
 #### 2. 全局 AI 协作偏好与长期规则 (Global Preferences & Rules)
@@ -40,7 +40,7 @@ generator: "./kkai compile"
 | `life` | 1 | 1 | 1 | - | `00-lenses/life.md` |
 | `ops` | 1 | 0 | 2 | ⚠️ 1 | `00-lenses/ops.md` |
 
-## 4. `./kkai` 命令速查 (详见 [`../AGENTS.md`](../AGENTS.md))
-- **视图/同步**: `./kkai context [--mode interactive|autonomous|advisor|cron] [--cwd "$PWD"]` | `./kkai pull --smart` | `./kkai sync --push`
-- **记忆/盘点**: `./kkai remember --type <...> --title "..." [--slot k=v] [--untrusted]` | `./kkai slot <slug> --set k=v` | `./kkai inbox list|drop` | `./kkai undo`
-- **管家/待办**: `./kkai automation set|list|pause|remove` | `./kkai task add|nudge|snooze|mute|done` | `./kkai search "词"`
+## 4. `./kkmemo` 命令速查 (详见 [`../AGENTS.md`](../AGENTS.md))
+- **视图/同步**: `./kkmemo context [--mode interactive|autonomous|advisor|cron] [--cwd "$PWD"]` | `./kkmemo pull --smart` | `./kkmemo sync --push`
+- **记忆/盘点**: `./kkmemo remember --type <...> --title "..." [--slot k=v] [--untrusted]` | `./kkmemo slot <slug> --set k=v` | `./kkmemo inbox list|drop` | `./kkmemo undo`
+- **管家/待办**: `./kkmemo automation set|list|pause|remove` | `./kkmemo task add|nudge|snooze|mute|done` | `./kkmemo search "词"`

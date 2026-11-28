@@ -9,15 +9,15 @@ __pycache__/
 .pytest_cache/
 
 # Local SQLite FTS5 Search Cache & Ephemeral Local State
-99-system/.kkai_fts.db
-99-system/.kkai_fts.db-journal
-99-system/.kkai_fts.db-wal
-99-system/.kkai_fts.db-shm
-99-system/.kkai_fts.db.tmp.*
+99-system/.kkmemo_fts.db
+99-system/.kkmemo_fts.db-journal
+99-system/.kkmemo_fts.db-wal
+99-system/.kkmemo_fts.db-shm
+99-system/.kkmemo_fts.db.tmp.*
 99-system/.ingest_state.json
 99-system/.harvest_state.json
-99-system/.kkai_local_state.json
-99-system/.kkai.lock
+99-system/.kkmemo_local_state.json
+99-system/.kkmemo.lock
 
 # Local environment secrets (never commit credentials)
 .env

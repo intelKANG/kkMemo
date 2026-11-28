@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-v5.2 Comprehensive Adversarial & Architectural Test Suite for KKAI Self-Metabolizing Memory OS.
+v5.2 Comprehensive Adversarial & Architectural Test Suite for kkMemo Self-Metabolizing Memory OS.
 Tests v4.0 production hardening, v5.0 brain-inspired architecture, v5.1 multi-agent sync, AND v5.2 security & UX:
   1. Zero-Secret Redaction (v5.2 `$` prefix fix, bcrypt/Notion/webhooks, false-positive immunities, idempotency)
   2. Goldilocks Guardrail, Inbox Triage (`list`/`drop`/`promote --slug`) & Untrusted Confirmation Gate
@@ -8,7 +8,7 @@ Tests v4.0 production hardening, v5.0 brain-inspired architecture, v5.1 multi-ag
   4. Zero-Ambiguity 4-Zone Cognitive Structure, Craft Handbook Priority (`sop|adr` > `insight`) & 320-Line Soft Hint
   5. Derived `00-lenses/<scope>.md` (<=150 lines), `CONTEXT.md` Kernel (<=90 lines) & `--cwd` Focus (<=160 lines)
   6. Atomic Fact Slots (`--slot` / `slot`, 0% prose loss, 0 row leak) & `[[entity]]` Mutation Cascade (`STALE_REF`)
-  7. Zero-Friction Passive Capture (`./kkai pulse`, `./kkai hook-repo` `shlex.quote`) with Rule A2 Boundary
+  7. Zero-Friction Passive Capture (`./kkmemo pulse`, `./kkmemo hook-repo` `shlex.quote`) with Rule A2 Boundary
   8. Vacation-Safe Cooling Curve (45d/90d/60d + Top-3/Top-2 Immunity Floor, TTL=∞ Playbooks) & Inbox Resonance
   9. CJK 2-Gram FTS5 Atomic Rebuild, Path-Confined `promote`/`drop`/`supersede`/`touch` & Stateless Episodes
  10. Multi-Agent Git 3-Way Concurrency (Project + Entity Slots), T3/ACP Harvest & 12-Tool Stdio MCP Server
@@ -31,7 +31,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent.parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-import kkai_cli  # noqa: E402
+import kkmemo_cli as kkai_cli  # noqa: E402
 import redact  # noqa: E402
 
 
@@ -39,7 +39,7 @@ def _init_v5_blank_repo(root: Path) -> None:
     for d in ("00-lenses", "01-state/projects", "02-playbooks", "03-episodes", "04-inbox", "99-system"):
         (root / d).mkdir(parents=True, exist_ok=True)
     (root / ".gitignore").write_text(
-        "99-system/.kkai_fts.db\n99-system/.kkai_fts.db-*\n99-system/.kkai_fts.db.tmp.*\n99-system/.ingest_state.json\n99-system/.harvest_state.json\n99-system/.kkai_local_state.json\n99-system/.kkai.lock\n",
+        "99-system/.kkmemo_fts.db\n99-system/.kkmemo_fts.db-*\n99-system/.kkmemo_fts.db.tmp.*\n99-system/.ingest_state.json\n99-system/.harvest_state.json\n99-system/.kkmemo_local_state.json\n99-system/.kkmemo.lock\n",
         encoding="utf-8",
     )
     (root / "01-state" / "profile.md").write_text(
@@ -56,7 +56,7 @@ def _init_v5_blank_repo(root: Path) -> None:
     )
 
 
-class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
+class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp_dir = Path(tempfile.mkdtemp(prefix="kkai_v5_test_"))
         _init_v5_blank_repo(self.tmp_dir)
@@ -141,11 +141,11 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
         rc_ent = kkai_cli.main([
             "--repo-root", str(self.tmp_dir),
             "remember", "--type", "entity", "--source", "antigravity", "--scope", "dev",
-            "--title", "Mac-Workspace", "--slot", "path=~/Documents/KKAI",
+            "--title", "Mac-Workspace", "--slot", "path=~/Documents/kkMemo",
             "--content", "主力开发机工作区",
         ])
         self.assertEqual(rc_ent, 0)
-        self.assertIn("~/Documents/KKAI", (self.tmp_dir / "01-state" / "entities.md").read_text(encoding="utf-8"))
+        self.assertIn("~/Documents/kkMemo", (self.tmp_dir / "01-state" / "entities.md").read_text(encoding="utf-8"))
 
     def test_03_singleton_12_items_zero_blindness_and_tasks(self) -> None:
         for i in range(1, 13):
@@ -375,8 +375,8 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
         ])
 
         # hook-repo installs executable post-commit hook
-        (self.tmp_dir / "kkai").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
-        (self.tmp_dir / "kkai").chmod(0o755)
+        (self.tmp_dir / "kkmemo").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+        (self.tmp_dir / "kkmemo").chmod(0o755)
         self.assertEqual(kkai_cli.main(["--repo-root", str(self.tmp_dir), "hook-repo", str(code_repo)]), 0)
         hook_file = code_repo / ".git" / "hooks" / "post-commit"
         self.assertTrue(hook_file.exists() and os.access(hook_file, os.X_OK))
@@ -548,7 +548,7 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
         subprocess.run(["git", "init", "--bare", "-b", "main", str(bare_dir)], check=True, capture_output=True)
         subprocess.run(["git", "clone", str(bare_dir), str(agent_a)], check=True, capture_output=True)
         subprocess.run(["git", "config", "user.name", "Agent-A"], cwd=agent_a, check=True)
-        subprocess.run(["git", "config", "user.email", "a@kkai.local"], cwd=agent_a, check=True)
+        subprocess.run(["git", "config", "user.email", "a@kkmemo.local"], cwd=agent_a, check=True)
         _init_v5_blank_repo(agent_a)
         kkai_cli.main(["--repo-root", str(agent_a), "compile"])
         subprocess.run(["git", "add", "-A"], cwd=agent_a, check=True)
@@ -557,7 +557,7 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
 
         subprocess.run(["git", "clone", str(bare_dir), str(agent_b)], check=True, capture_output=True)
         subprocess.run(["git", "config", "user.name", "Agent-B"], cwd=agent_b, check=True)
-        subprocess.run(["git", "config", "user.email", "b@kkai.local"], cwd=agent_b, check=True)
+        subprocess.run(["git", "config", "user.email", "b@kkmemo.local"], cwd=agent_b, check=True)
 
         # Concurrent updates across both agents WITHOUT pull in between
         kkai_cli.main(["--repo-root", str(agent_a), "handoff", "--source", "codex", "--scope", "dev", "--focus", "网关重构", "--completed", "路由", "--next", "压测"])
@@ -581,7 +581,7 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
         self.assertTrue((agent_a / "00-lenses" / "ops.md").exists())
 
         # MCP 10-tool roundtrip (JSONL + Content-Length)
-        cli_script = Path(__file__).resolve().parents[1] / "kkai_cli.py"
+        cli_script = Path(__file__).resolve().parents[1] / "kkmemo_cli.py"
         proc = subprocess.Popen(
             [sys.executable, str(cli_script), "--repo-root", str(self.tmp_dir), "mcp"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -613,14 +613,14 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
             self.assertEqual(
                 tool_names,
                 {
-                    "kkai_context", "kkai_search", "kkai_remember", "kkai_slot",
-                    "kkai_automation", "kkai_task", "kkai_pulse",
-                    "kkai_handoff", "kkai_inbox_add", "kkai_promote", "kkai_supersede", "kkai_log_session",
+                    "kkmemo_context", "kkmemo_search", "kkmemo_remember", "kkmemo_slot",
+                    "kkmemo_automation", "kkmemo_task", "kkmemo_pulse",
+                    "kkmemo_handoff", "kkmemo_inbox_add", "kkmemo_promote", "kkmemo_supersede", "kkmemo_log_session",
                 },
             )
             _send_cl({
                 "jsonrpc": "2.0", "id": 3, "method": "tools/call",
-                "params": {"name": "kkai_slot", "arguments": {"target": "mcp-proj", "type": "project", "set": ["lang=Rust"], "scope": "dev", "source": "mcp"}},
+                "params": {"name": "kkmemo_slot", "arguments": {"target": "mcp-proj", "type": "project", "set": ["lang=Rust"], "scope": "dev", "source": "mcp"}},
             })
             res_cl = _recv_cl()
             self.assertFalse(res_cl["result"]["isError"])
@@ -746,7 +746,7 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
         subprocess.run(["git", "init", "--bare", "-b", "main", str(bare_dir)], check=True, capture_output=True)
         subprocess.run(["git", "clone", str(bare_dir), str(bot_a)], check=True, capture_output=True)
         subprocess.run(["git", "config", "user.name", "Bot-A"], cwd=bot_a, check=True)
-        subprocess.run(["git", "config", "user.email", "a@kkai.local"], cwd=bot_a, check=True)
+        subprocess.run(["git", "config", "user.email", "a@kkmemo.local"], cwd=bot_a, check=True)
         _init_v5_blank_repo(bot_a)
         kkai_cli.main(["--repo-root", str(bot_a), "automation", "set", "--id", "base-job", "--title", "Base", "--schedule", "hourly", "--host-trigger", "cron", "--runner", "muse"])
         subprocess.run(["git", "add", "-A"], cwd=bot_a, check=True)
@@ -755,7 +755,7 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
 
         subprocess.run(["git", "clone", str(bare_dir), str(bot_b)], check=True, capture_output=True)
         subprocess.run(["git", "config", "user.name", "Bot-B"], cwd=bot_b, check=True)
-        subprocess.run(["git", "config", "user.email", "b@kkai.local"], cwd=bot_b, check=True)
+        subprocess.run(["git", "config", "user.email", "b@kkmemo.local"], cwd=bot_b, check=True)
 
         kkai_cli.main(["--repo-root", str(bot_a), "automation", "set", "--id", "ssl-check", "--title", "SSL 巡检", "--schedule", "daily", "--host-trigger", "systemd", "--runner", "steward-bot/ops"])
         self.assertEqual(kkai_cli.main(["--repo-root", str(bot_a), "sync", "--push", "-m", "bot_a auto"]), 0)
@@ -912,7 +912,7 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
         self.assertNotIn("nudges:", advisor_txt)
         self.assertNotIn("muse-internal:", advisor_txt)
 
-        # CLI `--mode advisor` & MCP `kkai_context(mode="advisor")`
+        # CLI `--mode advisor` & MCP `kkmemo_context(mode="advisor")`
         buf_adv = io.StringIO()
         with contextlib.redirect_stdout(buf_adv):
             self.assertEqual(
@@ -920,7 +920,7 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
                 0,
             )
         self.assertEqual(buf_adv.getvalue(), advisor_txt)
-        mcp_rc, mcp_adv = kkai_cli._mcp_dispatch_tool("kkai_context", {"mode": "advisor"}, self.tmp_dir)
+        mcp_rc, mcp_adv = kkai_cli._mcp_dispatch_tool("kkmemo_context", {"mode": "advisor"}, self.tmp_dir)
         self.assertEqual(mcp_rc, 0)
         self.assertLessEqual(len(mcp_adv.splitlines()), 180)
         self.assertIn("差旅选房与行程红线 SOP", mcp_adv)
@@ -1072,7 +1072,7 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
                 "slot", "hk-edge", "--set", "port=2222", "--source", "codex",
                 "--now", "2026-11-20T18:00:00Z",
             ])
-        self.assertIn("[kkai slot-diff] port: 22 -> 2222", diff_buf.getvalue())
+        self.assertIn("[kkmemo slot-diff] port: 22 -> 2222", diff_buf.getvalue())
         self.assertFalse((self.tmp_dir / "01-state" / "projects" / "hk-edge.md").exists())
         kkai_cli.main([
             "--repo-root", str(self.tmp_dir),
@@ -1123,7 +1123,7 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
         ep_after = [e for e in cat_after if e["layer"] == "EPISODE"]
         self.assertEqual(len(ep_after), 6)
 
-        # 4. `./kkai sync` + `./kkai undo` + `./kkai harvest` + `pull --smart` auto-flush
+        # 4. `./kkmemo sync` + `./kkmemo undo` + `./kkmemo harvest` + `pull --smart` auto-flush
         bare_origin = self.tmp_dir / "undo_origin.git"
         subprocess.run(["git", "init", "--bare", "-b", "main", str(bare_origin)], check=True, capture_output=True)
         subprocess.run(["git", "remote", "add", "origin", str(bare_origin)], cwd=sp_repo, check=True)
@@ -1146,7 +1146,7 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
         _, rem_ahead = kkai_cli._count_local_ahead_commits(sp_repo)
         self.assertEqual(rem_ahead, 0)
 
-        # Incremental `.jsonl` session harvester (`./kkai harvest`)
+        # Incremental `.jsonl` session harvester (`./kkmemo harvest`)
         fake_codex_dir = self.tmp_dir / "fake_codex_sessions"
         fake_codex_dir.mkdir()
         sess_file = fake_codex_dir / "rollout-2026-11-20-demo.jsonl"
@@ -1229,10 +1229,10 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
         self.assertIn("harvest --dsh", dsh_txt)
 
         # Verify Cursor .mdc frontmatter & non-destructive mcp.json merge
-        cursor_mdc = (tmp_home / ".cursor" / "rules" / "kkai-memory.mdc").read_text(encoding="utf-8")
+        cursor_mdc = (tmp_home / ".cursor" / "rules" / "kkmemo.mdc").read_text(encoding="utf-8")
         self.assertTrue(
             cursor_mdc.startswith(
-                "---\ndescription: KKAI Unified Cross-Agent Memory (v5.2)\nalwaysApply: true\n---\n"
+                "---\ndescription: kkMemo Unified Cross-Agent Memory (v5.2)\nalwaysApply: true\n---\n"
             )
         )
         self.assertIn("Composer", cursor_mdc)
@@ -1241,19 +1241,19 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
         self.assertIn("other-tool", cursor_mcp_obj["mcpServers"])
         self.assertEqual(cursor_mcp_obj["mcpServers"]["other-tool"]["command"], "/usr/local/bin/other-mcp")
         self.assertEqual(
-            cursor_mcp_obj["mcpServers"]["kkai-memory"],
-            {"command": str((self.tmp_dir / "kkai").resolve()), "args": ["mcp"]},
+            cursor_mcp_obj["mcpServers"]["kkmemo"],
+            {"command": str((self.tmp_dir / "kkmemo").resolve()), "args": ["mcp"]},
         )
 
         # Verify Antigravity global plugin & dual MCP+CLI rule
-        agy_dir = tmp_home / ".gemini" / "config" / "plugins" / "kkai-memory"
+        agy_dir = tmp_home / ".gemini" / "config" / "plugins" / "kkmemo"
         agy_plugin = json.loads((agy_dir / "plugin.json").read_text(encoding="utf-8"))
         self.assertEqual(agy_plugin["version"], "5.2.0")
         agy_mcp = json.loads((agy_dir / "mcp_config.json").read_text(encoding="utf-8"))
-        self.assertIn("kkai-memory", agy_mcp["mcpServers"])
+        self.assertIn("kkmemo", agy_mcp["mcpServers"])
         agy_rule = (agy_dir / "rules" / "AGENTS.md").read_text(encoding="utf-8")
-        self.assertIn("kkai_context", agy_rule)
-        self.assertIn("kkai_automation", agy_rule)
+        self.assertIn("kkmemo_context", agy_rule)
+        self.assertIn("kkmemo_automation", agy_rule)
         self.assertIn("invoke_subagent", agy_rule)
 
         # 2. Autonomous steward tailored outputs (`muse` vs `openclaw` vs generic `room-bot/lead`)
@@ -1314,8 +1314,8 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
         alex_home = self.tmp_dir / "alex_home_with_antigravity"
         (alex_home / ".gemini" / "antigravity").mkdir(parents=True, exist_ok=True)
 
-        prev_tz = os.environ.get("KKAI_TZ")
-        os.environ["KKAI_TZ"] = "America/New_York"
+        prev_tz = os.environ.get("KKMEMO_TZ")
+        os.environ["KKMEMO_TZ"] = "America/New_York"
         try:
             self.assertEqual(str(kkai_cli._resolve_owner_tz(cloned_repo)), "America/New_York")
             priv_buf = io.StringIO()
@@ -1325,31 +1325,31 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
                     "install",
                     "--home-dir", str(alex_home),
                     "--name", "Alex",
-                    "--github", "alex/kkai-private",
+                    "--github", "alex/kkmemo-private",
                     "--private-readme",
                 ])
             self.assertEqual(rc_priv, 0)
             priv_stdout = priv_buf.getvalue()
-            self.assertIn("https://github.com/alex/kkai-private", priv_stdout)
+            self.assertIn("https://github.com/alex/kkmemo-private", priv_stdout)
             self.assertIn("帮我导出旧 AI 的记忆", priv_stdout)
-            self.assertTrue((alex_home / ".gemini" / "config" / "plugins" / "kkai-memory" / "plugin.json").exists())
+            self.assertTrue((alex_home / ".gemini" / "config" / "plugins" / "kkmemo" / "plugin.json").exists())
         finally:
             if prev_tz is None:
-                os.environ.pop("KKAI_TZ", None)
+                os.environ.pop("KKMEMO_TZ", None)
             else:
-                os.environ["KKAI_TZ"] = prev_tz
+                os.environ["KKMEMO_TZ"] = prev_tz
 
         alex_cfg = json.loads((cloned_repo / "99-system" / "config.json").read_text(encoding="utf-8"))
         self.assertEqual(alex_cfg["timezone"], "America/New_York")
         self.assertEqual(alex_cfg["owner_name"], "Alex")
-        self.assertEqual(alex_cfg["github_repo"], "alex/kkai-private")
+        self.assertEqual(alex_cfg["github_repo"], "alex/kkmemo-private")
 
         priv_readme = (cloned_repo / "README.md").read_text(encoding="utf-8")
         self.assertNotIn("Use this template", priv_readme)
         self.assertNotIn("v5.1", priv_readme)
         self.assertNotIn("v5.2", priv_readme)
         self.assertIn("Alex's Private AI Unified Memory Hub", priv_readme)
-        self.assertIn("alex/kkai-private", priv_readme)
+        self.assertIn("alex/kkmemo-private", priv_readme)
         self.assertIn(f"{cloned_repo.resolve()}/99-system/ONBOARDING.md", priv_readme)
         self.assertIn("场景 A", priv_readme)
         self.assertIn("场景 B", priv_readme)
@@ -1439,7 +1439,7 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
         subprocess.run(["git", "init", "--bare", "-b", "main", str(bare_dir)], check=True, capture_output=True)
         subprocess.run(["git", "clone", str(bare_dir), str(mac_mini)], check=True, capture_output=True)
         subprocess.run(["git", "config", "user.name", "Mini"], cwd=mac_mini, check=True)
-        subprocess.run(["git", "config", "user.email", "mini@kkai.local"], cwd=mac_mini, check=True)
+        subprocess.run(["git", "config", "user.email", "mini@kkmemo.local"], cwd=mac_mini, check=True)
         _init_v5_blank_repo(mac_mini)
 
         kkai_cli.main([
@@ -1452,7 +1452,7 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
 
         subprocess.run(["git", "clone", str(bare_dir), str(macbook)], check=True, capture_output=True)
         subprocess.run(["git", "config", "user.name", "MacBook"], cwd=macbook, check=True)
-        subprocess.run(["git", "config", "user.email", "mb@kkai.local"], cwd=macbook, check=True)
+        subprocess.run(["git", "config", "user.email", "mb@kkmemo.local"], cwd=macbook, check=True)
 
         # 1. Cross-machine concurrent edits on SAME project (`01-state/projects/voicenotes-app.md`)
         kkai_cli.main([
@@ -1485,7 +1485,7 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
         # 2. Same-machine multi-window dirty pull: Window A on mac_mini mutates via MCP without syncing,
         # while Window B calls `pull --force` when origin/main has MacBook's commit -> zero UU markers!
         mcp_rc, _ = kkai_cli._mcp_dispatch_tool(
-            "kkai_slot",
+            "kkmemo_slot",
             {"target": "voicenotes-app", "set": ["local_window_a=active-v1.1"], "source": "antigravity"},
             mac_mini,
         )
@@ -1528,11 +1528,11 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
 
         # 1. `install --home-dir` wires `kkai-memory` into T3 Code Antigravity ACP and enables it in config.json
         self.assertEqual(kkai_cli.main(["--repo-root", str(self.tmp_dir), "install", "--home-dir", str(mock_home)]), 0)
-        t3_plugin_rule = acp_inst / "config" / "plugins" / "kkai-memory" / "rules" / "AGENTS.md"
+        t3_plugin_rule = acp_inst / "config" / "plugins" / "kkmemo" / "rules" / "AGENTS.md"
         self.assertTrue(t3_plugin_rule.exists())
         self.assertIn("T3 Code", t3_plugin_rule.read_text(encoding="utf-8"))
         t3_cfg = json.loads((acp_inst / "config" / "config.json").read_text(encoding="utf-8"))
-        self.assertTrue(t3_cfg["plugins"]["kkai-memory"]["enabled"])
+        self.assertTrue(t3_cfg["plugins"]["kkmemo"]["enabled"])
         self.assertTrue(t3_cfg["plugins"]["swarm"]["enabled"])
 
         # 2. T3 `statev2.sqlite` (multi-provider + subagent filtering) AND ACP `transcript.jsonl` wrapper stripping
@@ -1613,7 +1613,7 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
         # Enable `auto_harvest_on_sync` in config.json and run `sync --home-dir <mock_home>`
         subprocess.run(["git", "init", "-b", "main"], cwd=self.tmp_dir, check=True, capture_output=True)
         subprocess.run(["git", "config", "user.name", "Test"], cwd=self.tmp_dir, check=True)
-        subprocess.run(["git", "config", "user.email", "test@kkai.local"], cwd=self.tmp_dir, check=True)
+        subprocess.run(["git", "config", "user.email", "test@kkmemo.local"], cwd=self.tmp_dir, check=True)
         cfg_p = self.tmp_dir / "99-system" / "config.json"
         cfg_p.parent.mkdir(parents=True, exist_ok=True)
         cfg_obj = json.loads(cfg_p.read_text(encoding="utf-8")) if cfg_p.exists() else {}
@@ -1692,7 +1692,7 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
         self.assertEqual(outside_file.read_text(encoding="utf-8"), "# Outside Canary\n")
 
         mcp_bad_rc, mcp_bad_msg = kkai_cli._mcp_dispatch_tool(
-            "kkai_remember",
+            "kkmemo_remember",
             {"type": "../../evil", "scope": "dev", "title": "Bad Type", "content": "Attempt traversal"},
             self.tmp_dir,
         )
@@ -1902,6 +1902,76 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
             self.assertEqual(kkai_cli.main(["--repo-root", str(self.tmp_dir), "consolidate"]), 0)
         self.assertIn("320", comp_buf.getvalue())
         self.assertIn("Rule detail line 339", hb_path.read_text(encoding="utf-8"))
+
+        # 7. Dual-Mode Verification: Pure `kkMemo` vs Legacy `KKAI` Private Vault Compatibility
+        # (a) Public docs & fresh clones must have ZERO leftover `KKAI` or `KK-AI-Life` strings
+        for pub_rel in ("README.md", "AGENTS.md", "CLAUDE.md", ".cursorrules", ".gitignore", "99-system/ONBOARDING.md", "examples/CONTEXT.example.md"):
+            pub_txt = (Path(__file__).resolve().parents[3] / pub_rel).read_text(encoding="utf-8")
+            self.assertNotIn("KKAI", pub_txt, f"Unexpected legacy 'KKAI' in {pub_rel}")
+            self.assertNotIn("KK-AI-Life", pub_txt, f"Unexpected legacy 'KK-AI-Life' in {pub_rel}")
+
+        # (b) Upgrading a legacy private vault named `KKAI` preserves `./kkai` + `KKAI 交换区` while migrating plugins cleanly to `kkmemo`
+        legacy_vault = self.tmp_dir / "KKAI"
+        _init_v5_blank_repo(legacy_vault)
+        (legacy_vault / "kkai").write_text("#!/usr/bin/env bash\necho old\n", encoding="utf-8")
+        (legacy_vault / "kkai").chmod(0o755)
+        (legacy_vault / "99-system" / "scripts").mkdir(parents=True, exist_ok=True)
+        (legacy_vault / "99-system" / "scripts" / "kkai_cli.py").write_text("# old\n", encoding="utf-8")
+        old_wf_dir = legacy_vault / ".github" / "workflows"
+        old_wf_dir.mkdir(parents=True, exist_ok=True)
+        (old_wf_dir / "kkai-auto-compile.yml").write_text("name: old\n", encoding="utf-8")
+
+        legacy_home = Path(tempfile.mkdtemp(prefix="kkmemo_legacy_home_"))
+        self.addCleanup(shutil.rmtree, legacy_home, True)
+        (legacy_home / ".cursor" / "rules").mkdir(parents=True, exist_ok=True)
+        (legacy_home / ".cursor" / "rules" / "kkai-memory.mdc").write_text("old rule", encoding="utf-8")
+        (legacy_home / ".cursor" / "mcp.json").write_text(
+            json.dumps({"mcpServers": {"kkai-memory": {"command": "/old/kkai", "args": ["mcp"]}}}),
+            encoding="utf-8",
+        )
+        old_agy_plug = legacy_home / ".gemini" / "config" / "plugins" / "kkai-memory"
+        old_agy_plug.mkdir(parents=True, exist_ok=True)
+        (old_agy_plug / "plugin.json").write_text("{}", encoding="utf-8")
+
+        oss_root = Path(__file__).resolve().parents[3]
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(
+                kkai_cli.main(["--repo-root", str(legacy_vault), "upgrade-engine", "--from", str(oss_root)]),
+                0,
+            )
+            self.assertEqual(
+                kkai_cli.main([
+                    "--repo-root", str(legacy_vault), "install",
+                    "--home-dir", str(legacy_home),
+                    "--name", "Owner",
+                    "--github", "owner/KKAI",
+                    "--private-readme",
+                ]),
+                0,
+            )
+        self.assertTrue((legacy_vault / "kkmemo").exists())
+        self.assertTrue((legacy_vault / "kkai").exists())
+        self.assertTrue((legacy_vault / "99-system" / "scripts" / "kkai_cli.py").exists())
+        self.assertFalse((old_wf_dir / "kkai-auto-compile.yml").exists())
+        self.assertTrue((old_wf_dir / "kkmemo-auto-compile.yml").exists())
+        legacy_readme = (legacy_vault / "README.md").read_text(encoding="utf-8")
+        self.assertIn("KKAI — Owner's Private AI Unified Memory Hub", legacy_readme)
+        self.assertIn("KKAI 交换区", legacy_readme)
+        self.assertFalse((legacy_home / ".cursor" / "rules" / "kkai-memory.mdc").exists())
+        self.assertTrue((legacy_home / ".cursor" / "rules" / "kkmemo.mdc").exists())
+        cur_mcp = json.loads((legacy_home / ".cursor" / "mcp.json").read_text(encoding="utf-8"))
+        self.assertNotIn("kkai-memory", cur_mcp["mcpServers"])
+        self.assertIn("kkmemo", cur_mcp["mcpServers"])
+        self.assertFalse(old_agy_plug.exists())
+        self.assertTrue((legacy_home / ".gemini" / "config" / "plugins" / "kkmemo" / "plugin.json").exists())
+
+        # Legacy `kkai_slot` MCP call still dispatches cleanly alongside `kkmemo_slot`
+        leg_rc, _ = kkai_cli._mcp_dispatch_tool(
+            "kkai_slot",
+            {"target": "video-pipeline", "set": ["legacy_call=ok"], "source": "antigravity"},
+            self.tmp_dir,
+        )
+        self.assertEqual(leg_rc, 0)
 
 
 if __name__ == "__main__":
