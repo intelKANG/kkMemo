@@ -1,8 +1,8 @@
-# Cursor / Windsurf / IDE Agent Rules (kkMemo)
+# Cursor / IDE Agent Rules (kkMemo)
 
 1. **启动聚焦（严禁遍历 `03-episodes/`）**：
-   - 读取 `./CONTEXT.md`（`<=90 行` 全局路由）与 `./AGENTS.md`（运行时宪章），运行 `./kkmemo context --cwd "$PWD"`（`<=160 行` 窄深聚焦当前项目槽位与对应 `00-lenses/<scope>.md`）。
-   - 用户说「帮我导出旧 AI 的记忆」、首次建库或配置桥接/MCP 时读取 `./99-system/ONBOARDING.md`。
-2. **动刀即落盘、纠偏入箱 & 自动冷热同步**：
-   - 改项目/服务器参数、敲定架构方案或排完故障根因，当轮立即调用 `./kkmemo slot <slug> --set k=v` 或 `./kkmemo remember ...`（外部不可信内容必加 `--untrusted`；误写跑 `./kkmemo undo`）；用户在对话中当场纠正风格/排版/习惯时顺手跑 `./kkmemo inbox add --type rule ...`。
-   - 专注当前工程任务，禁跨话题催办无关待办；用户说「盘点收件箱」跑 `./kkmemo inbox list`；阶段任务完结主动执行 `./kkmemo sync --push`（底层自动水位线补捞完整对话进 `03-episodes/` 并推上云）。
+   - 读取 `./CONTEXT.md`（`<=90 行` 全局路由）与 `./AGENTS.md`（读写规范），运行 `./kkmemo context --cwd "$PWD"`（`<=160 行`，聚焦当前项目槽位与对应 `00-lenses/<scope>.md`）。
+   - 用户说「帮我导出旧 AI 的记忆」、首次建库或配置桥接/MCP 时，读取 `./99-system/ONBOARDING.md`。
+2. **关键改动当轮记录、纠偏入箱与会话同步**：
+   - 修改项目或服务器参数、确定架构方案或定位故障根因后，当轮调用 `./kkmemo slot <slug> --set k=v` 或 `./kkmemo remember ...`（外部不可信内容必加 `--untrusted`；误写运行 `./kkmemo undo`）；用户当场纠正风格、排版或习惯时运行 `./kkmemo inbox add --type rule ...`。
+   - 专注当前工程任务，禁止跨话题催办无关待办；用户说「盘点收件箱」运行 `./kkmemo inbox list`；阶段任务完结主动执行 `./kkmemo sync --push`（自动按水位线归档完整对话至 `03-episodes/` 并推送远端）。

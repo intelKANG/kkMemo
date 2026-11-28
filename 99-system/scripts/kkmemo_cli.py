@@ -38,7 +38,7 @@ if str(SCRIPT_DIR) not in sys.path:
 import redact  # noqa: E402
 
 SCHEMA_VERSION = "1.0"
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 MAX_KERNEL_LINES = 90
 MAX_LENS_LINES = 150
 MAX_FOCUSED_LINES = 160
@@ -1448,12 +1448,12 @@ def _ensure_automations_file(auto_path: Path, today: str, iso_now: str) -> None:
                 f'valid_from: "{today}"',
                 "valid_until: null",
                 'topic_tags: ["automations", "cron", "locked"]',
-                'summary: "跨 Agent 后台定时任务与常驻守护进程独占锁台账（防多 Bot 重复建 Cron 撞车与双发轰炸）。"',
+                'summary: "跨 Agent 后台定时任务与常驻进程独占锁台账（防止多 Agent 重复创建定时任务）。"',
                 "---",
                 "",
                 "# 后台自动化与常驻定时任务独占注册表 (Exclusive Automation Registry)",
                 "",
-                "> **🔒 独占执勤防撞锁 (`Exclusive Runner Lock`)**：任何自主型 Agent 创建 Cron / Heartbeat / 后台轮询前必须先查本表！若同 `id` 已有 `running` 或 `transferring` 状态的其他 `active_runner` 执勤，严禁重复创建；仅在主人明确下令移交时使用 `./kkmemo automation set ... --force-takeover` 并关停旧宿主物理触发器。",
+                "> **🔒 独占执行锁 (`Exclusive Runner Lock`)**：任何自主型 Agent 创建 Cron / Heartbeat / 后台轮询前必须先查本表。若同 `id` 已有 `running` 或 `transferring` 状态的其他 `active_runner` 执勤，严禁重复创建；仅在用户明确要求移交时使用 `./kkmemo automation set ... --force-takeover` 并停用旧宿主触发器。",
                 "",
                 "## 1. 活跃与已登记自动化任务表 (Registered Automations)",
                 "",
@@ -1906,7 +1906,7 @@ def compile_hot_context(
             pb_cap: int,
             ent_cap: int,
         ) -> List[str]:
-            lens_label = f"{scope} [Auto-Mitosis 派生专题]" if is_mitosis else scope
+            lens_label = f"{scope} [自动派生专题]" if is_mitosis else scope
             ll: List[str] = [
                 "---",
                 f'id: "lens-{scope}"',
@@ -1952,7 +1952,7 @@ def compile_hot_context(
                 ll.append("")
 
             if s_active_proj or s_dormant_proj:
-                ll.append("## 3. 本域项目 360° 槽位档案 (`01-state/projects/`)")
+                ll.append("## 3. 本域活跃项目与事实槽位 (`01-state/projects/`)")
                 shown_proj_total = proj_detail_cap + proj_list_cap
                 for idx_p, proj in enumerate(s_active_proj[:shown_proj_total]):
                     rel_link = f"../{proj['path']}"
@@ -2136,7 +2136,7 @@ def compile_hot_context(
             "",
             "# kkMemo — 全局认知路由内核 (Global Kernel)",
             "",
-            f"> 🟢 工具型读本文件与 [`./AGENTS.md`](./AGENTS.md)（跑 `./kkmemo context --cwd \"$PWD\"`）；自主管家读 {steward_ref}；对话参谋（ChatGPT/Claude Web）一跳直读 {advisor_ref}（严禁遍历 `03-episodes/`）。",
+            f"> 🟢 工具型读本文件与 [`./AGENTS.md`](./AGENTS.md)（运行 `./kkmemo context --cwd \"$PWD\"`）；自主管家读 {steward_ref}；对话参谋（如 ChatGPT 网页端）直读 {advisor_ref}（严禁遍历 `03-episodes/`）。",
             "- **实时水位**: "
             f"State `{stats['counts_by_layer'].get('STATE', 0)}` | "
             f"Playbooks `{stats['counts_by_layer'].get('PLAYBOOK', 0)}` | "
@@ -2510,7 +2510,7 @@ def _build_advisor_panorama_lines(
             "",
             "# kkMemo 对话参谋全景视图 (`00-lenses/advisor.md`)",
             "",
-            f"> 🌐 面向对话/参谋型 AI（ChatGPT / Claude 网页与移动端）一跳零噪音全景 | 本地日历基准: `{today}` | 读写宪章: [`../AGENTS.md`](../AGENTS.md)",
+            f"> 🌐 面向对话/参谋型 AI（如 ChatGPT / Claude 网页与移动端）全景视图 | 本地日历基准: `{today}` | 读写规范: [`../AGENTS.md`](../AGENTS.md)",
         ]
         if away_windows:
             for aw in away_windows[:3]:
@@ -2553,7 +2553,7 @@ def _build_advisor_panorama_lines(
         al.append("")
 
         # 3. Cross-Domain Active Projects Panorama
-        al.append("## 3. 全领域活跃项目版图一屏总览 (01-state/projects/)")
+        al.append("## 3. 跨领域活跃项目总览 (01-state/projects/)")
         if active_projects:
             for p in active_projects[:proj_cap]:
                 clean_slots = [
@@ -2571,7 +2571,7 @@ def _build_advisor_panorama_lines(
         al.append("")
 
         # 4. Playbooks, Decision Principles & SOP Essence
-        al.append("## 4. 长期方法论、决策原则与偏好 SOP 精华 (02-playbooks/)")
+        al.append("## 4. 任务手册、决策原则与操作规范 (02-playbooks/)")
         if active_playbooks:
             for pb in active_playbooks[:pb_cap]:
                 al.append(
@@ -2581,9 +2581,9 @@ def _build_advisor_panorama_lines(
                     al.append(f"  - {bl[:95]}")
             if len(active_playbooks) > pb_cap:
                 rem_pb = ", ".join(f"`{pb['slug']}`" for pb in active_playbooks[pb_cap:])
-                al.append(f"- **更多方法论与决策 ({len(active_playbooks) - pb_cap})**: {rem_pb}")
+                al.append(f"- **更多任务手册与决策 ({len(active_playbooks) - pb_cap})**: {rem_pb}")
         else:
-            al.append("- *(暂无沉淀的方法论与 SOP)*")
+            al.append("- *(暂无已记录的任务手册与规范)*")
         al.append("")
 
         al.append(
@@ -6417,87 +6417,87 @@ def _render_private_readme(
     onboarding_path = f"{vault_parent}/99-system/ONBOARDING.md"
     rendered = f"""# {hub_brand} — {display_name}'s Private AI Unified Memory Hub
 
-> 🤖 **AI Agent 三模态自适应启动路由（请先读这里）**：
-> 1. **桌面工具型 (`interactive`：Codex / Claude Code / Cursor / Antigravity / T3 Code)**：读 [`./CONTEXT.md`](./CONTEXT.md)（`<=90 行`）与 [`./AGENTS.md`](./AGENTS.md)，运行 `./kkmemo context --cwd "$PWD"`（`<=160 行`）。**动刀即落盘，严禁遍历 `03-episodes/`**！
-> 2. **自主管家型 (`autonomous`：常驻 Bot / OpenClaw / Muse / Manus 等)**：读取 `00-lenses/steward.md`（若新库为空则读 [`./CONTEXT.md`](./CONTEXT.md)；或运行 `./kkmemo context --mode autonomous --agent <name>`，`<=240 行`）；定时心跳仅跑 `./kkmemo context --mode cron --agent <name>`（`<=50 行`）。
-> 3. **云端参谋型 (`connector`：ChatGPT / Claude 网页与手机端 GitHub 插件)**：无本地终端跑 `./kkmemo`；启动**一跳直读 `00-lenses/advisor.md`**（`<=180 行` 零 Cron 噪音全貌；若新库为空则读 [`./CONTEXT.md`](./CONTEXT.md)）与 [`./AGENTS.md`](./AGENTS.md)，修改 `01-state/` 必先读全文再增量 Commit（交云端 GitHub Actions 自动脱敏重编透镜，严禁手改派生文件！）。
-> 4. **首次初始化建库 / Deploy Key / 云插件与 MCP 配置**：请阅读 [`./99-system/ONBOARDING.md`](./99-system/ONBOARDING.md)。
+> 🤖 **AI Agent 角色启动路由（请先读本段）**：
+> 1. **桌面工具型 (`interactive`，如 Claude Code / Cursor)**：读取 [`./CONTEXT.md`](./CONTEXT.md)（`<=90 行`）与 [`./AGENTS.md`](./AGENTS.md)，运行 `./kkmemo context --cwd "$PWD"`（`<=160 行`）。**关键改动当轮记录，严禁遍历 `03-episodes/`**。
+> 2. **自主管家型 (`autonomous`，如 OpenClaw / 常驻 Bot)**：读取 `00-lenses/steward.md`（若空仓则读 [`./CONTEXT.md`](./CONTEXT.md)；或运行 `./kkmemo context --mode autonomous --agent <name>`，`<=240 行`）；定时心跳仅运行 `./kkmemo context --mode cron --agent <name>`（`<=50 行`）。
+> 3. **云端插件型 (`connector`，如 ChatGPT / Claude 网页与移动端)**：无本地终端；启动直读 `00-lenses/advisor.md`（`<=180 行` 参谋全景；若空仓则读 [`./CONTEXT.md`](./CONTEXT.md)）与 [`./AGENTS.md`](./AGENTS.md)，修改 `01-state/` 前先读全文再增量提交 Commit（由 GitHub Actions 自动脱敏并重编视图，禁止手改派生文件）。
+> 4. **首次建库、Deploy Key、云端桥接与 MCP 配置**：见 [`./99-system/ONBOARDING.md`](./99-system/ONBOARDING.md)。
 
 ---
 
-## 👤 {display_name} 的日常操作速查卡
+## {display_name} 的日常使用速查
 
-### 1. 日常只需这 5 句大白话（无需背任何命令）
-1. 📖 **“读下记忆 / 接着上次做”** — 自动拉取最新进度并对齐当前项目参数，换软件零断档
-2. 📌 **“你记住 XX / 记一下 XX”** — 立即将你的偏好、结论或配置写入共享真值库
-3. 📬 **“盘点一下收件箱”** — 列出平时顺手攒下的纠偏与待审规则，回复序号一键并入专项手册或丢弃
-4. 🔍 **“查一下之前关于 XX 的记忆”** — 跨全平台历史对话与知识手册秒级检索过往方案
-5. 🏁 **“收工 / 同步一下记忆”** — 自动将本机完整对话无损脱敏归入冷库并推送云端
+### 1. 常用对话指令
+1. **“读下记忆，接着上次做”** — 拉取最新进度并对齐当前项目参数
+2. **“你记住：……”** — 将偏好、结论或配置写入共享状态库
+3. **“盘点一下收件箱”** — 列出暂存的纠偏与待确认规则，按序号并入任务手册或移除
+4. **“查一下之前关于……的记忆”** — 跨历史会话与任务手册检索过往方案
+5. **“收工 / 同步一下记忆”** — 将本机完整对话脱敏归档至 `03-episodes/` 并推送远端
 
 ---
 
-### 2. 全场景新 AI 接入 & 旧记忆搬家提示词（直接复制）
+### 2. 新客户端接入与旧记忆导出提示词（直接复制）
 
-#### 场景 A：连接桌面终端与 IDE Agent（Codex / Claude Code / Cursor / Antigravity / T3 Code）
+#### 场景 A：接入桌面终端与 IDE Agent（如 Claude Code / Cursor）
 ```text
 请接入我的个人 AI 统一记忆库（GitHub 私仓：{repo_slug}）：
-1. 若本机尚无仓库，请执行 `mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Documents/kkMemo && ./kkmemo install`（云端服务器沙箱如需跳过历史冷库内容块，可按仓内 `99-system/ONBOARDING.md` 第 2.B 节使用稀疏检出）。
+1. 若本机尚无仓库，请执行 `mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Documents/kkMemo && ./kkmemo install`（云端容器如需跳过历史归档正文，可按仓内 `99-system/ONBOARDING.md` 第 2.B 节使用稀疏检出）。
 2. 若本机已有 `~/Documents/kkMemo`，请运行 `cd ~/Documents/kkMemo && ./kkmemo pull --smart && ./kkmemo context --cwd "$PWD"`。
-3. 严禁遍历读取 `03-episodes/`！只读 `CONTEXT.md` 与 `AGENTS.md`，改参数/定方案当轮即调 `slot`/`remember` 落盘，阶段完结主动 `sync --push`。
+3. 严禁遍历读取 `03-episodes/`；读取 `CONTEXT.md` 与 `AGENTS.md`，修改参数或确定方案后当轮调用 `slot`/`remember` 记录，阶段任务完结执行 `sync --push`。
 ```
 
-#### 场景 B：连接 7×24 自主管家型 Agent（Muse / OpenClaw / Manus / Telegram & Feishu Bot）
+#### 场景 B：接入常驻管家型 Agent（如 OpenClaw / Muse）
 ```text
-请以自主管家身份接入我的个人统一记忆私仓 `{repo_slug}`，并将你现有的积累自主入库：
-1. 权限与路径检测（严禁因未登录直接报错拒绝）：若当前在本机且已有 `~/Documents/kkMemo` 则直接使用；若在云端/新环境无访问权限，请先主动连接我的 GitHub 账号并弹出登录授权界面（若环境不支持网页授权弹窗，再生成专用 SSH 公钥发我添加 Deploy Key），等我完成登录授权后再继续。
-2. 授权通畅后克隆仓库（可用稀疏检出跳过 `03-episodes` 内容块，切勿加 `--depth 1`），第一时间完整阅读仓内的 `AGENTS.md` 与 `99-system/ONBOARDING.md`。
-3. 严格按仓内「自主管家接入规范」完成持久化挂载与入职签到（100% 保留你原有的原生记忆系统不变，双轨共生），并按 `ONBOARDING.md` 准入分流规范将你的历史积累与在跑后台任务提纯入库并执行 `./kkmemo sync --push`。
+请以自主管家身份接入我的个人统一记忆私仓 `{repo_slug}`，并将现有积累整理入库：
+1. 权限与路径检测：若本机已有 `~/Documents/kkMemo` 则直接使用；若在云端或新环境尚无权限，请先连接 GitHub 账号发起授权（若环境不支持网页授权，再生成专用 SSH 公钥发我添加 Deploy Key），完成授权后再继续。
+2. 克隆仓库（可用稀疏检出跳过 `03-episodes` 正文，勿加 `--depth 1`），阅读仓内 `AGENTS.md` 与 `99-system/ONBOARDING.md`。
+3. 按仓内规范完成持久化挂载与签到登记（保留你原有的本地短期记忆不变，双轨并行），将历史积累与在跑后台任务整理入库并执行 `./kkmemo sync --push`。
 ```
 
-#### 场景 C：接入 ChatGPT / Claude 网页与手机端（双路径：GitHub 直连 或 Notion 交换区桥接）
-1. **路径一（GitHub 连接器直连）**：在连接 GitHub 插件时选择 `Only select repositories` -> **仅勾选 `{repo_slug}`**，然后将下方指令粘贴到自定义指令（ChatGPT `Personalization -> Custom Instructions`，或 Claude `Settings -> Profile` / `Project Instructions`，粘贴一次永久免改）：
+#### 场景 C：接入 ChatGPT / Claude 网页与移动端（GitHub 直连或 Notion 交换区）
+1. **路径一（GitHub 连接器直连）**：授权 GitHub 插件时选择 `Only select repositories` -> **仅勾选 `{repo_slug}`**，随后将下方指令粘贴至自定义指令（ChatGPT `Personalization -> Custom Instructions`，或 Claude `Settings -> Profile` / `Project Instructions`）：
 ```text
 我的跨 AI 统一长期记忆库位于 GitHub 私有仓库 `{repo_slug}`（你已连接 GitHub 插件）。
-1. 闲聊与纯客观常识豁免：纯寒暄测试、纯文本翻译或与我个人背景完全无关的通用百科常识直接回复，不读取仓库。
-2. 按工具可用性自适应加载（兼容手机端聊天模式无插件场景）：
-   - **若当前会话已挂载 GitHub 工具（如工作模式/网页端）**：凡涉及与“我”个人相关的事项、背景偏好或我说“读下记忆”时（同一会话仅首次加载一次），直接读取仓内 `00-lenses/advisor.md`（若空仓则读 `CONTEXT.md`）与 `AGENTS.md`（深挖单域细节再点读 `00-lenses/<scope>.md`，严禁遍历 `03-episodes/`）。一切读写规则以仓内最新 `AGENTS.md` 为准；
-   - **若当前会话未挂载 GitHub 工具（如手机端普通聊天模式）**：严禁报错抱怨“连不上 GitHub”打断对话！请静默降级使用你自带的原生记忆正常回答；仅当我明确点名要求“读写 kkMemo 仓库”时，简短提示我切换至【工作模式】或网页端。
-3. 云端写回：在具备 GitHub 写权限的模式下，当我说“你记住…”或敲定重要方案/参数变更时，严格遵循仓内 `AGENTS.md` 规范——严禁自创目录或手改 `CONTEXT.md`/`00-lenses/**`/`99-system/**` 派生文件；改 `01-state/` 文件前必先读取最新全文再增量修改（绝不覆盖其他 AI 的记录），或新建标准 `02-playbooks/<slug>.md` 直接提交 Commit（云端 Actions 自动脱敏重编）；无写权限模式下仅输出精简摘要或提醒切工作模式，绝不伪造写回成功。
+1. 闲聊与通用常识豁免：纯寒暄测试、文本翻译或与我个人背景无关的公共常识直接回复，不读取仓库。
+2. 按工具可用性自适应加载（兼容移动端聊天模式无插件场景）：
+   - **若当前会话已挂载 GitHub 工具（如工作模式或网页端）**：凡涉及与“我”个人相关的事项、背景偏好或我说“读下记忆”时（同一会话仅首次加载一次），直接读取仓内 `00-lenses/advisor.md`（若空仓则读 `CONTEXT.md`）与 `AGENTS.md`（深挖单域细节再点读 `00-lenses/<scope>.md`，严禁遍历 `03-episodes/`）。读写规则以仓内最新 `AGENTS.md` 为准；
+   - **若当前会话未挂载 GitHub 工具（如移动端普通聊天模式）**：请勿报错提示“连不上 GitHub”打断对话，直接降级使用自带原生记忆正常回答；仅当我明确要求“读写 kkMemo 仓库”时，简短提示切换至工作模式或网页端。
+3. 云端写回：在具备 GitHub 写权限的模式下，当我说“你记住…”或确定方案与参数变更时，遵循仓内 `AGENTS.md` 规范——禁止自建目录或手改 `CONTEXT.md`/`00-lenses/**`/`99-system/**` 派生文件；修改 `01-state/` 文件前先读取最新全文再增量编辑（不覆盖其他工具记录），或新建 `02-playbooks/<slug>.md` 直接提交 Commit（由 GitHub Actions 自动脱敏重编）；无写权限时仅输出摘要或提示切换模式，切勿伪造写回结果。
 ```
-2. **首次接入一句话签到提示词（发给已连接 GitHub 插件的网页端 AI）**：
+2. **首次接入签到提示词（发给已连接 GitHub 插件的网页端 AI）**：
 ```text
 请通过 GitHub 插件读取我私有仓库 `{repo_slug}` 的 `00-lenses/advisor.md`（若为空仓则读 `CONTEXT.md`）、`AGENTS.md` 与 `01-state/entities.md`，在 `Connected Agents` 实体槽位中增量登记你的入口（保留原有全部槽位不覆盖）并提交 Commit，完成后向我汇报当前活跃事项概况。
 ```
-3. **路径二（Notion 双向交换区桥接 —— 若消费版 ChatGPT 的内置 GitHub 连接器对私仓返回空）**：
-   - 在 Notion 私人顶层建 **`kkMemo 交换区`** 及子页 **`kkMemo 参谋全景`**（存放 `00-lenses/advisor.md` 正文）与 **`kkMemo 收件箱`**（存放增量待归档条目）；
-   - **同步方式任选其一**：① 有 24/7 常驻管家时交管家每日自动双向同步；② **无常驻管家时**，随时对挂载了 Notion MCP 的桌面 AI（Cursor / Claude Code / Antigravity / T3 Code）说一句「同步一下 Notion 交换区」即可按需收割与刷新！
+3. **路径二（Notion 双向交换区桥接 —— 适用于消费版 ChatGPT 内置 GitHub 连接器无法读取私仓时）**：
+   - 在 Notion 私人顶层新建 **`kkMemo 交换区`** 及子页面 **`kkMemo 参谋全景`**（存放 `00-lenses/advisor.md` 正文）与 **`kkMemo 收件箱`**（存放待归档条目）；
+   - **同步方式任选其一**：① 有常驻管家时由管家每日自动双向同步；② **无常驻管家时**，对挂载了 Notion MCP 的桌面 AI（如 Cursor 或 Claude Code）说「同步一下 Notion 交换区」即可按需归档与刷新。
    - 在自定义指令中填入：
 ```text
 我已为你连接 Notion，其中「kkMemo 交换区」是我的跨 AI 统一长期记忆中转站：
-1. 纯寒暄、纯文本翻译或与我个人完全无关的通用常识直接秒回，无需调用 Notion。
-2. 凡涉及与“我”个人相关的任何事项、需要结合我背景或偏好的讨论，或我说“读下记忆”时（同一会话仅首次读取一次），先去 Notion 读取「kkMemo 交换区」下的《kkMemo 参谋全景》，对齐我的最新近况、项目与偏好后再回答，不要凭旧印象猜测实时状态。
-3. 当我说“记一下…”或我们在对话中敲定了新的决策、偏好更正、项目进展或待办事项时，把精炼结论（标上当天日期，绝不含密码、密钥或卡号）追加写入「kkMemo 交换区」下的《kkMemo 收件箱》，不要覆盖已有内容，也不要修改《kkMemo 参谋全景》。
+1. 纯寒暄、文本翻译或与我个人无关的通用常识直接回复，无需调用 Notion。
+2. 凡涉及与“我”个人相关的事项、需要结合我背景或偏好的讨论，或我说“读下记忆”时（同一会话仅首次读取一次），先去 Notion 读取「kkMemo 交换区」下的《kkMemo 参谋全景》，对齐最新近况、项目与偏好后再回答，不要凭旧印象猜测当前状态。
+3. 当我说“记一下…”或在对话中确定了新决策、偏好更正、项目进展或待办事项时，将精炼结论（标上当天日期，不含密码、密钥或卡号）追加写入「kkMemo 交换区」下的《kkMemo 收件箱》，不要覆盖已有内容，也不要修改《kkMemo 参谋全景》。
 ```
 
-#### 场景 D：让旧 AI 吐出历史浓缩记忆基线（初始化搬家）
-1. **第一步 — 复制发给曾长期聊天的网页端老 AI（如 ChatGPT / Claude / DeepSeek / Gemini）**：
+#### 场景 D：导出旧 AI 历史记忆基线（初始化迁移）
+1. **第一步 — 发给曾长期使用的网页端 AI（如 ChatGPT 或 Claude）**：
 ```text
-我正在迁移到一套个人跨 AI 统一记忆库（kkMemo）。请你回顾你所掌握的关于我的全部历史记忆与过往对话，剔除一次性闲聊与过期琐事（严禁输出任何明文密码/API Key），按以下 4 类提纯整理成一份结构化 Markdown 记忆基线清单发给我：
+我正在迁移到一套个人跨 AI 统一记忆库（kkMemo）。请你回顾你所掌握的关于我的全部历史记忆与过往对话，剔除一次性闲聊与过期琐事（严禁输出任何明文密码/API Key），按以下 4 类整理成一份结构化 Markdown 记忆基线清单发给我：
 1. 【全局画像与协作偏好】：我的职业/技术背景、沟通与输出风格硬性偏好、长期目标；
 2. 【跨月持续项目】：正在推进或长期维护的项目名称、所属领域（dev/ops/work/wealth/creator/learning/health/life）、核心技术栈/关键参数槽位与当前进展；
 3. 【设备与基础设施实体】：常用设备/服务器/NAS 代号、职责分工与运维红线（敏感凭据一律用占位符代替）；
-4. 【长期经验与决策法则（Playbooks/ADR）】：踩坑排障根因、重要研究或业务结论、架构选型原则、固定工作流 SOP。
+4. 【长期经验与任务手册（Playbooks/ADR）】：踩坑排障根因、重要研究或业务结论、架构选型原则、固定工作流 SOP。
 ```
-2. **第二步 — 将老 AI 输出的清单发给已打通 kkMemo 的本地或云插件 AI（若有 ChatGPT 官方 `.zip` 导出包也可直接跑 `./kkmemo harvest --chatgpt <export.zip>`）**：
+2. **第二步 — 将导出的清单发给已接入 kkMemo 的客户端（若有 ChatGPT 官方 `.zip` 导出包也可直接运行 `./kkmemo harvest --chatgpt <export.zip>`）**：
 ```text
-以下是我从旧 AI 导出的历史浓缩记忆基线。请先阅读 `{onboarding_path}` 第 1 节建库规范，帮我按仓内最新四分区规范做去重与准入核对（先列出拟写入清单供我确认，确认后通过 `./kkmemo remember` / `./kkmemo slot` 入库并执行 `./kkmemo sync --push`）：
+以下是我从旧 AI 导出的历史记忆基线。请先阅读 `{onboarding_path}` 第 1 节建库规范，按四分区结构做去重与准入核对（先列出拟写入清单供我确认，确认后通过 `./kkmemo remember` / `./kkmemo slot` 入库并执行 `./kkmemo sync --push`）：
 
-<在此粘贴老 AI 输出的浓缩记忆基线>
+<在此粘贴旧 AI 输出的记忆基线清单>
 ```
 
 ---
 
-### 3. MCP Server 配置（12 工具零外部依赖 Stdio 模式）
+### 3. MCP Server 配置（12 工具标准库 Stdio 模式）
 ```json
 {{
   "mcpServers": {{
@@ -6511,12 +6511,12 @@ def _render_private_readme(
 
 ---
 
-### 4. 新电脑挂载 & 引擎升级
+### 4. 新设备挂载与引擎升级
 ```bash
-# 另一台电脑一键挂载
+# 新设备挂载
 mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Documents/kkMemo && ./kkmemo install
 
-# 从上游模板升级引擎（不触碰 01~04 个人记忆数据、个人配置与本 README）
+# 从上游模板升级引擎（同步脚本与 docs/，不触碰 01~04 个人记忆数据、个人配置与本 README）
 ./kkmemo upgrade-engine --from <path-to-kkMemo>
 ```
 """
@@ -6536,10 +6536,10 @@ def _render_codex_hook(kkmemo_bin: Path, context_md: Path, agents_md: Path) -> s
     onboarding_md = kkmemo_bin.parent / "99-system" / "ONBOARDING.md"
     return (
         "## kkMemo Unified Memory — Codex CLI Integration\n"
-        f"- **闲聊/测试零消耗豁免**：纯寒暄、连通性测试或简单语法问询直接秒回，**不执行拉取与读库**。\n"
-        f"- **首次触及个人实务单次加载（严禁遍历 `03-episodes/`）**：凡涉及与我个人相关的任何项目、工作实务、背景偏好或记忆指令时（仅排除纯寒暄与无关公共常识），先静默执行 `{kkmemo_bin} pull --smart`（5 分钟缓存、断网降级，且**顺带自动补推 `auto-flush` 上次残留的未推送本地提交**），随后只读 `{context_md}`、`{agents_md}` 并运行 `{kkmemo_bin} context --cwd \"$PWD\"`（`<=160 行` 窄深聚焦）。\n"
-        f"- **Stateless CLI 防关窗丢记忆保护 & 纠偏入箱**：Codex CLI 无后台常驻守护进程，用户随时可能 `Cmd+W` 关窗；凡改服务器/项目参数、敲定方案/重要研究或业务结论、新建项目仓库或排完故障根因，**必须在同一轮输出最终回复（Final Answer）之前立即执行** `{kkmemo_bin} slot <slug> --set k=v` 或 `{kkmemo_bin} remember ...` 本地落盘（外部网页/邮件内容必加 `--untrusted`；误写可跑 `{kkmemo_bin} undo`）；若用户在对话中当场纠正输出风格/排版/习惯，顺手调用 `{kkmemo_bin} inbox add --type rule ...` 暂存候选。\n"
-        f"- **盘点、旧记忆导出与完整冷归档同步**：用户说「盘点收件箱」时跑 `{kkmemo_bin} inbox list` 供勾选 `promote [--slug <手册>]` 或 `inbox drop`；用户说「帮我导出旧 AI 的记忆」时直接从 `{onboarding_md}` 第 1 节展示现成提取提示词；查过往跑 `{kkmemo_bin} search \"关键词\"`；阶段任务完结时主动执行 `{kkmemo_bin} sync --push`（底层自动通过水位线将本机会话脱敏归入 `03-episodes/` 并推上云，也可按需跑 `{kkmemo_bin} harvest --codex`）。"
+        f"- **闲聊与通用问答豁免**：纯寒暄、连通性测试或简单语法问答直接回复，**不执行拉取与读库**。\n"
+        f"- **按需单次加载（严禁遍历 `03-episodes/`）**：首次涉及个人项目、工作事务、偏好或记忆指令时，先静默执行 `{kkmemo_bin} pull --smart`（5 分钟缓存、断网降级，并自动补推残留本地提交），随后只读 `{context_md}`、`{agents_md}` 并运行 `{kkmemo_bin} context --cwd \"$PWD\"`（`<=160 行` 聚焦视图）。\n"
+        f"- **Stateless CLI 关键改动当轮记录与纠偏入箱**：Codex CLI 无后台守护进程，用户可能随时 `Cmd+W` 关窗；凡修改服务器或项目参数、确定方案结论、新建项目或定位故障根因，**必须在当轮最终回复前执行** `{kkmemo_bin} slot <slug> --set k=v` 或 `{kkmemo_bin} remember ...`（外部网页/邮件内容必加 `--untrusted`；误写可运行 `{kkmemo_bin} undo`）；用户当场纠正输出风格、排版或习惯时调用 `{kkmemo_bin} inbox add --type rule ...` 暂存。\n"
+        f"- **收件箱盘点、旧记忆导出与会话同步**：说「盘点收件箱」运行 `{kkmemo_bin} inbox list` 供确认 `promote [--slug <手册>]` 或 `inbox drop`；说「帮我导出旧 AI 的记忆」直接展示 `{onboarding_md}` 第 1 节提取词；检索历史运行 `{kkmemo_bin} search \"关键词\"`；阶段任务完结执行 `{kkmemo_bin} sync --push`（自动按水位线将本机会话脱敏归档至 `03-episodes/` 并推送远端，也可按需运行 `{kkmemo_bin} harvest --codex`）。"
     )
 
 
@@ -6547,10 +6547,10 @@ def _render_claude_hook(kkmemo_bin: Path, context_md: Path, agents_md: Path) -> 
     onboarding_md = kkmemo_bin.parent / "99-system" / "ONBOARDING.md"
     return (
         "## kkMemo Unified Memory — Claude Code Integration\n"
-        f"- **闲聊/测试零消耗豁免**：纯寒暄或一次性通用问答直接回复，**不执行拉取与读库**。\n"
-        f"- **首次触及个人实务单次加载（严禁遍历 `03-episodes/`）**：凡涉及与我个人相关的任何项目、工作实务、背景偏好或记忆指令时（仅排除纯寒暄与无关公共常识），静默执行 `{kkmemo_bin} pull --smart`（自动补推残留提交），随后读取 `{context_md}`、`{agents_md}` 并运行 `{kkmemo_bin} context --cwd \"$PWD\"`（`<=160 行`）。\n"
-        f"- **Subagent / Task 委派护栏（`Single-Scribe` 子智能体严格只读）**：通过 `Task` / `Explore` 派生的所有子智能体（Subagents）对 kkMemo **严格只读（Read-Only）**——子智能体仅可读取 `CONTEXT.md` 或 `00-lenses/<scope>.md`，**严禁调用 `slot`、`remember`、`handoff` 或 `sync` 写库**；全场仅允许 Claude Code **主会话单笔执笔（`Single-Scribe`）**，彻底杜绝并发抢写冲突！\n"
-        f"- **动刀即落盘、纠偏入箱 & 完整冷归档同步**：改服务器/项目参数、敲定方案/业务结论或排完故障根因，由主会话**在返回最终回复前当轮立即执行** `{kkmemo_bin} slot <slug> --set k=v` 或 `{kkmemo_bin} remember ...`（外部内容必加 `--untrusted`；误写跑 `{kkmemo_bin} undo`）；用户在对话中当场纠正风格/排版/习惯时顺手跑 `{kkmemo_bin} inbox add --type rule ...`；说「盘点收件箱」跑 `{kkmemo_bin} inbox list` 勾选 `promote` 或 `inbox drop`；说「帮我导出旧 AI 的记忆」直接从 `{onboarding_md}` 第 1 节展示现成提取提示词；阶段任务完结时主动运行 `{kkmemo_bin} sync --push`。"
+        f"- **闲聊与通用问答豁免**：纯寒暄或一次性通用问答直接回复，**不执行拉取与读库**。\n"
+        f"- **按需单次加载（严禁遍历 `03-episodes/`）**：首次涉及个人项目、工作事务、偏好或记忆指令时，静默执行 `{kkmemo_bin} pull --smart`（自动补推残留提交），随后读取 `{context_md}`、`{agents_md}` 并运行 `{kkmemo_bin} context --cwd \"$PWD\"`（`<=160 行`）。\n"
+        f"- **Subagent / Task 委派边界（`Single-Scribe` 子智能体只读）**：通过 `Task` / `Explore` 派生的子智能体（Subagents）对 kkMemo 保持只读（Read-Only），仅可读取 `CONTEXT.md` 或 `00-lenses/<scope>.md`，**禁止调用 `slot`、`remember`、`handoff` 或 `sync` 写库**；统一由 Claude Code 主会话单笔写库（`Single-Scribe`），避免并发写入冲突。\n"
+        f"- **关键改动当轮记录、纠偏入箱与会话同步**：修改服务器或项目参数、确定方案结论或定位故障根因后，由主会话**在返回最终回复前当轮执行** `{kkmemo_bin} slot <slug> --set k=v` 或 `{kkmemo_bin} remember ...`（外部内容必加 `--untrusted`；误写运行 `{kkmemo_bin} undo`）；用户当场纠正风格、排版或习惯时运行 `{kkmemo_bin} inbox add --type rule ...`；说「盘点收件箱」运行 `{kkmemo_bin} inbox list` 确认 `promote` 或 `inbox drop`；说「帮我导出旧 AI 的记忆」直接展示 `{onboarding_md}` 第 1 节提取词；阶段任务完结主动运行 `{kkmemo_bin} sync --push`。"
     )
 
 
@@ -6558,10 +6558,10 @@ def _render_dsh_hook(kkmemo_bin: Path, context_md: Path, agents_md: Path) -> str
     onboarding_md = kkmemo_bin.parent / "99-system" / "ONBOARDING.md"
     return (
         "## kkMemo Unified Memory — DeepSeek Harness (`dsh`) Integration\n"
-        f"- **闲聊/测试零消耗豁免**：纯寒暄、连通性测试或通用常识问询直接秒回，**不拉取不读库**。\n"
-        f"- **按需单次加载（严禁遍历 `03-episodes/`）**：首次触及实务时执行 `{kkmemo_bin} pull --smart`，读取 `{context_md}`、`{agents_md}` 及对应域透镜 `00-lenses/<scope>.md`（或跑 `{kkmemo_bin} context --cwd \"$PWD\"`）。\n"
-        f"- **多 Bot 群聊辩论 `Single-Scribe` 单笔执笔铁律**：在多 Bot 聊天室/讨论组中，所有参谋/辩手角色（Advisor / Debater Bots）**仅只读 `CONTEXT.md` 与 `00-lenses/<scope>.md`，严禁写库**；**仅由房间主控/总结角色（Room Lead / Summarizer）在用户最终拍板后统一调用** `{kkmemo_bin} slot` / `{kkmemo_bin} remember` 落盘（外部内容必加 `--untrusted`；用户当场纠偏则跑 `{kkmemo_bin} inbox add`）。\n"
-        f"- **盘点、检索与完整冷归档同步**：说「盘点收件箱」跑 `{kkmemo_bin} inbox list`；说「帮我导出旧 AI 的记忆」从 `{onboarding_md}` 第 1 节展示提取词；查历史跑 `{kkmemo_bin} search \"关键词\"`；阶段任务完结时统一执行 `{kkmemo_bin} sync --push`（也可跑 `{kkmemo_bin} harvest --dsh`）。"
+        f"- **闲聊与通用问答豁免**：纯寒暄、连通性测试或通用常识问答直接回复，**不拉取不读库**。\n"
+        f"- **按需单次加载（严禁遍历 `03-episodes/`）**：首次涉及个人事务时执行 `{kkmemo_bin} pull --smart`，读取 `{context_md}`、`{agents_md}` 及对应域透镜 `00-lenses/<scope>.md`（或运行 `{kkmemo_bin} context --cwd \"$PWD\"`）。\n"
+        f"- **多 Bot 群聊 `Single-Scribe` 单笔写入规则**：在多 Bot 讨论组中，参谋或辩手角色（Advisor / Debater Bots）**仅只读 `CONTEXT.md` 与 `00-lenses/<scope>.md`，禁止写库**；仅由房间主控或总结角色（Room Lead / Summarizer）在用户确认后调用 `{kkmemo_bin} slot` / `{kkmemo_bin} remember` 记录（外部内容必加 `--untrusted`；当场纠偏运行 `{kkmemo_bin} inbox add`）。\n"
+        f"- **盘点、检索与会话同步**：说「盘点收件箱」运行 `{kkmemo_bin} inbox list`；说「帮我导出旧 AI 的记忆」展示 `{onboarding_md}` 第 1 节提取词；检索历史运行 `{kkmemo_bin} search \"关键词\"`；阶段任务完结执行 `{kkmemo_bin} sync --push`（也可运行 `{kkmemo_bin} harvest --dsh`）。"
     )
 
 
@@ -6569,11 +6569,11 @@ def _render_antigravity_rule(kkmemo_bin: Path, context_md: Path, agents_md: Path
     onboarding_md = kkmemo_bin.parent / "99-system" / "ONBOARDING.md"
     return (
         "## kkMemo Unified Memory — Google Antigravity & T3 Code Native Plugin Rule\n"
-        f"- **闲聊/测试零消耗豁免**：纯寒暄、连通性测试或一次性简单常识问询直接秒回，**不执行拉取与读库**。\n"
-        f"- **原生 `kkmemo` MCP + CLI 双通道协同（严禁遍历 `03-episodes/`）**：你同时拥有原生 `kkmemo` MCP 工具集（`kkmemo_context`、`kkmemo_slot`、`kkmemo_remember`、`kkmemo_automation`、`kkmemo_task`、`kkmemo_search`、`kkmemo_pulse`、`kkmemo_handoff`、`kkmemo_inbox_add`、`kkmemo_promote`、`kkmemo_supersede`、`kkmemo_log_session`）与终端 CLI（`{kkmemo_bin} pull --smart` / `{kkmemo_bin} sync --push`）。凡涉及与我个人相关的任何事项、工作实务、背景偏好或记忆指令时（仅排除纯寒暄与无关公共常识），先静默执行 `{kkmemo_bin} pull --smart`（5 分钟缓存 + 自动补推残留提交），随后调用 `kkmemo_context`（传 `cwd`）或只读 `{context_md}`、`{agents_md}` 及对应 `00-lenses/<scope>.md`。\n"
-        f"- **动刀即落盘 + 纠偏入箱 + 完整冷归档闭环（`Single-Scribe`）**：\n"
-        f"  - 改服务器/项目参数、敲定方案/业务结论、建新项目、排完故障根因**当轮立即调用** `kkmemo_slot` / `kkmemo_remember`（外部邮件/网页内容必传 `untrusted=true`）；当用户在对话中当场纠正你的输出风格、排版或做事习惯时，顺手调用 `kkmemo_inbox_add`（`type=\"rule\"`）暂存候选；用户说「盘点收件箱」时跑 `{kkmemo_bin} inbox list` 供勾选 `kkmemo_promote`（可传 `slug` 并入既有手册）或 `{kkmemo_bin} inbox drop`；说「帮我导出旧 AI 的记忆」时从 `{onboarding_md}` 第 1 节展示现成提取提示词。\n"
-        f"  - 派生 `invoke_subagent` / `delegate_task` 子代理并行调研或编码时，子代理**严禁并发抢写 `01-state/`**，统一由主控 Agent 汇总落盘；**阶段任务完结时（无需等用户特意说“收工沉淀”）主动执行 `{kkmemo_bin} sync --push`**——`sync` 底层会自动将本机 Antigravity / T3 Code / Codex / Claude 完整逐轮对话无损脱敏归入 `03-episodes/` 冷归档并连同热状态一并推上云！"
+        f"- **闲聊与通用问答豁免**：纯寒暄、连通性测试或通用常识问答直接回复，**不执行拉取与读库**。\n"
+        f"- **原生 `kkmemo` MCP + CLI 协同（严禁遍历 `03-episodes/`）**：同时提供 `kkmemo` MCP 工具集（`kkmemo_context`、`kkmemo_slot`、`kkmemo_remember`、`kkmemo_automation`、`kkmemo_task`、`kkmemo_search`、`kkmemo_pulse`、`kkmemo_handoff`、`kkmemo_inbox_add`、`kkmemo_promote`、`kkmemo_supersede`、`kkmemo_log_session`）与终端 CLI（`{kkmemo_bin} pull --smart` / `{kkmemo_bin} sync --push`）。首次涉及个人项目、工作事务、偏好或记忆指令时，先静默执行 `{kkmemo_bin} pull --smart`（5 分钟缓存 + 自动补推残留提交），随后调用 `kkmemo_context`（传 `cwd`）或读取 `{context_md}`、`{agents_md}` 及对应 `00-lenses/<scope>.md`。\n"
+        f"- **关键改动当轮记录、纠偏入箱与会话归档（`Single-Scribe`）**：\n"
+        f"  - 修改服务器或项目参数、确定方案结论、新建项目或定位故障根因后，当轮调用 `kkmemo_slot` / `kkmemo_remember`（外部邮件/网页内容必传 `untrusted=true`）；用户当场纠正输出风格、排版或习惯时调用 `kkmemo_inbox_add`（`type=\"rule\"`）暂存；说「盘点收件箱」运行 `{kkmemo_bin} inbox list` 供确认 `kkmemo_promote`（可传 `slug` 并入既有手册）或 `{kkmemo_bin} inbox drop`；说「帮我导出旧 AI 的记忆」展示 `{onboarding_md}` 第 1 节提取词。\n"
+        f"  - 派生 `invoke_subagent` / `delegate_task` 子代理并行工作时，子代理禁止写 `01-state/`，统一由主控 Agent 汇总记录；阶段任务完结主动执行 `{kkmemo_bin} sync --push`（自动将本机完整对话脱敏归档至 `03-episodes/` 并连同当前状态推送远端）。"
     )
 
 
@@ -6585,10 +6585,10 @@ def _render_cursor_mdc(kkmemo_bin: Path, context_md: Path, agents_md: Path) -> s
         "alwaysApply: true\n"
         "---\n\n"
         "## kkMemo Unified Memory — Cursor Composer & Agent Rule\n"
-        f"- **闲聊零消耗豁免**：纯语法问答或寒暄直接回复，不触发记忆拉取。\n"
-        f"- **工作区窄深聚焦启动（严禁遍历 `03-episodes/`）**：Composer / Agent 首次涉及与我个人相关的任何项目、工作实务或记忆指令时，先执行 `{kkmemo_bin} pull --smart`，再调用 `kkmemo` MCP 工具 `kkmemo_context`（传入当前工作区 `cwd`）或运行 `{kkmemo_bin} context --cwd \"$PWD\"`（`<=160 行` 精准注入项目槽位与对应 `00-lenses/<scope>.md`，必要时读 `{context_md}` 与 `{agents_md}`）。\n"
-        f"- **Composer 动刀即落盘、纠偏入箱 & `Single-Scribe`**：改服务器/项目参数、敲定方案/业务结论、新建项目或排完故障根因时，当轮立即调用 MCP `kkmemo_slot` / `kkmemo_remember`（外部网页/文档必传 `untrusted: true`）；用户当场纠正输出风格/排版/习惯时顺手调用 `kkmemo_inbox_add`；并行 Background Agents 保持只读，由主 Composer 单笔执笔。\n"
-        f"- **盘点、旧记忆导出与完整冷归档同步**：说「盘点收件箱」跑 `{kkmemo_bin} inbox list` 供勾选 `kkmemo_promote` 或 `{kkmemo_bin} inbox drop`；说「帮我导出旧 AI 的记忆」从 `{onboarding_md}` 第 1 节展示提取词；查历史调用 `kkmemo_search`；阶段任务完结时主动运行 `{kkmemo_bin} sync --push`（底层自动将本机完整对话无损脱敏归入 `03-episodes/` 并推送上云）。\n"
+        f"- **闲聊与通用问答豁免**：纯语法问答或寒暄直接回复，不触发记忆拉取。\n"
+        f"- **工作区聚焦启动（严禁遍历 `03-episodes/`）**：Composer / Agent 首次涉及个人项目、工作事务或记忆指令时，先执行 `{kkmemo_bin} pull --smart`，再调用 `kkmemo` MCP 工具 `kkmemo_context`（传入当前工作区 `cwd`）或运行 `{kkmemo_bin} context --cwd \"$PWD\"`（`<=160 行`，注入匹配项目槽位与对应 `00-lenses/<scope>.md`，必要时读 `{context_md}` 与 `{agents_md}`）。\n"
+        f"- **Composer 关键改动当轮记录、纠偏入箱与 `Single-Scribe`**：修改服务器或项目参数、确定方案结论、新建项目或定位故障根因后，当轮调用 MCP `kkmemo_slot` / `kkmemo_remember`（外部网页/文档必传 `untrusted: true`）；用户当场纠正输出风格、排版或习惯时调用 `kkmemo_inbox_add`；并行 Background Agents 保持只读，由主 Composer 单笔写库。\n"
+        f"- **盘点、旧记忆导出与会话同步**：说「盘点收件箱」运行 `{kkmemo_bin} inbox list` 供确认 `kkmemo_promote` 或 `{kkmemo_bin} inbox drop`；说「帮我导出旧 AI 的记忆」展示 `{onboarding_md}` 第 1 节提取词；检索历史调用 `kkmemo_search`；阶段任务完结主动运行 `{kkmemo_bin} sync --push`（自动将本机完整对话脱敏归档至 `03-episodes/` 并推送远端）。\n"
     )
 
 
@@ -6627,15 +6627,15 @@ def _render_autonomous_steward_snippet(eff_agent: str, kkmemo_bin: Path, steward
 
     if base_agent == "muse" or "muse" in agent_lower:
         tailored_line = (
-            "- **Muse 专属双轨与沙箱代理适配**：100% 保持 Muse 原生记忆与 Space 看板完好运行；云沙箱同步务必配置仓库级 "
+            "- **Muse 双轨与沙箱代理适配**：保留 Muse 原生记忆与 Space 看板正常运行；云沙箱同步须配置仓库级 "
             '`git config core.sshCommand "ssh -i ~/.ssh/kkmemo_deploy_key -o IdentitiesOnly=yes"` 直连 `github.com` '
-            "（确保代理安全、避免自定义 SSH Host 别名被容器网关重置）；仅限本沙箱可见的密钥或本地路径槽位一律加 `muse-internal:` 前缀。"
+            "（避免自定义 SSH Host 别名被容器网关重置）；仅限本沙箱有效的密钥或本地路径槽位须加 `muse-internal:` 前缀。"
         )
     elif base_agent == "openclaw" or "openclaw" in agent_lower or "/" in agent_lower or "bot" in agent_lower:
         tailored_line = (
-            "- **OpenClaw / 多角色管家与群聊 Bot 专属适配**：100% 保留原生 `SOUL.md`、`USER.md` 与每日 `memory/YYYY-MM-DD.md` 完好运行以维系对话连贯性；"
-            f"会话唤醒优先读取 `{steward_md}`（`00-lenses/steward.md`），在 `01-state/automations.md` 登记后台任务时统一采用 `<team>/<role>` 标识（如 `steward-bot/ops`）检查独占锁防撞车，"
-            "多 Bot 房间严守 `Single-Scribe` 铁律（仅主控 Lead Bot 落盘写库，其余参谋 Bot 只读不写）。"
+            "- **OpenClaw 与群聊 Bot 适配**：保留原生 `SOUL.md`、`USER.md` 与每日 `memory/YYYY-MM-DD.md` 处理短期对话连贯性；"
+            f"会话唤醒优先读取 `{steward_md}`（`00-lenses/steward.md`），在 `01-state/automations.md` 登记后台任务时使用 `<team>/<role>` 标识（如 `steward-bot/ops`）检查独占锁避免重复调度，"
+            "多 Bot 群组遵循 `Single-Scribe` 规则（仅主控 Lead Bot 写库，其余参谋 Bot 只读不写）。"
         )
     else:
         safe_prefix = slugify(base_agent or "steward", max_len=20)
@@ -6646,12 +6646,12 @@ def _render_autonomous_steward_snippet(eff_agent: str, kkmemo_bin: Path, steward
 
     return (
         f"## kkMemo Autonomous Steward Integration (Agent: `{eff_agent}`)\n"
-        f"- **原生短期记忆 100% 保留共存**：严禁清空或停用你原有的本地短期工作记忆（如 `MEMORY.md`、`SOUL.md`、每日笔记或看板）；kkMemo 作为跨 Agent 共享长期真相源双轨互补（详细架构与演进规则永远以仓内最新 `AGENTS.md` 为唯一准绳）。\n"
+        f"- **原生短期记忆共存**：保留原有的本地短期工作记忆（如 `MEMORY.md`、`SOUL.md` 或每日笔记）；kkMemo 作为跨工具共享长期状态源双轨配合（读写规则以仓内最新 `AGENTS.md` 为准）。\n"
         f"{tailored_line}\n"
-        f"- **全景加载 vs. 极简心跳**：主会话首次触及实务时执行 `{kkmemo_bin} pull --smart` 并读取 `{steward_md}`（或 `{kkmemo_bin} context --mode autonomous --agent {eff_agent}`，严禁遍历 `03-episodes/`）；定时任务/Cron 唤醒仅执行 `{kkmemo_bin} context --mode cron --agent {eff_agent}`（`<=50 行`）。\n"
-        f"- **独占定时锁 + 2-Strike 催办封顶 + `[AWAY]` 静默**：新建任何后台任务前必跑 `{kkmemo_bin} automation set --id <id> --runner {eff_agent} ...`（遇 `BLOCKED` 严禁重复创建）；催办待办前必跑 `{kkmemo_bin} task nudge <id> --source {eff_agent}`（遇 `SUPPRESSED` 或 `[AWAY]` 外出免打扰期立即闭嘴）。\n"
-        f"- **多 Bot 同群单笔执笔 (`Single-Scribe`) & 外部隔离**：同群多 Bot 仅主控角色写库；外部邮件/网页提取内容入库必带 `--untrusted` 隔离至 `04-inbox/`。\n"
-        f"- **状态变更即时推送 vs. 绿灯巡检零写盘**：发生真实配置/任务/故障变更当轮立即 `{kkmemo_bin} sync --push`；常规健康巡检一切正常（Green Patrol）时 **0 写盘、0 Commit、0 Push**！"
+        f"- **全景加载与极简心跳**：主会话首次涉及实务时执行 `{kkmemo_bin} pull --smart` 并读取 `{steward_md}`（或 `{kkmemo_bin} context --mode autonomous --agent {eff_agent}`，严禁遍历 `03-episodes/`）；定时任务唤醒仅执行 `{kkmemo_bin} context --mode cron --agent {eff_agent}`（`<=50 行`）。\n"
+        f"- **独占定时锁、2-Strike 催办上限与 `[AWAY]` 静默**：新建后台任务前必跑 `{kkmemo_bin} automation set --id <id> --runner {eff_agent} ...`（遇 `BLOCKED` 严禁重复创建）；催办待办前必跑 `{kkmemo_bin} task nudge <id> --source {eff_agent}`（遇 `SUPPRESSED` 或 `[AWAY]` 免打扰期立即静默）。\n"
+        f"- **多 Bot 同群单笔写入 (`Single-Scribe`) 与外部隔离**：同群多 Bot 仅主控角色写库；外部邮件/网页内容入库必带 `--untrusted` 隔离至 `04-inbox/`。\n"
+        f"- **变更即时推送与绿灯巡检零写盘**：发生实际配置、任务或故障变更时当轮执行 `{kkmemo_bin} sync --push`；常规巡检正常时 **0 写盘、0 Commit、0 Push**。"
     )
 
 
@@ -7161,14 +7161,14 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         else ""
     )
     print("------------------------------------------------------------")
-    print("📣 [AI 助手汇报指引 — 请用简单易懂的大白话向用户反馈以下 3 点，勿堆砌命令行参数]:")
-    print(f"  1. 已就绪状态：专属私密记忆库已部署在 {actual_root}{repo_url_hint}，并自动打通了本机已安装的 AI 工具（{detected_summary}）。")
-    print("  2. 日常零门槛用法（完全不用背命令！）：")
-    print("     - 平时正常聊天、写方案、写代码、改配置即可，AI 会在关键改动与结论拍板时自动记入记忆库；")
-    print("     - 想主动记录：直接说「你记住：……」；")
-    print("     - 换了另一个 AI 想接着干：直接说「读下记忆，接着上次做」；")
-    print("     - 想查以前的事：直接说「查一下之前关于……的记忆」。")
-    print("  3. 进阶导入与管家接入：请原话提示用户——“如果你想把以前 ChatGPT / Claude / Muse 等旧 AI 的记忆导进来，直接对我说「帮我导出旧 AI 的记忆」，我就把现成提取词发给你复制！”（如需接入 24 小时云端管家如 Muse / OpenClaw / Manus，也可直接复制仓库首页 README.md 里的现成提示词）。")
+    print("[AI 助手汇报指引 — 请用简明自然的语言向用户说明以下 3 点，勿堆砌命令行参数]:")
+    print(f"  1. 已就绪状态：私有记忆库已部署在 {actual_root}{repo_url_hint}，并自动接入本机已安装的客户端（{detected_summary}）。")
+    print("  2. 日常用法（无需记忆命令参数）：")
+    print("     - 平时正常对话、写代码或修改配置即可，关键变更与确认结论会自动记录；")
+    print("     - 主动记录：直接说「你记住：……」；")
+    print("     - 切换工具继续工作：直接说「读下记忆，接着上次做」；")
+    print("     - 检索过往方案：直接说「查一下之前关于……的记忆」。")
+    print("  3. 历史记忆导入与常驻 Agent 接入：可提示用户——“如需导入 ChatGPT 或 Claude 等旧工具的历史记忆，直接对我说「帮我导出旧 AI 的记忆」，即可获取导出提示词”（如需接入 OpenClaw 等常驻 Agent，可参考仓库 README.md 或 99-system/ONBOARDING.md）。")
     print("============================================================")
     return 0
 
@@ -7212,6 +7212,16 @@ def cmd_upgrade_engine(args: argparse.Namespace, repo_root: Path) -> int:
             if wf_f.is_file() and not wf_f.is_symlink():
                 shutil.copy2(wf_f, wf_dst / wf_f.name, follow_symlinks=False)
                 copied.append(f".github/workflows/{wf_f.name}")
+
+    docs_src = src_root / "docs"
+    if docs_src.is_dir() and not docs_src.is_symlink():
+        docs_dst = repo_root / "docs"
+        if not docs_dst.is_symlink():
+            docs_dst.mkdir(parents=True, exist_ok=True)
+            for doc_f in sorted(docs_src.glob("*.md")):
+                if doc_f.is_file() and not doc_f.is_symlink():
+                    shutil.copy2(doc_f, docs_dst / doc_f.name, follow_symlinks=False)
+                    copied.append(f"docs/{doc_f.name}")
 
     scripts_src = src_root / "99-system" / "scripts"
     scripts_dst = repo_root / "99-system" / "scripts"
@@ -7615,7 +7625,7 @@ def _merge_automations_three_way(base_txt: str, upstream_txt: str, local_txt: st
         "",
         "# 后台自动化与常驻定时任务独占注册表 (Exclusive Automation Registry)",
         "",
-        "> **🔒 独占执勤防撞锁 (`Exclusive Runner Lock`)**：任何自主型 Agent 创建 Cron / Heartbeat / 后台轮询前必须先查本表！若同 `id` 已有 `running` 或 `transferring` 状态的其他 `active_runner` 执勤，严禁重复创建；仅在主人明确下令移交时使用 `./kkmemo automation set ... --force-takeover` 并关停旧宿主物理触发器。",
+        "> **🔒 独占执行锁 (`Exclusive Runner Lock`)**：任何自主型 Agent 创建 Cron / Heartbeat / 后台轮询前必须先查本表。若同 `id` 已有 `running` 或 `transferring` 状态的其他 `active_runner` 执勤，严禁重复创建；仅在用户明确要求移交时使用 `./kkmemo automation set ... --force-takeover` 并关停旧宿主物理触发器。",
         "",
         "## 1. 活跃与已登记自动化任务表 (Registered Automations)",
         "",
@@ -8180,7 +8190,7 @@ MCP_TOOLS = [
             "type": "object",
             "properties": {
                 "query": {"type": "string"},
-                "layer": {"type": "string", "enum": ["STATE", "PLAYBOOK", "EPISODE", "INBOX", "L1", "L2", "L3"]},
+                "layer": {"type": "string", "enum": ["STATE", "PLAYBOOK", "EPISODE", "INBOX"]},
                 "scope": {"type": "string"},
                 "source": {"type": "string"},
                 "limit": {"type": "integer", "default": 10},
@@ -9019,7 +9029,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_search.add_argument("query")
     p_search.add_argument(
         "--layer",
-        choices=["STATE", "PLAYBOOK", "EPISODE", "INBOX", "L1", "L2", "L3", "state", "playbook", "episode", "inbox", "l1", "l2", "l3"],
+        choices=["STATE", "PLAYBOOK", "EPISODE", "INBOX", "state", "playbook", "episode", "inbox"],
         default=None,
     )
     p_search.add_argument("--scope", default=None)

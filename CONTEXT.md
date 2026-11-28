@@ -2,14 +2,14 @@
 id: "kkmemo-l0-global-kernel"
 layer: L0
 schema: "1.0"
-compiled_at: "2026-11-28T13:52:53Z"
+compiled_at: "2026-11-28T14:35:41Z"
 total_indexed_docs: 4
 generator: "./kkmemo compile"
 ---
 
 # kkMemo — 全局认知路由内核 (Global Kernel)
 
-> 🟢 工具型读本文件与 [`./AGENTS.md`](./AGENTS.md)（跑 `./kkmemo context --cwd "$PWD"`）；自主管家读 `00-lenses/steward.md`（首次写入后生成）；对话参谋（ChatGPT/Claude Web）一跳直读 `00-lenses/advisor.md`（首次写入后生成）（严禁遍历 `03-episodes/`）。
+> 🟢 工具型读本文件与 [`./AGENTS.md`](./AGENTS.md)（运行 `./kkmemo context --cwd "$PWD"`）；自主管家读 `00-lenses/steward.md`（首次写入后生成）；对话参谋（如 ChatGPT 网页端）直读 `00-lenses/advisor.md`（首次写入后生成）（严禁遍历 `03-episodes/`）。
 - **实时水位**: State `4` | Playbooks `0` | Episodes `0` | Inbox `0` | Lenses `0`
 
 ## 1. 全局画像与硬性红线 (`01-state/profile.md`)

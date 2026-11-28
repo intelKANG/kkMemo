@@ -34,4 +34,4 @@ summary: "按具体事项/项目与域动态新增或更新交接行；支持近
 
 | 生效起 (valid_from) | 生效止 (valid_until) | 执勤 Agent | 阶段交接摘要 |
 | :--- | :--- | :--- | :--- |
-| `2026-11-19` | `present` | `system-init` | 初始化 动态事项交接与前瞻日程待办台（支持 AWAY 窗口与 2-Strike 封顶） |
+| `2026-11-19` | `present` | `system-init` | 初始化动态事项交接与前瞻日程待办台（支持 AWAY 窗口与 2-Strike 封顶） |

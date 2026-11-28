@@ -9,7 +9,7 @@ generator: "./kkmemo compile"
 
 # kkMemo — 全局认知路由内核 (Global Kernel)
 
-> 🟢 工具型读本文件与 [`../AGENTS.md`](../AGENTS.md)（跑 `./kkmemo context --cwd "$PWD"`）；自主管家读 `00-lenses/steward.md`；对话参谋（ChatGPT/Claude Web）一跳直读 `00-lenses/advisor.md`（严禁遍历 `03-episodes/`）。
+> 🟢 工具型读本文件与 [`../AGENTS.md`](../AGENTS.md)（运行 `./kkmemo context --cwd "$PWD"`）；自主管家读 `00-lenses/steward.md`；对话参谋（如 ChatGPT 网页端）直读 `00-lenses/advisor.md`（严禁遍历 `03-episodes/`）。
 - **实时水位**: State `7` | Playbooks `6` | Episodes `4` | Inbox `3` | Lenses `3`
 - ✈️ **当前外出/免打扰期生效**: **京都秋季休假** (至 `2026-11-24`) — 自动型 Agent 暂停非紧急居家/本机类催办
 - 🤖 **活跃后台自动化 (2 项)**: `ssl-patrol[ops-bot/infra]`, `morning-digest[steward-bot]` — 自动型建定时任务前必查 [`../01-state/automations.md`](../01-state/automations.md) 或 `00-lenses/steward.md`
@@ -19,8 +19,8 @@ generator: "./kkmemo compile"
 
 ## 1. 全局画像与硬性红线 (`01-state/profile.md`)
 #### 2. 全局 AI 协作偏好与长期规则 (Global Preferences & Rules)
-### [2026-11-19] 极简工程输出与动刀即落盘 (`source: user-confirmed`)
-- 结论先行；改服务器参数或敲定架构当轮立即通过 `--slot` / `slot` 更新原子槽位。
+### [2026-11-19] 精炼工程输出与变更即时记录 (`source: user-confirmed`)
+- 结论先行；修改服务器参数或确定架构方案后，当轮通过 `--slot` / `slot` 更新原子槽位。
 #### 3. 长期目标 (Long-Term Goals)
 ### [2026-11-18] 构建多智能体零冲突协同工作流 (`source: user-confirmed`)
 - 桌面编码工具与 7×24 常驻管家共用单仓 Git 记忆、定时任务独占锁与 MCP 协议。
