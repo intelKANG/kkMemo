@@ -39,7 +39,7 @@ if str(SCRIPT_DIR) not in sys.path:
 import redact  # noqa: E402
 
 SCHEMA_VERSION = "1.0"
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 MAX_KERNEL_LINES = 90
 MAX_LENS_LINES = 150
 MAX_FOCUSED_LINES = 160
@@ -7426,16 +7426,25 @@ def _render_private_readme(
 
 ## {display_name}'s Everyday Quick Reference
 
-### 1. Natural Everyday Phrases
-1. **"Read my memory and pick up where we left off"** — Pull latest progress and align active project slots
-2. **"Remember this: ..."** — Admit preferences, decisions, or config changes into shared state
-3. **"Review inbox"** — List staged rule corrections for promotion into handbooks or `drop`
-4. **"Search past memory about ..."** — Search across playbooks and historical session archives
-5. **"Wrap up / sync memory"** — Redact & archive local transcripts to `03-episodes/` and push
+### 1. First-Time Memory Import (3 Paths — Start Without an Empty Vault)
+Pick whichever source(s) you already use — secrets are scrubbed automatically and reruns deduplicate safely (paths #1 & #3 make past chat transcripts searchable, while path #2 populates your live profile, active projects, and preferences):
+1. **Local Desktop AI Chats (`Codex CLI` / `Claude Code` / `Antigravity` / `T3 Code` / `DSH`)**: Run `./kkmemo harvest --all-local --since-days 365` to import past local sessions into `03-episodes/` (searchable chat archive).
+2. **Previous Web AI Memory (`ChatGPT` / `Claude`)**: Say **"Help me export memory from my old AI"** to any connected client (or copy **Scenario D** below) to extract a structured baseline from your old web AI.
+3. **Official `ChatGPT` `.zip` Export**: Run `./kkmemo harvest --chatgpt <export.zip>` to import your full OpenAI conversation archive without truncation.
 
 ---
 
-### 2. Client Onboarding & Legacy Memory Export Prompts (Copy-Paste)
+### 2. Everyday Natural Conversation (Intent Examples — NOT Fixed Commands)
+Speak naturally in your own words — the phrases below are **examples of intent, not rigid commands to memorize**. Confirmed decisions and config changes are also recorded automatically during normal work:
+1. **Resume across tools** — e.g., *"Read my memory and pick up where we left off"* or *"What's the latest status on this project?"*
+2. **Save preferences or decisions** — e.g., *"Remember this: ..."* or *"Always format weekly summaries this way"*
+3. **Review staged drafts** — e.g., *"Review inbox"* or *"Check pending drafts in my memory inbox"* (merge into handbooks or `drop`)
+4. **Search past context** — e.g., *"Search past memory about ..."* or *"How did we fix that proxy timeout?"*
+5. **Wrap up & sync** — e.g., *"Wrap up / sync memory"* (redacts & archives local transcripts to `03-episodes/` and pushes)
+
+---
+
+### 3. Client Onboarding & Legacy Memory Export Prompts (Copy-Paste)
 
 #### Scenario A: Connect Desktop Terminal & IDE Agents (e.g. Claude Code / Cursor)
 ```text
@@ -7469,18 +7478,25 @@ Please read `00-lenses/advisor.md` (or `CONTEXT.md` if empty), `AGENTS.md`, and 
 ```
 3. **Path 2 (Notion Two-Way Exchange Bridge — when consumer ChatGPT cannot read private GitHub repos)**:
    - Create a private Notion page **`kkMemo Exchange`** with child pages **`kkMemo Advisor Panorama`** (body of `00-lenses/advisor.md`) and **`kkMemo Inbox`** (staged items);
-   - Sync either **on demand** via desktop Notion MCP ("Sync Notion Exchange") or **daily** via a 24/7 steward bot (`99-system/ONBOARDING.md` §4.3).
+   - Sync either **on demand** via desktop Notion MCP ("Sync Notion Exchange") or **daily** via a 24/7 steward bot (`99-system/ONBOARDING.md` §4.3);
+   - Paste into `Custom Instructions`:
+```text
+Notion is connected, and "kkMemo Exchange" is my cross-AI long-term memory bridge:
+1. Reply directly without calling Notion for small talk, translations, or general knowledge unrelated to me.
+2. Whenever a topic involves my personal projects, background, preferences, or "read my memory" (once per session), read "kkMemo Advisor Panorama" under "kkMemo Exchange" first so your answer reflects my latest state.
+3. When I say "Remember this..." or we finalize a decision, preference update, milestone, or todo, append a dated concise bullet (zero passwords, API keys, or card numbers) to "kkMemo Inbox" under "kkMemo Exchange" without overwriting prior entries or editing "kkMemo Advisor Panorama".
+```
 
 #### Scenario D: Export Baseline Memory from Legacy AI ("Help me export memory from my old AI")
 1. **Step 1 — Send to your previous web AI (e.g. ChatGPT or Claude)**:
 ```text
 I am migrating to a personal cross-AI unified memory hub (kkMemo). Please review everything you know about me from saved memories and past conversations, filter out one-off small talk and outdated trivia (NEVER output plaintext passwords or API keys), and organize a structured Markdown baseline under these 4 sections:
 1. [Global Identity & Preferences]: Professional/technical background, hard communication & formatting rules, and long-term goals;
-2. [Multi-Month Active Projects]: Ongoing projects, domain scope (dev/ops/work/wealth/creator/learning/health/life), tech stack / key slots, and current status;
+2. [Multi-Month Active Projects]: Ongoing projects, domain scope (dev/ops/work/wealth/creator/learning/health/life), tech stack / key config parameters, and current status;
 3. [Devices & Infrastructure Entities]: Primary workstations, servers, or NAS nodes, roles, and operational redlines (use placeholders for credentials);
 4. [Craft Handbooks & Decisions (Playbooks/ADRs)]: Troubleshooting root causes, architecture principles, and repeatable workflow SOPs.
 ```
-2. **Step 2 — Paste the exported baseline into a kkMemo-connected desktop client (or run `./kkmemo harvest --chatgpt <export.zip>`)**:
+2. **Step 2 — Paste the exported baseline into a kkMemo-connected desktop client** *(for local desktop chats run `./kkmemo harvest --all-local --since-days 365`; for an official ChatGPT `.zip` archive run `./kkmemo harvest --chatgpt <export.zip>`)*:
 ```text
 Below is the baseline memory exported from my previous AI. Please read `{onboarding_path}` Section 1, present a deduplicated admission checklist for my confirmation, and then ingest via `./kkmemo remember` / `./kkmemo slot` followed by `./kkmemo sync --push`:
 
@@ -7489,7 +7505,7 @@ Below is the baseline memory exported from my previous AI. Please read `{onboard
 
 ---
 
-### 3. Native Stdio MCP Server (12 Tools)
+### 4. Native Stdio MCP Server (12 Tools)
 ```json
 {{
   "mcpServers": {{
@@ -7503,7 +7519,7 @@ Below is the baseline memory exported from my previous AI. Please read `{onboard
 
 ---
 
-### 4. New Machine Setup & Engine Upgrade
+### 5. New Machine Setup & Engine Upgrade
 ```bash
 # Mount on a new machine
 mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Documents/kkMemo && ./kkmemo install
@@ -7524,16 +7540,25 @@ mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Doc
 
 ## {display_name} 的日常使用速查
 
-### 1. 常用对话指令
-1. **“读下记忆，接着上次做”** — 拉取最新进度并对齐当前项目参数
-2. **“你记住：……”** — 将偏好、结论或配置写入共享状态库
-3. **“盘点一下收件箱”** — 列出暂存的纠偏与待确认规则，按序号并入任务手册或移除
-4. **“查一下之前关于……的记忆”** — 跨历史会话与任务手册检索过往方案
-5. **“收工 / 同步一下记忆”** — 将本机完整对话脱敏归档至 `03-episodes/` 并推送远端
+### 1. 首次导入既有记忆（三种路径，不必从空白库起步）
+按你平时使用的工具任选其一或组合使用（全程自动脱敏，重复运行自动去重；路径 1 与 3 让过往对话原稿可随时全文检索，路径 2 负责填充现行个人画像、活跃项目与协作偏好）：
+1. **自动导入本机桌面端历史对话（`Codex CLI` / `Claude Code` / `Antigravity` / `T3 Code` / `DSH`）**：运行 `./kkmemo harvest --all-local --since-days 365`，扫描本机过往会话并归档至 `03-episodes/`（可搜索对话归档区）。
+2. **提炼旧网页端 AI 记忆（`ChatGPT` / `Claude` 等）**：对已接入的 AI 说 **「帮我导出旧 AI 的记忆」**（或复制下方 **场景 D** 提示词），从旧网页 AI 导出结构化记忆基线。
+3. **导入 `ChatGPT` 官方导出包**：若有 OpenAI 官方导出的 `.zip` 数据包，运行 `./kkmemo harvest --chatgpt <export.zip>` 完整归档全部历史对话。
 
 ---
 
-### 2. 新客户端接入与旧记忆导出提示词（直接复制）
+### 2. 日常自然对话（以下仅为自然意图示例，并非固定口令）
+平时按你习惯的自然表达方式交流即可，**无需背诵固定句式或命令行参数**；日常写代码、改配置或确定方案时，关键变更也会在对话中自动记录。常见意图示例：
+1. **跨工具续接进度** — 如 *“读下记忆，接着上次做”* 或 *“看看这个项目目前做到哪一步了”*
+2. **记录偏好或结论** — 如 *“你记住：……”* 或 *“以后周报统一按这个结构输出”*
+3. **整理待确认规则** — 如 *“盘点一下收件箱”* 或 *“看看收件箱里有哪些暂存规则”*（按序号并入任务手册或移除）
+4. **检索过往经验** — 如 *“查一下之前关于……的记忆”* 或 *“上次那个网关超时是怎么修好的？”*
+5. **阶段收尾同步** — 如 *“收工 / 同步一下记忆”*（将本机完整对话脱敏归档至 `03-episodes/` 并推送远端私仓）
+
+---
+
+### 3. 新客户端接入与旧记忆导出提示词（直接复制）
 
 #### 场景 A：接入桌面终端与 IDE Agent（如 Claude Code / Cursor）
 ```text
@@ -7576,16 +7601,16 @@ mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Doc
 3. 当我说“记一下…”或在对话中确定了新决策、偏好更正、项目进展或待办事项时，将精炼结论（标上当天日期，不含密码、密钥或卡号）追加写入「kkMemo 交换区」下的《kkMemo 收件箱》，不要覆盖已有内容，也不要修改《kkMemo 参谋全景》。
 ```
 
-#### 场景 D：导出旧 AI 历史记忆基线（初始化迁移）
+#### 场景 D：导出旧 AI 历史记忆基线（说「帮我导出旧 AI 的记忆」）
 1. **第一步 — 发给曾长期使用的网页端 AI（如 ChatGPT 或 Claude）**：
 ```text
 我正在迁移到一套个人跨 AI 统一记忆库（kkMemo）。请你回顾你所掌握的关于我的全部历史记忆与过往对话，剔除一次性闲聊与过期琐事（严禁输出任何明文密码/API Key），按以下 4 类整理成一份结构化 Markdown 记忆基线清单发给我：
 1. 【全局画像与协作偏好】：我的职业/技术背景、沟通与输出风格硬性偏好、长期目标；
-2. 【跨月持续项目】：正在推进或长期维护的项目名称、所属领域（dev/ops/work/wealth/creator/learning/health/life）、核心技术栈/关键参数槽位与当前进展；
+2. 【跨月持续项目】：正在推进或长期维护的项目名称、所属领域（dev/ops/work/wealth/creator/learning/health/life）、核心技术栈/关键配置参数与当前进展；
 3. 【设备与基础设施实体】：常用设备/服务器/NAS 代号、职责分工与运维红线（敏感凭据一律用占位符代替）；
 4. 【长期经验与任务手册（Playbooks/ADR）】：踩坑排障根因、重要研究或业务结论、架构选型原则、固定工作流 SOP。
 ```
-2. **第二步 — 将导出的清单发给已接入 kkMemo 的客户端（若有 ChatGPT 官方 `.zip` 导出包也可直接运行 `./kkmemo harvest --chatgpt <export.zip>`）**：
+2. **第二步 — 将导出的清单发给已接入 kkMemo 的客户端** *(导入本机桌面端会话可运行 `./kkmemo harvest --all-local --since-days 365`；若有 ChatGPT 官方 `.zip` 导出包可直接运行 `./kkmemo harvest --chatgpt <export.zip>`)*：
 ```text
 以下是我从旧 AI 导出的历史记忆基线。请先阅读 `{onboarding_path}` 第 1 节建库规范，按四分区结构做去重与准入核对（先列出拟写入清单供我确认，确认后通过 `./kkmemo remember` / `./kkmemo slot` 入库并执行 `./kkmemo sync --push`）：
 
@@ -7594,7 +7619,7 @@ mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Doc
 
 ---
 
-### 3. MCP Server 配置（12 工具标准库 Stdio 模式）
+### 4. MCP Server 配置（12 工具标准库 Stdio 模式）
 ```json
 {{
   "mcpServers": {{
@@ -7608,7 +7633,7 @@ mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Doc
 
 ---
 
-### 4. 新设备挂载与引擎升级
+### 5. 新设备挂载与引擎升级
 ```bash
 # 新设备挂载
 mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Documents/kkMemo && ./kkmemo install
@@ -8548,9 +8573,10 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
     print("------------------------------------------------------------")
     eff_repo_val = str(cfg.get("github_repo") or github_repo or "").strip()
     if is_en:
-        print("  💡 Optional Features (see 99-system/ONBOARDING.md):")
+        print("  💡 Next Steps & Optional Features (see 99-system/ONBOARDING.md):")
+        print("     - Import Local AI Chats : ./kkmemo harvest --all-local --since-days 365")
+        print("     - Import ChatGPT Export : ./kkmemo harvest --chatgpt <export.zip>")
         print("     - 24/7 Autonomous Agent : ./kkmemo install --mode autonomous --agent <name>")
-        print("     - Harvest Local Chats   : ./kkmemo harvest")
         print("     - Repo Post-Commit Hook : kkmemo-hook-repo /path/to/project")
         repo_url_hint = (
             f" (GitHub private vault: https://github.com/{eff_repo_val})"
@@ -8560,17 +8586,19 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         print("------------------------------------------------------------")
         print("[AI Assistant Relay Guide — summarize these 3 points concisely for the user]:")
         print(f"  1. Ready: Private memory vault deployed at {actual_root}{repo_url_hint} and connected to local clients ({detected_summary}).")
-        print("  2. Everyday Usage (no CLI flags to memorize):")
-        print("     - Work normally; confirmed decisions and parameter changes are recorded in-turn;")
-        print('     - Save explicitly: "Remember this: ...";')
-        print('     - Resume across tools: "Read my memory and pick up where we left off";')
-        print('     - Search history: "Search past memory about ...".')
-        print('  3. Legacy Import & 24/7 Bots: Say "Help me export memory from my old AI" to get the export prompt (for 24/7 bots or web bridges, see README.md or 99-system/ONBOARDING.md).')
+        print("  2. First-Time Memory Import (start with existing context — pick any that apply):")
+        print("     - 1) Local desktop AI chats: run ./kkmemo harvest --all-local --since-days 365 to auto-import past sessions;")
+        print('     - 2) Previous web AI memory (ChatGPT / Claude): say "Help me export memory from my old AI" to get the copy-paste extraction prompt;')
+        print("     - 3) Official ChatGPT archive: run ./kkmemo harvest --chatgpt <export.zip> to import your full history.")
+        print("  3. Everyday Natural Usage (intent examples, NOT fixed commands — speak naturally in your own words):")
+        print("     - Work normally; confirmed decisions and parameter changes are saved automatically in-turn;")
+        print('     - Ask naturally whenever needed — e.g., "Remember this: ...", "Read my memory and pick up where we left off", "Search past memory about ...", or "Review inbox" (for 24/7 bots or web/mobile bridges, see README.md or 99-system/ONBOARDING.md).')
     else:
-        print("  💡 可选进阶功能（详见 99-system/ONBOARDING.md）:")
-        print("     - 挂载自主管家型 Agent : ./kkmemo install --mode autonomous --agent <name>")
-        print("     - 增量补捞终端历史会话 : ./kkmemo harvest")
-        print("     - 代码仓提交静默脉冲   : kkmemo-hook-repo /path/to/project")
+        print("  💡 下一步与可选功能（详见 99-system/ONBOARDING.md）:")
+        print("     - 导入本机客户端历史对话 : ./kkmemo harvest --all-local --since-days 365")
+        print("     - 导入 ChatGPT 官方导出包: ./kkmemo harvest --chatgpt <export.zip>")
+        print("     - 接入常驻管家型 Agent   : ./kkmemo install --mode autonomous --agent <name>")
+        print("     - 绑定代码仓提交自动记录 : kkmemo-hook-repo /path/to/project")
         repo_url_hint = (
             f"（云端私仓：https://github.com/{eff_repo_val}）"
             if (eff_repo_val and "<" not in eff_repo_val)
@@ -8579,12 +8607,13 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         print("------------------------------------------------------------")
         print("[AI 助手汇报指引 — 请用简明自然的语言向用户说明以下 3 点，勿堆砌命令行参数]:")
         print(f"  1. 已就绪状态：私有记忆库已部署在 {actual_root}{repo_url_hint}，并自动接入本机已安装的客户端（{detected_summary}）。")
-        print("  2. 日常用法（无需记忆命令参数）：")
-        print("     - 平时正常对话、写代码或修改配置即可，关键变更与确认结论会自动记录；")
-        print("     - 主动记录：直接说「你记住：……」；")
-        print("     - 切换工具继续工作：直接说「读下记忆，接着上次做」；")
-        print("     - 检索过往方案：直接说「查一下之前关于……的记忆」。")
-        print("  3. 历史记忆导入与常驻 Agent 接入：可提示用户——“如需导入 ChatGPT 或 Claude 等旧工具的历史记忆，直接对我说「帮我导出旧 AI 的记忆」，即可获取导出提示词”（如需接入 OpenClaw 等常驻 Agent，可参考仓库 README.md 或 99-system/ONBOARDING.md）。")
+        print("  2. 首次导入既有记忆（三种方式按需任选，不必从空白库起步）：")
+        print("     - ① 自动导入本机桌面端历史对话：运行 ./kkmemo harvest --all-local --since-days 365 扫描归档本机客户端过往会话；")
+        print("     - ② 提炼旧网页端 AI 记忆（如 ChatGPT / Claude）：直接说「帮我导出旧 AI 的记忆」获取复制即用的提取提示词；")
+        print("     - ③ 导入 ChatGPT 官方数据导出包：运行 ./kkmemo harvest --chatgpt <export.zip> 完整归档历史对话。")
+        print("  3. 日常自然对话（以下说法仅为自然意图示例，并非固定口令，按平时习惯怎么自然怎么说即可）：")
+        print("     - 平时正常聊天、写代码或修改配置即可，关键变更与确认结论会自动记录；")
+        print("     - 想主动记录、跨工具续接、查历史或整理规则时，随口表达意图即可——例如「你记住：……」「读下记忆，接着上次做」「查一下之前关于……的记忆」「盘点收件箱」（接入 OpenClaw 等常驻 Agent 或网页/移动端桥接见 README.md 或 99-system/ONBOARDING.md）。")
     print("============================================================")
     return 0
 
@@ -10390,6 +10419,17 @@ def cmd_bump(args: argparse.Namespace, repo_root: Path) -> int:
                 pass
 
     script_target.write_text(updated_txt, encoding="utf-8")
+    badge_re = re.compile(r"(https://img\.shields\.io/badge/release-v)\d+\.\d+\.\d+(-blue)")
+    for rname in ("README.md", "README.zh-CN.md"):
+        rpath = repo_root / rname
+        if rpath.is_file() and not rpath.is_symlink():
+            try:
+                rtxt = rpath.read_text(encoding="utf-8")
+                new_rtxt = badge_re.sub(rf"\g<1>{new_ver}\g<2>", rtxt)
+                if new_rtxt != rtxt:
+                    rpath.write_text(new_rtxt, encoding="utf-8")
+            except OSError:
+                pass
     print(f"[kkmemo bump] Version bumped: {old_ver} -> {new_ver} (schema={new_schema}, git tag: v{new_ver})")
     return 0
 

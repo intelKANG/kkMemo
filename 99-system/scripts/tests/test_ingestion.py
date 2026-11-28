@@ -1333,6 +1333,9 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
             priv_stdout = priv_buf.getvalue()
             self.assertIn("https://github.com/alex/kkmemo-private", priv_stdout)
             self.assertIn("帮我导出旧 AI 的记忆", priv_stdout)
+            self.assertIn("harvest --all-local --since-days 365", priv_stdout)
+            self.assertIn("harvest --chatgpt", priv_stdout)
+            self.assertIn("并非固定口令", priv_stdout)
             self.assertTrue((alex_home / ".gemini" / "config" / "plugins" / "kkmemo" / "plugin.json").exists())
         finally:
             if prev_tz is None:
@@ -1352,6 +1355,10 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         self.assertIn("Alex's Private AI Unified Memory Hub", priv_readme)
         self.assertIn("alex/kkmemo-private", priv_readme)
         self.assertIn(f"{cloned_repo.resolve()}/99-system/ONBOARDING.md", priv_readme)
+        self.assertIn("harvest --all-local --since-days 365", priv_readme)
+        self.assertIn("可搜索对话归档区", priv_readme)
+        self.assertIn("harvest --chatgpt", priv_readme)
+        self.assertIn("并非固定口令", priv_readme)
         self.assertIn("场景 A", priv_readme)
         self.assertIn("场景 B", priv_readme)
         self.assertIn("场景 C", priv_readme)
@@ -1385,10 +1392,22 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
                 ]),
                 0,
             )
-        self.assertIn("Help me export memory from my old AI", en_priv_buf.getvalue())
+        en_priv_out = en_priv_buf.getvalue()
+        self.assertIn("Help me export memory from my old AI", en_priv_out)
+        self.assertIn("harvest --all-local --since-days 365", en_priv_out)
+        self.assertIn("harvest --chatgpt", en_priv_out)
+        self.assertIn("NOT fixed commands", en_priv_out)
         en_priv_readme = (en_default_clone / "README.md").read_text(encoding="utf-8")
         self.assertIn("Taylor's Private AI Unified Memory Hub", en_priv_readme)
+        self.assertIn("harvest --all-local --since-days 365", en_priv_readme)
+        self.assertIn("searchable chat archive", en_priv_readme)
+        self.assertIn("Notion is connected, and \"kkMemo Exchange\"", en_priv_readme)
+        self.assertIn("harvest --chatgpt", en_priv_readme)
+        self.assertIn("NOT Fixed Commands", en_priv_readme)
         self.assertIn("Scenario A", en_priv_readme)
+        self.assertIn("Scenario B", en_priv_readme)
+        self.assertIn("Scenario C", en_priv_readme)
+        self.assertIn("Scenario D", en_priv_readme)
         self.assertIn("Custom Instructions", en_priv_readme)
         self.assertIn("Only select repositories", en_priv_readme)
         self.assertIn("00-lenses/advisor.md", en_priv_readme)
@@ -2007,18 +2026,30 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         )
         self.assertEqual(leg_rc, 0)
 
-        # (c) Verify `./kkmemo bump [patch|minor|major]` deterministic auto-versioning
+        # (c) Verify `./kkmemo bump [patch|minor|major]` deterministic auto-versioning & static badge sync
         bump_repo = self.tmp_dir / "bump_sandbox"
         (bump_repo / "99-system" / "scripts").mkdir(parents=True, exist_ok=True)
         shutil.copy2(oss_root / "99-system" / "scripts" / "kkmemo_cli.py", bump_repo / "99-system" / "scripts" / "kkmemo_cli.py")
         (bump_repo / "99-system" / "config.json").write_text('{"schema_version": "1.0"}\n', encoding="utf-8")
+        (bump_repo / "README.md").write_text(
+            "# kkMemo\n[![Release](https://img.shields.io/badge/release-v1.0.0-blue)](https://github.com/intelKANG/kkMemo/releases)\n",
+            encoding="utf-8",
+        )
+        (bump_repo / "README.zh-CN.md").write_text(
+            "# kkMemo\n[![Release](https://img.shields.io/badge/release-v1.0.0-blue)](https://github.com/intelKANG/kkMemo/releases)\n",
+            encoding="utf-8",
+        )
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(kkai_cli.main(["--repo-root", str(bump_repo), "bump", "--set", "1.0.0"]), 0)
             self.assertEqual(kkai_cli.main(["--repo-root", str(bump_repo), "bump", "patch"]), 0)
         self.assertIn('VERSION = "1.0.1"', (bump_repo / "99-system" / "scripts" / "kkmemo_cli.py").read_text(encoding="utf-8"))
+        self.assertIn("https://img.shields.io/badge/release-v1.0.1-blue", (bump_repo / "README.md").read_text(encoding="utf-8"))
+        self.assertIn("https://img.shields.io/badge/release-v1.0.1-blue", (bump_repo / "README.zh-CN.md").read_text(encoding="utf-8"))
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(kkai_cli.main(["--repo-root", str(bump_repo), "bump", "minor"]), 0)
         self.assertIn('VERSION = "1.1.0"', (bump_repo / "99-system" / "scripts" / "kkmemo_cli.py").read_text(encoding="utf-8"))
+        self.assertIn("https://img.shields.io/badge/release-v1.1.0-blue", (bump_repo / "README.md").read_text(encoding="utf-8"))
+        self.assertIn("https://img.shields.io/badge/release-v1.1.0-blue", (bump_repo / "README.zh-CN.md").read_text(encoding="utf-8"))
 
     def test_22_multilingual_en_zh_ja_es_setup_merge_and_unicode_fts(self) -> None:
         import re
