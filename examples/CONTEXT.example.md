@@ -1,7 +1,7 @@
 ---
 id: "kkmemo-l0-global-kernel"
 layer: L0
-schema: "5.2"
+schema: "1.0"
 compiled_at: "2026-11-28T06:00:00Z"
 total_indexed_docs: 18
 generator: "./kkmemo compile"

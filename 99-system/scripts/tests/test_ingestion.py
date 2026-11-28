@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-v5.2 Comprehensive Adversarial & Architectural Test Suite for kkMemo Self-Metabolizing Memory OS.
+Comprehensive Adversarial & Architectural Test Suite for kkMemo Self-Metabolizing Memory OS.
 Tests v4.0 production hardening, v5.0 brain-inspired architecture, v5.1 multi-agent sync, AND v5.2 security & UX:
   1. Zero-Secret Redaction (v5.2 `$` prefix fix, bcrypt/Notion/webhooks, false-positive immunities, idempotency)
   2. Goldilocks Guardrail, Inbox Triage (`list`/`drop`/`promote --slug`) & Untrusted Confirmation Gate
@@ -1051,7 +1051,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
     def test_16_sparse_checkout_episode_preservation_timezone_and_undo(self) -> None:
         # 1. Owner Timezone Alignment (`Asia/Shanghai` UTC+8 eliminates midnight-to-8am date skew!)
         (self.tmp_dir / "99-system" / "config.json").write_text(
-            json.dumps({"schema_version": "5.1", "timezone": "Asia/Shanghai"}, indent=2),
+            json.dumps({"schema_version": "1.0", "timezone": "Asia/Shanghai"}, indent=2),
             encoding="utf-8",
         )
         kkai_cli.main([
@@ -1232,7 +1232,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         cursor_mdc = (tmp_home / ".cursor" / "rules" / "kkmemo.mdc").read_text(encoding="utf-8")
         self.assertTrue(
             cursor_mdc.startswith(
-                "---\ndescription: kkMemo Unified Cross-Agent Memory (v5.2)\nalwaysApply: true\n---\n"
+                "---\ndescription: kkMemo Unified Cross-Agent Memory\nalwaysApply: true\n---\n"
             )
         )
         self.assertIn("Composer", cursor_mdc)
@@ -1248,7 +1248,8 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         # Verify Antigravity global plugin & dual MCP+CLI rule
         agy_dir = tmp_home / ".gemini" / "config" / "plugins" / "kkmemo"
         agy_plugin = json.loads((agy_dir / "plugin.json").read_text(encoding="utf-8"))
-        self.assertEqual(agy_plugin["version"], "5.2.0")
+        self.assertRegex(kkai_cli.VERSION, r"^\d+\.\d+\.\d+$")
+        self.assertEqual(agy_plugin["version"], kkai_cli.VERSION)
         agy_mcp = json.loads((agy_dir / "mcp_config.json").read_text(encoding="utf-8"))
         self.assertIn("kkmemo", agy_mcp["mcpServers"])
         agy_rule = (agy_dir / "rules" / "AGENTS.md").read_text(encoding="utf-8")
@@ -1306,7 +1307,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         public_readme = Path(__file__).resolve().parents[3] / "README.md"
         shutil.copy2(public_readme, cloned_repo / "README.md")
         (cloned_repo / "99-system" / "config.json").write_text(
-            json.dumps({"schema_version": "5.2", "timezone": "auto"}, indent=2),
+            json.dumps({"schema_version": "1.0", "timezone": "auto"}, indent=2),
             encoding="utf-8",
         )
         self.assertIn("Use this template", (cloned_repo / "README.md").read_text(encoding="utf-8"))
@@ -1972,6 +1973,19 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
             self.tmp_dir,
         )
         self.assertEqual(leg_rc, 0)
+
+        # (c) Verify `./kkmemo bump [patch|minor|major]` deterministic auto-versioning
+        bump_repo = self.tmp_dir / "bump_sandbox"
+        (bump_repo / "99-system" / "scripts").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(oss_root / "99-system" / "scripts" / "kkmemo_cli.py", bump_repo / "99-system" / "scripts" / "kkmemo_cli.py")
+        (bump_repo / "99-system" / "config.json").write_text('{"schema_version": "1.0"}\n', encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(kkai_cli.main(["--repo-root", str(bump_repo), "bump", "--set", "1.0.0"]), 0)
+            self.assertEqual(kkai_cli.main(["--repo-root", str(bump_repo), "bump", "patch"]), 0)
+        self.assertIn('VERSION = "1.0.1"', (bump_repo / "99-system" / "scripts" / "kkmemo_cli.py").read_text(encoding="utf-8"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(kkai_cli.main(["--repo-root", str(bump_repo), "bump", "minor"]), 0)
+        self.assertIn('VERSION = "1.1.0"', (bump_repo / "99-system" / "scripts" / "kkmemo_cli.py").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

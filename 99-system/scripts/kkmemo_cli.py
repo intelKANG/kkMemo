@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-kkMemo Unified CLI & MCP Engine (`./kkmemo`) — v5.2 Role-Adaptive & Multi-Agent Hardened Memory OS
+kkMemo Unified CLI & MCP Engine (`./kkmemo`) — Role-Adaptive & Multi-Agent Hardened Memory OS
 Zero-Dependency Python 3 (Stdlib Only).
 
 Cognitive 4-Zone + Role-Adaptive Multi-View Lenses Layout:
@@ -37,8 +37,8 @@ if str(SCRIPT_DIR) not in sys.path:
 
 import redact  # noqa: E402
 
-SCHEMA_VERSION = "5.2"
-VERSION = "5.2.0"
+SCHEMA_VERSION = "1.0"
+VERSION = "1.0.0"
 MAX_KERNEL_LINES = 90
 MAX_LENS_LINES = 150
 MAX_FOCUSED_LINES = 160
@@ -1465,7 +1465,7 @@ def _ensure_automations_file(auto_path: Path, today: str, iso_now: str) -> None:
                 "",
                 "| 生效起 (valid_from) | 生效止 (valid_until) | 变更说明 | 来源 Agent |",
                 "| :--- | :--- | :--- | :--- |",
-                f"| `{today}` | `present` | 初始化 v5.1 后台自动化独占锁注册表 | `system-init` |",
+                f"| `{today}` | `present` | 初始化后台自动化独占锁注册表 | `system-init` |",
                 "",
             ]
         ),
@@ -1693,7 +1693,7 @@ def compile_hot_context(
     project_immunity_floor: Optional[int] = None,
 ) -> Path:
     """
-    Compile Role-Adaptive Multi-View Context (`v5.1`):
+    Compile Role-Adaptive Multi-View Context:
       1) Auto-evict expired tasks (`expires < today` in owner timezone) & promote Auto-Mitosis scopes (`>=3` items).
       2) Derived Static Scope & Topic Lenses (`00-lenses/<scope>.md`, <=150 lines) ONLY for scopes/topics
          with >=1 real item (Zero-Item Auto-Hide + Zero-Blindness Overflow).
@@ -3604,7 +3604,7 @@ def _infer_scope_from_wikilinks(repo_root: Path, body: str) -> Optional[str]:
 
 def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
     """
-    Fast-Path Admission, Atomic Fact Slots, Scope Normalization & Security Guard (`v5.1`):
+    Fast-Path Admission, Atomic Fact Slots, Scope Normalization & Security Guard:
     - Blocks suspected prompt-injection payloads before entering `01-state/` or `02-playbooks/`.
     - `--untrusted` quarantines external email/web content into `04-inbox/` (`confidence: low`).
     - Subjective `preference`/`goal` without `--confirmed-by-user` -> routed to `04-inbox/`.
@@ -4826,7 +4826,7 @@ def cmd_consolidate(args: argparse.Namespace, repo_root: Path) -> int:
     secret_report = redact.scan_path(repo_root, in_place=False)
 
     print("============================================================")
-    print(f"  kkMemo v{SCHEMA_VERSION} Self-Metabolizing Consolidation (./kkmemo consolidate)")
+    print(f"  kkMemo v{VERSION} Self-Metabolizing Consolidation (./kkmemo consolidate)")
     print("============================================================")
     print(f"  1. Global Kernel (CONTEXT.md)  : {ctx_lines} / {MAX_KERNEL_LINES} lines ({'HEALTHY' if ctx_lines <= MAX_KERNEL_LINES else 'OVER'})")
     print(f"  2. Derived Lenses              : {len(lenses)} active lens(es)")
@@ -5088,7 +5088,7 @@ def cmd_status(repo_root: Path, now_override: Optional[dt.datetime] = None) -> i
     lenses = sorted((repo_root / "00-lenses").glob("*.md")) if (repo_root / "00-lenses").exists() else []
 
     print("============================================================")
-    print(f"  kkMemo v{SCHEMA_VERSION} Role-Adaptive 4-Zone Memory — Status & Index")
+    print(f"  kkMemo v{VERSION} Role-Adaptive 4-Zone Memory — Status & Index")
     print("============================================================")
     print(f"  Repository Root : {repo_root}")
     print(f"  Global Kernel   : {ctx_path.relative_to(repo_root)} | Lenses: {len(lenses)}")
@@ -6535,7 +6535,7 @@ mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Doc
 def _render_codex_hook(kkmemo_bin: Path, context_md: Path, agents_md: Path) -> str:
     onboarding_md = kkmemo_bin.parent / "99-system" / "ONBOARDING.md"
     return (
-        "## kkMemo Unified Memory — Codex CLI Integration (v5.2)\n"
+        "## kkMemo Unified Memory — Codex CLI Integration\n"
         f"- **闲聊/测试零消耗豁免**：纯寒暄、连通性测试或简单语法问询直接秒回，**不执行拉取与读库**。\n"
         f"- **首次触及个人实务单次加载（严禁遍历 `03-episodes/`）**：凡涉及与我个人相关的任何项目、工作实务、背景偏好或记忆指令时（仅排除纯寒暄与无关公共常识），先静默执行 `{kkmemo_bin} pull --smart`（5 分钟缓存、断网降级，且**顺带自动补推 `auto-flush` 上次残留的未推送本地提交**），随后只读 `{context_md}`、`{agents_md}` 并运行 `{kkmemo_bin} context --cwd \"$PWD\"`（`<=160 行` 窄深聚焦）。\n"
         f"- **Stateless CLI 防关窗丢记忆保护 & 纠偏入箱**：Codex CLI 无后台常驻守护进程，用户随时可能 `Cmd+W` 关窗；凡改服务器/项目参数、敲定方案/重要研究或业务结论、新建项目仓库或排完故障根因，**必须在同一轮输出最终回复（Final Answer）之前立即执行** `{kkmemo_bin} slot <slug> --set k=v` 或 `{kkmemo_bin} remember ...` 本地落盘（外部网页/邮件内容必加 `--untrusted`；误写可跑 `{kkmemo_bin} undo`）；若用户在对话中当场纠正输出风格/排版/习惯，顺手调用 `{kkmemo_bin} inbox add --type rule ...` 暂存候选。\n"
@@ -6546,7 +6546,7 @@ def _render_codex_hook(kkmemo_bin: Path, context_md: Path, agents_md: Path) -> s
 def _render_claude_hook(kkmemo_bin: Path, context_md: Path, agents_md: Path) -> str:
     onboarding_md = kkmemo_bin.parent / "99-system" / "ONBOARDING.md"
     return (
-        "## kkMemo Unified Memory — Claude Code Integration (v5.2)\n"
+        "## kkMemo Unified Memory — Claude Code Integration\n"
         f"- **闲聊/测试零消耗豁免**：纯寒暄或一次性通用问答直接回复，**不执行拉取与读库**。\n"
         f"- **首次触及个人实务单次加载（严禁遍历 `03-episodes/`）**：凡涉及与我个人相关的任何项目、工作实务、背景偏好或记忆指令时（仅排除纯寒暄与无关公共常识），静默执行 `{kkmemo_bin} pull --smart`（自动补推残留提交），随后读取 `{context_md}`、`{agents_md}` 并运行 `{kkmemo_bin} context --cwd \"$PWD\"`（`<=160 行`）。\n"
         f"- **Subagent / Task 委派护栏（`Single-Scribe` 子智能体严格只读）**：通过 `Task` / `Explore` 派生的所有子智能体（Subagents）对 kkMemo **严格只读（Read-Only）**——子智能体仅可读取 `CONTEXT.md` 或 `00-lenses/<scope>.md`，**严禁调用 `slot`、`remember`、`handoff` 或 `sync` 写库**；全场仅允许 Claude Code **主会话单笔执笔（`Single-Scribe`）**，彻底杜绝并发抢写冲突！\n"
@@ -6557,7 +6557,7 @@ def _render_claude_hook(kkmemo_bin: Path, context_md: Path, agents_md: Path) -> 
 def _render_dsh_hook(kkmemo_bin: Path, context_md: Path, agents_md: Path) -> str:
     onboarding_md = kkmemo_bin.parent / "99-system" / "ONBOARDING.md"
     return (
-        "## kkMemo Unified Memory — DeepSeek Harness (`dsh`) Integration (v5.2)\n"
+        "## kkMemo Unified Memory — DeepSeek Harness (`dsh`) Integration\n"
         f"- **闲聊/测试零消耗豁免**：纯寒暄、连通性测试或通用常识问询直接秒回，**不拉取不读库**。\n"
         f"- **按需单次加载（严禁遍历 `03-episodes/`）**：首次触及实务时执行 `{kkmemo_bin} pull --smart`，读取 `{context_md}`、`{agents_md}` 及对应域透镜 `00-lenses/<scope>.md`（或跑 `{kkmemo_bin} context --cwd \"$PWD\"`）。\n"
         f"- **多 Bot 群聊辩论 `Single-Scribe` 单笔执笔铁律**：在多 Bot 聊天室/讨论组中，所有参谋/辩手角色（Advisor / Debater Bots）**仅只读 `CONTEXT.md` 与 `00-lenses/<scope>.md`，严禁写库**；**仅由房间主控/总结角色（Room Lead / Summarizer）在用户最终拍板后统一调用** `{kkmemo_bin} slot` / `{kkmemo_bin} remember` 落盘（外部内容必加 `--untrusted`；用户当场纠偏则跑 `{kkmemo_bin} inbox add`）。\n"
@@ -6568,7 +6568,7 @@ def _render_dsh_hook(kkmemo_bin: Path, context_md: Path, agents_md: Path) -> str
 def _render_antigravity_rule(kkmemo_bin: Path, context_md: Path, agents_md: Path) -> str:
     onboarding_md = kkmemo_bin.parent / "99-system" / "ONBOARDING.md"
     return (
-        "## kkMemo Unified Memory — Google Antigravity & T3 Code Native Plugin Rule (v5.2)\n"
+        "## kkMemo Unified Memory — Google Antigravity & T3 Code Native Plugin Rule\n"
         f"- **闲聊/测试零消耗豁免**：纯寒暄、连通性测试或一次性简单常识问询直接秒回，**不执行拉取与读库**。\n"
         f"- **原生 `kkmemo` MCP + CLI 双通道协同（严禁遍历 `03-episodes/`）**：你同时拥有原生 `kkmemo` MCP 工具集（`kkmemo_context`、`kkmemo_slot`、`kkmemo_remember`、`kkmemo_automation`、`kkmemo_task`、`kkmemo_search`、`kkmemo_pulse`、`kkmemo_handoff`、`kkmemo_inbox_add`、`kkmemo_promote`、`kkmemo_supersede`、`kkmemo_log_session`）与终端 CLI（`{kkmemo_bin} pull --smart` / `{kkmemo_bin} sync --push`）。凡涉及与我个人相关的任何事项、工作实务、背景偏好或记忆指令时（仅排除纯寒暄与无关公共常识），先静默执行 `{kkmemo_bin} pull --smart`（5 分钟缓存 + 自动补推残留提交），随后调用 `kkmemo_context`（传 `cwd`）或只读 `{context_md}`、`{agents_md}` 及对应 `00-lenses/<scope>.md`。\n"
         f"- **动刀即落盘 + 纠偏入箱 + 完整冷归档闭环（`Single-Scribe`）**：\n"
@@ -6581,10 +6581,10 @@ def _render_cursor_mdc(kkmemo_bin: Path, context_md: Path, agents_md: Path) -> s
     onboarding_md = kkmemo_bin.parent / "99-system" / "ONBOARDING.md"
     return (
         "---\n"
-        "description: kkMemo Unified Cross-Agent Memory (v5.2)\n"
+        "description: kkMemo Unified Cross-Agent Memory\n"
         "alwaysApply: true\n"
         "---\n\n"
-        "## kkMemo Unified Memory — Cursor Composer & Agent Rule (v5.2)\n"
+        "## kkMemo Unified Memory — Cursor Composer & Agent Rule\n"
         f"- **闲聊零消耗豁免**：纯语法问答或寒暄直接回复，不触发记忆拉取。\n"
         f"- **工作区窄深聚焦启动（严禁遍历 `03-episodes/`）**：Composer / Agent 首次涉及与我个人相关的任何项目、工作实务或记忆指令时，先执行 `{kkmemo_bin} pull --smart`，再调用 `kkmemo` MCP 工具 `kkmemo_context`（传入当前工作区 `cwd`）或运行 `{kkmemo_bin} context --cwd \"$PWD\"`（`<=160 行` 精准注入项目槽位与对应 `00-lenses/<scope>.md`，必要时读 `{context_md}` 与 `{agents_md}`）。\n"
         f"- **Composer 动刀即落盘、纠偏入箱 & `Single-Scribe`**：改服务器/项目参数、敲定方案/业务结论、新建项目或排完故障根因时，当轮立即调用 MCP `kkmemo_slot` / `kkmemo_remember`（外部网页/文档必传 `untrusted: true`）；用户当场纠正输出风格/排版/习惯时顺手调用 `kkmemo_inbox_add`；并行 Background Agents 保持只读，由主 Composer 单笔执笔。\n"
@@ -6989,7 +6989,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
                 {
                     "name": "kkmemo",
                     "displayName": "kkMemo Unified Memory",
-                    "description": "Zero-dependency cross-agent personal memory hub (v5.2): role-adaptive views, craft handbooks, automation locks, and 12 kkmemo MCP tools.",
+                    "description": "kkMemo — 跨 AI 统一记忆中枢: role-adaptive views, craft handbooks, automation locks, and 12 kkmemo MCP tools.",
                     "version": VERSION,
                     "suggestedPrompts": [
                         "读下记忆，汇报当前活跃项目与进展",
@@ -7023,7 +7023,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
             encoding="utf-8",
         )
         (target_plugin_dir / "README.md").write_text(
-            f"# kkMemo Unified Memory Plugin (v5.2)\n\n"
+            f"# kkMemo Unified Memory Plugin\n\n"
             f"Automatically connects Google Antigravity / T3 Code to your unified kkMemo memory repository at `{actual_root}`.\n"
             f"- **Always-on Smart Rule**: `rules/AGENTS.md`\n"
             f"- **Bundled MCP Server**: `kkmemo` (`{kkmemo_bin} mcp`, 12 tools)\n",
@@ -7314,7 +7314,7 @@ def cmd_upgrade_engine(args: argparse.Namespace, repo_root: Path) -> int:
 
 
 # ---------------------------------------------------------------------------
-# Zero-Data-Loss 3-Way Git Merge & CRDT Conflict Resolution (v5.1 Paths)
+# Zero-Data-Loss 3-Way Git Merge & CRDT Conflict Resolution
 # ---------------------------------------------------------------------------
 
 def _git_show_stage(repo_root: Path, stage: int, rel_path: str) -> str:
@@ -8753,15 +8753,84 @@ def cmd_mcp(repo_root: Path) -> int:
 
 
 # ---------------------------------------------------------------------------
+
+def cmd_bump(args: argparse.Namespace, repo_root: Path) -> int:
+    """Deterministic SemVer bumper for maintainers (`./kkmemo bump [patch|minor|major] [--set X.Y.Z]`)."""
+    script_target = repo_root / "99-system" / "scripts" / "kkmemo_cli.py"
+    if not script_target.is_file() or script_target.is_symlink():
+        print(f"[kkmemo bump] Error: engine script not found at {script_target}", file=sys.stderr)
+        return 1
+    src_txt = script_target.read_text(encoding="utf-8")
+    m_ver = re.search(r'^VERSION\s*=\s*"(\d+)\.(\d+)\.(\d+)"', src_txt, flags=re.MULTILINE)
+    m_sch = re.search(r'^SCHEMA_VERSION\s*=\s*"([^"]+)"', src_txt, flags=re.MULTILINE)
+    if not m_ver:
+        print("[kkmemo bump] Error: could not locate VERSION = \"X.Y.Z\" in kkmemo_cli.py", file=sys.stderr)
+        return 1
+    old_ver = f"{m_ver.group(1)}.{m_ver.group(2)}.{m_ver.group(3)}"
+    maj, min_v, pat = int(m_ver.group(1)), int(m_ver.group(2)), int(m_ver.group(3))
+    explicit_ver = (getattr(args, "set_version", None) or "").strip().lstrip("v")
+    new_schema = m_sch.group(1) if m_sch else SCHEMA_VERSION
+    if explicit_ver:
+        if not re.fullmatch(r"\d+\.\d+\.\d+", explicit_ver):
+            print(f"[kkmemo bump] Error: invalid SemVer {explicit_ver!r} (expected X.Y.Z)", file=sys.stderr)
+            return 1
+        new_ver = explicit_ver
+        new_maj = int(new_ver.split(".")[0])
+        if new_maj != maj:
+            new_schema = f"{new_maj}.0"
+    else:
+        part = (getattr(args, "part", None) or "patch").lower()
+        if part == "major":
+            maj += 1
+            min_v = 0
+            pat = 0
+            new_schema = f"{maj}.0"
+        elif part == "minor":
+            min_v += 1
+            pat = 0
+        else:
+            pat += 1
+        new_ver = f"{maj}.{min_v}.{pat}"
+
+    updated_txt = re.sub(
+        r'^VERSION\s*=\s*"\d+\.\d+\.\d+"',
+        f'VERSION = "{new_ver}"',
+        src_txt,
+        count=1,
+        flags=re.MULTILINE,
+    )
+    if m_sch and new_schema != m_sch.group(1):
+        updated_txt = re.sub(
+            r'^SCHEMA_VERSION\s*=\s*"[^"]+"',
+            f'SCHEMA_VERSION = "{new_schema}"',
+            updated_txt,
+            count=1,
+            flags=re.MULTILINE,
+        )
+        cfg_p = repo_root / "99-system" / "config.json"
+        if cfg_p.is_file() and not cfg_p.is_symlink():
+            try:
+                c_obj = json.loads(cfg_p.read_text(encoding="utf-8"))
+                if isinstance(c_obj, dict):
+                    c_obj["schema_version"] = new_schema
+                    cfg_p.write_text(json.dumps(c_obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            except Exception:
+                pass
+
+    script_target.write_text(updated_txt, encoding="utf-8")
+    print(f"[kkmemo bump] Version bumped: {old_ver} -> {new_ver} (schema={new_schema}, git tag: v{new_ver})")
+    return 0
+
 # CLI Argument Parser & Entrypoint
 # ---------------------------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="kkmemo",
-        description=f"kkMemo v{SCHEMA_VERSION} Role-Adaptive & Multi-Agent Hardened Self-Metabolizing Memory CLI",
+        description=f"kkMemo v{VERSION} — 跨 AI 统一记忆中枢 CLI & MCP Engine",
     )
     parser.add_argument("--repo-root", default=str(REPO_ROOT), help="Path to kkMemo repository root")
+    parser.add_argument("-V", "--version", action="version", version=f"kkmemo {VERSION} (schema {SCHEMA_VERSION})")
     sub = parser.add_subparsers(dest="command", required=True)
 
     all_types = [
@@ -9035,6 +9104,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_upg = sub.add_parser("upgrade-engine", help="Upgrade engine files without touching user memory 01~04")
     p_upg.add_argument("--from", dest="source_dir", required=True)
 
+    p_bump = sub.add_parser("bump", help="Bump SemVer VERSION in kkmemo_cli.py (patch|minor|major)")
+    p_bump.add_argument("part", nargs="?", choices=["patch", "minor", "major"], default="patch")
+    p_bump.add_argument("--set", dest="set_version", default=None, help="Set explicit X.Y.Z SemVer")
+
     sub.add_parser("mcp", help="Run zero-dependency MCP stdio JSON-RPC 2.0 server (12 tools)")
 
     return parser
@@ -9098,6 +9171,8 @@ def _dispatch_command(args: argparse.Namespace, repo_root: Path) -> int:
         return cmd_hook_repo(args, repo_root)
     if args.command == "upgrade-engine":
         return cmd_upgrade_engine(args, repo_root)
+    if args.command == "bump":
+        return cmd_bump(args, repo_root)
     if args.command == "mcp":
         return cmd_mcp(repo_root)
     return 0

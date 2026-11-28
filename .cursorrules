@@ -1,4 +1,4 @@
-# Cursor / Windsurf / IDE Agent Rules (kkMemo v5.2)
+# Cursor / Windsurf / IDE Agent Rules (kkMemo)
 
 1. **启动聚焦（严禁遍历 `03-episodes/`）**：
    - 读取 `./CONTEXT.md`（`<=90 行` 全局路由）与 `./AGENTS.md`（运行时宪章），运行 `./kkmemo context --cwd "$PWD"`（`<=160 行` 窄深聚焦当前项目槽位与对应 `00-lenses/<scope>.md`）。

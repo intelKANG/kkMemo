@@ -1,4 +1,4 @@
-# AGENTS.md — kkMemo v5.2 角色自适应与多智能体记忆宪章
+# AGENTS.md — kkMemo 角色自适应与多智能体记忆宪章
 
 > **平台无关**：适用于 CLI / IDE / MCP / 常驻管家 Bot / Web Agent。首次建库、旧记忆导出、配 Deploy Key 或双路径桥接时读 [`./99-system/ONBOARDING.md`](./99-system/ONBOARDING.md)。
 

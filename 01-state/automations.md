@@ -29,4 +29,4 @@ summary: "跨 Agent 后台定时任务与常驻守护进程独占锁台账（防
 
 | 生效起 (valid_from) | 生效止 (valid_until) | 变更说明 | 来源 Agent |
 | :--- | :--- | :--- | :--- |
-| `2026-11-19` | `present` | 初始化 v5.1 后台自动化独占锁注册表 | `system-init` |
+| `2026-11-19` | `present` | 初始化 后台自动化独占锁注册表 | `system-init` |

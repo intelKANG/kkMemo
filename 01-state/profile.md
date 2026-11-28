@@ -38,4 +38,4 @@ summary: "空白画像与偏好骨架（受 Goldilocks 确认锁保护，严禁 
 
 | 生效起 (valid_from) | 生效止 (valid_until) | 变更说明 | 来源 Agent |
 | :--- | :--- | :--- | :--- |
-| `2026-11-19` | `present` | 初始化 v5.1 个人画像与协作偏好骨架（开启 Goldilocks 确认锁） | `system-init` |
+| `2026-11-19` | `present` | 初始化 个人画像与协作偏好骨架（开启 Goldilocks 确认锁） | `system-init` |

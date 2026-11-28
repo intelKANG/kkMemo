@@ -1,4 +1,4 @@
-# CLAUDE.md — kkMemo Claude Code 自动引导入口 (v5.2)
+# CLAUDE.md — kkMemo Claude Code 自动引导入口
 
 1. **启动必读（严禁遍历 `03-episodes/`）**：
    - 读 [`./CONTEXT.md`](./CONTEXT.md)（`<=90 行` 全局内核）与 [`./AGENTS.md`](./AGENTS.md)（运行时宪章）。

@@ -1,4 +1,4 @@
-# kkMemo v5.2 初始化建库、双路径桥接与自主管家接入指南 (`99-system/ONBOARDING.md`)
+# kkMemo 初始化建库、双路径桥接与自主管家接入指南 (`99-system/ONBOARDING.md`)
 
 > **按需读取说明**：本指南在**用户说「帮我导出旧 AI 的记忆」**、**首次大批量建库**、**新设备/服务器挂载**、**网页/手机端双路径接入（GitHub 直连 / Notion 交换区）**、**7×24 自主管家 Deploy Key 配置**或**升级引擎**时读取；日常会话无需加载。
 
@@ -144,7 +144,7 @@ kkmemo-hook-repo /path/to/your/project
 ### 5.3 系统与休假安全冷却配置 (`99-system/config.json`)
 ```json
 {
-  "schema_version": "5.2",
+  "schema_version": "1.0",
   "timezone": "auto",
   "auto_harvest_on_sync": true,
   "handoff_ttl_days": 45,

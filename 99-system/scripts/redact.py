@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-kkMemo Sensitive Data Scrubber & Secret Scanner (v5.2 Production-Hardened, Zero-Dependency)
+kkMemo Sensitive Data Scrubber & Secret Scanner (Production-Hardened, Zero-Dependency)
 Honors the architectural security boundary: "私仓不等于端到端加密，不上传凭据"
 """
 from __future__ import annotations
