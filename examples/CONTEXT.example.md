@@ -1,19 +1,20 @@
 ---
 id: "kkai-l0-global-kernel"
 layer: L0
-schema: "5.1"
-compiled_at: "2026-11-19T10:00:00Z"
+schema: "5.2"
+compiled_at: "2026-11-28T06:00:00Z"
 total_indexed_docs: 18
 generator: "./kkai compile"
 ---
 
-# KKAI — L0 全局认知内核与动态路由 (v5.1 Global Kernel)
+# KKAI — 全局认知路由内核 (Global Kernel)
 
-> 🟢 工具型读本文件与 [`./AGENTS.md`](./AGENTS.md)（跑 `./kkai context --cwd "$PWD"`）；自主管家读 [`00-lenses/steward.md`](./00-lenses/steward.md)；对话参谋（ChatGPT/Claude Web）一跳直读 [`00-lenses/advisor.md`](./00-lenses/advisor.md)（严禁遍历 `03-episodes/`）。
-- **实时水位**: State `7` | Playbooks `6` | Episodes `4` | Inbox `1` | Lenses `3`
+> 🟢 工具型读本文件与 [`../AGENTS.md`](../AGENTS.md)（跑 `./kkai context --cwd "$PWD"`）；自主管家读 `00-lenses/steward.md`；对话参谋（ChatGPT/Claude Web）一跳直读 `00-lenses/advisor.md`（严禁遍历 `03-episodes/`）。
+- **实时水位**: State `7` | Playbooks `6` | Episodes `4` | Inbox `3` | Lenses `3`
 - ✈️ **当前外出/免打扰期生效**: **京都秋季休假** (至 `2026-11-24`) — 自动型 Agent 暂停非紧急居家/本机类催办
-- 🤖 **活跃后台自动化 (2 项)**: `ssl-patrol[ops-bot/infra]`, `morning-digest[steward-bot]` — 自动型建定时任务前必查 [`01-state/automations.md`](./01-state/automations.md) 或 [`00-lenses/steward.md`](./00-lenses/steward.md)
-- 💡 待确认候选 [高频共振 x3]: **偏好 Markdown 表格优先于长篇段落** (`04-inbox/2026-11-18-markdown-tables.md`) — 对 AI 说“确认转正 Markdown 表格”即可升入主记忆
+- 🤖 **活跃后台自动化 (2 项)**: `ssl-patrol[ops-bot/infra]`, `morning-digest[steward-bot]` — 自动型建定时任务前必查 [`../01-state/automations.md`](../01-state/automations.md) 或 `00-lenses/steward.md`
+- 📬 **收件箱待盘点 (3 条)** — 对 AI 说「盘点收件箱」（运行 `./kkai inbox list`）即可列出编号勾选并入手册或 `drop` 清理
+- 💡 待确认候选 [高频共振 x3]: **偏好 Markdown 表格优先于长篇段落** (`04-inbox/2026-11-18-markdown-tables.md`) — 对 AI 说“确认转正 偏好 Markdown 表格优先于长”即可升入主记忆
 - ⚠️ **实体变更级联预警 (`STALE_REF`)**: 共有 `1` 篇文档引用了已更新实体，详见对应 `00-lenses/` 或运行 `./kkai consolidate`
 
 ## 1. 全局画像与硬性红线 (`01-state/profile.md`)
@@ -35,11 +36,11 @@ generator: "./kkai compile"
 ## 3. 静态域上下文透镜路由 (`00-lenses/`)
 | 域 (`scope`) | 活跃项目 | 休眠项目 | Playbooks/ADR | 预警 | 按需点读透镜 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `dev` | 2 | 0 | 3 | - | [`00-lenses/dev.md`](./00-lenses/dev.md) |
-| `life` | 1 | 1 | 1 | - | [`00-lenses/life.md`](./00-lenses/life.md) |
-| `ops` | 1 | 0 | 2 | ⚠️ 1 | [`00-lenses/ops.md`](./00-lenses/ops.md) |
+| `dev` | 2 | 0 | 3 | - | `00-lenses/dev.md` |
+| `life` | 1 | 1 | 1 | - | `00-lenses/life.md` |
+| `ops` | 1 | 0 | 2 | ⚠️ 1 | `00-lenses/ops.md` |
 
-## 4. `./kkai` v5.1 命令速查 (详见 [`./AGENTS.md`](./AGENTS.md))
+## 4. `./kkai` 命令速查 (详见 [`../AGENTS.md`](../AGENTS.md))
 - **视图/同步**: `./kkai context [--mode interactive|autonomous|advisor|cron] [--cwd "$PWD"]` | `./kkai pull --smart` | `./kkai sync --push`
-- **记忆/槽位**: `./kkai remember --type <...> --title "..." [--slot k=v] [--untrusted]` | `./kkai slot <slug> --set k=v` | `./kkai undo`
-- **管家/待办**: `./kkai automation set|list|pause` | `./kkai task add|nudge|snooze|mute|done` | `./kkai search "词"`
+- **记忆/盘点**: `./kkai remember --type <...> --title "..." [--slot k=v] [--untrusted]` | `./kkai slot <slug> --set k=v` | `./kkai inbox list|drop` | `./kkai undo`
+- **管家/待办**: `./kkai automation set|list|pause|remove` | `./kkai task add|nudge|snooze|mute|done` | `./kkai search "词"`

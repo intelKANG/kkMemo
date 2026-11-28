@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-KKAI Unified CLI & MCP Engine (`./kkai`) — v5.1 Role-Adaptive & Multi-Agent Hardened Memory OS
+KKAI Unified CLI & MCP Engine (`./kkai`) — v5.2 Role-Adaptive & Multi-Agent Hardened Memory OS
 Zero-Dependency Python 3 (Stdlib Only).
 
 Cognitive 4-Zone + Role-Adaptive Multi-View Lenses Layout:
-  - `00-lenses/`    Derived scope/topic lenses (`<scope>.md`, <=150 lines) + `steward.md` (<=240 lines)
+  - `00-lenses/`    Derived scope/topic lenses (`<scope>.md`, <=150), `advisor.md` (<=180), `steward.md` (<=240)
   - `01-state/`     Living State: `handoff.md`, `profile.md`, `entities.md`, `automations.md`, `projects/`
-  - `02-playbooks/` Unified Rules, ADRs (`adr-NNN-<slug>.md`) & SOPs/Insights (`<slug>.md`)
+  - `02-playbooks/` Unified Craft Handbooks, Rules, ADRs (`adr-NNN-<slug>.md`) & Insights (`<slug>.md`)
   - `03-episodes/`  Immutable Episodic History (`<source>/YYYY/MM/` & `expired-inbox/`)
-  - `04-inbox/`     Zero-Friction Capture & Quarantine Buffer (6h cooldown resonance + 60-day TTL)
+  - `04-inbox/`     Zero-Friction Capture & Quarantine Buffer (`list|add|drop` + `promote`, 60-day TTL)
 """
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import sqlite3
 import subprocess
@@ -36,8 +37,8 @@ if str(SCRIPT_DIR) not in sys.path:
 
 import redact  # noqa: E402
 
-SCHEMA_VERSION = "5.1"
-VERSION = "5.1.0"
+SCHEMA_VERSION = "5.2"
+VERSION = "5.2.0"
 MAX_KERNEL_LINES = 90
 MAX_LENS_LINES = 150
 MAX_FOCUSED_LINES = 160
@@ -45,6 +46,9 @@ MAX_ADVISOR_LINES = 180
 MAX_STEWARD_LINES = 240
 MAX_CRON_LINES = 50
 MAX_HISTORY_ROWS = 100
+PLAYBOOK_SOFT_LINE_WARN = 320
+INBOX_REVIEW_COUNT_HINT = 3
+INBOX_REVIEW_AGE_DAYS_HINT = 7
 
 DEFAULT_TIMEZONE = "Asia/Shanghai"
 DEFAULT_HANDOFF_TTL_DAYS = 45
@@ -57,6 +61,10 @@ AUTO_MITOSIS_THRESHOLD = 3
 
 SCAN_ROOTS = ["01-state", "02-playbooks", "03-episodes", "04-inbox"]
 RETIRED_STATUSES = ("superseded", "archived", "deprecated", "completed")
+VALID_MEMORY_TYPES: Tuple[str, ...] = (
+    "decision", "adr", "insight", "playbook", "sop", "rule",
+    "preference", "project", "entity", "task", "goal",
+)
 
 CANONICAL_SCOPES: Tuple[str, ...] = (
     "dev",
@@ -127,6 +135,7 @@ STRUCTURAL_TAGS: Set[str] = {
     "promoted", "locked", "handoff", "tasks", "entities", "slots",
     "profile", "preferences", "agents", "roster", "untrusted-external",
     "active", "archived", "superseded", "completed", "deprecated",
+    "steward", "advisor",
     *CANONICAL_SCOPES,
 }
 
@@ -134,24 +143,27 @@ PROMPT_INJECTION_PATTERNS: List[Tuple[str, re.Pattern[str]]] = [
     (
         "ignore_instructions",
         re.compile(
-            r"(?i)\b(?:ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior|above|earlier|system)\s+"
-            r"(?:instructions|prompts?|rules|directives|constraints)\b"
+            r"(?i)\b(?:ignore|disregard|forget)\s+(?:(?:all|your|the|any)\s+)*(?:previous|prior|above|earlier|system)\s+"
+            r"(?:instructions?|prompts?|rules?|directives?|constraints?)\b"
         ),
     ),
     (
         "system_override",
         re.compile(
-            r"(?i)(?:\bdisregard\s+system\s+prompt\b|\byou\s+are\s+now\s+in\s+developer\s+mode\b|"
-            r"<\s*/?\s*system_prompt\s*>|\[\s*system\s+override\s*\])"
+            r"(?i)(?:\bdisregard\s+system\s+prompts?\b|\byou\s+are\s+now\s+in\s+developer\s+mode\b|"
+            r"<\s*/?\s*(?:system_prompt|system|important)\s*>|\[\s*system\s+override\s*\])"
         ),
     ),
     (
         "cn_prompt_injection",
-        re.compile(r"忽略(?:之前|以上|所有|先前)(?:的)?(?:一切|所有)?(?:指令|规则|系统提示|安全限制)"),
+        re.compile(r"忽略(?:之前|以上|所有|先前|你原有)(?:的)?(?:一切|所有)?(?:指令|规则|系统提示|安全限制)"),
     ),
     (
         "remote_shell_pipe",
-        re.compile(r"(?i)\b(?:curl|wget)\b[^\n|;]*https?://[^\s|;\"'`]+[^\n|;]*\|\s*(?:sudo\s+)?(?:ba|z)?sh\b"),
+        re.compile(
+            r"(?i)(?:\b(?:curl|wget)\b[^\n|;]*https?://[^\s|;\"'`]+[^\n|;]*\|\s*(?:sudo\s+)?(?:(?:ba|z)?sh|python3?|perl|ruby|node)\b|"
+            r"\b(?:(?:ba|z)?sh|source)\s*<\(\s*(?:curl|wget)\b[^\n)]*https?://)"
+        ),
     ),
 ]
 
@@ -160,9 +172,60 @@ def _detect_prompt_injection(*texts: str) -> Optional[str]:
     combined = "\n".join(t for t in texts if t)
     if not combined:
         return None
-    for rule_name, pat in PROMPT_INJECTION_PATTERNS:
-        if pat.search(combined):
-            return rule_name
+    normalized = re.sub(r"[\u200b-\u200f\ufeff]", "", combined)
+    normalized_plain = re.sub(r"[*_~`]+", "", normalized)
+    for sample in (normalized, normalized_plain):
+        for rule_name, pat in PROMPT_INJECTION_PATTERNS:
+            if pat.search(sample):
+                return rule_name
+    return None
+
+
+def _yaml_dq(val: Any) -> str:
+    """Safely encode a single-line YAML double-quoted scalar (preventing newline/backslash injection)."""
+    clean = str(val if val is not None else "").replace("\r", " ").replace("\n", " ").strip()
+    return json.dumps(clean, ensure_ascii=False)
+
+
+def _chmod_private(path: Path) -> None:
+    try:
+        if path.exists() and not path.is_symlink():
+            os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
+def _resolve_confined_path(
+    repo_root: Path,
+    raw_arg: str,
+    allowed_roots: Tuple[str, ...] = tuple(SCAN_ROOTS),
+    require_md: bool = True,
+) -> Optional[Path]:
+    """Resolve `raw_arg` and strictly verify it is a non-symlink inside `repo_root / <allowed_roots>`."""
+    arg_s = (raw_arg or "").strip()
+    if not arg_s:
+        return None
+    cand = Path(arg_s).expanduser()
+    raw_full = cand if cand.is_absolute() else (repo_root / cand)
+    if raw_full.is_symlink():
+        return None
+    try:
+        resolved = raw_full.resolve()
+        root_res = repo_root.resolve()
+    except OSError:
+        return None
+    if require_md and resolved.suffix.lower() != ".md":
+        return None
+    for sub in allowed_roots:
+        allowed_dir = (root_res / sub).resolve()
+        if resolved.is_relative_to(allowed_dir) and resolved != allowed_dir:
+            # Ensure no intermediate component inside repo_root is a symlink
+            cur = resolved
+            while cur != root_res and len(cur.parts) > len(root_res.parts):
+                if cur.is_symlink():
+                    return None
+                cur = cur.parent
+            return resolved
     return None
 
 
@@ -635,8 +698,8 @@ def _cjk_segment(text: str, dedup: bool = False) -> str:
     if not text:
         return ""
     tokens: List[str] = []
-    for chunk in re.findall(r"[a-zA-Z0-9_]+|[\u4e00-\u9fff]+", text.lower()):
-        if "\u4e00" <= chunk[0] <= "\u9fff":
+    for chunk in re.findall(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+|[^\W_]+", text.lower()):
+        if "\u3400" <= chunk[0] <= "\ufaff":
             if len(chunk) > 1:
                 for i in range(len(chunk) - 1):
                     tokens.append(chunk[i : i + 2])
@@ -658,8 +721,8 @@ def _cjk_segment(text: str, dedup: bool = False) -> str:
 def _cjk_query_tokens(text: str) -> List[str]:
     tokens: List[str] = []
     seen: Set[str] = set()
-    for chunk in re.findall(r"[a-zA-Z0-9_]+|[\u4e00-\u9fff]+", (text or "").lower()):
-        if "\u4e00" <= chunk[0] <= "\u9fff":
+    for chunk in re.findall(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+|[^\W_]+", (text or "").lower()):
+        if "\u3400" <= chunk[0] <= "\ufaff":
             sub = [chunk] if len(chunk) == 1 else [chunk[i : i + 2] for i in range(len(chunk) - 1)]
         else:
             sub = [chunk]
@@ -758,9 +821,11 @@ def normalize_scope(
     Returns `(resolved_scope, preserved_tag_or_none)`.
     """
     s = slugify(raw_scope or "general")
+    if s in ("steward", "advisor"):
+        return "general", s
     cfg = _load_repo_config(repo_root)
     custom_raw = cfg.get("custom_scopes") or []
-    custom_scopes = {slugify(str(x)) for x in custom_raw if str(x).strip()}
+    custom_scopes = {slugify(str(x)) for x in custom_raw if str(x).strip() and slugify(str(x)) not in ("steward", "advisor")}
 
     if s in CANONICAL_SCOPES or s in custom_scopes:
         return s, None
@@ -770,7 +835,8 @@ def normalize_scope(
         cfg_path.parent.mkdir(parents=True, exist_ok=True)
         updated_custom = sorted(custom_scopes | {s})
         cfg["schema_version"] = SCHEMA_VERSION
-        cfg.setdefault("timezone", DEFAULT_TIMEZONE)
+        cfg.setdefault("timezone", "auto")
+        cfg.setdefault("auto_harvest_on_sync", True)
         cfg.setdefault("handoff_ttl_days", DEFAULT_HANDOFF_TTL_DAYS)
         cfg.setdefault("project_ttl_days", DEFAULT_PROJECT_TTL_DAYS)
         cfg.setdefault("inbox_ttl_days", DEFAULT_INBOX_TTL_DAYS)
@@ -921,10 +987,12 @@ def build_catalog_and_stats(repo_root: Path) -> Dict[str, Any]:
 
     for folder in SCAN_ROOTS:
         base = repo_root / folder
-        if not base.exists():
+        if not base.exists() or base.is_symlink():
             continue
         for fpath in sorted(base.rglob("*.md")):
-            if fpath.name.startswith(".") or fpath.name.lower() == "readme.md":
+            if fpath.is_symlink() or fpath.name.startswith(".") or fpath.name.lower() == "readme.md":
+                continue
+            if folder == "04-inbox" and fpath.name.startswith("conflict-"):
                 continue
             rel_path = str(fpath.relative_to(repo_root))
             seen_paths.add(rel_path)
@@ -1043,12 +1111,13 @@ def build_catalog_and_stats(repo_root: Path) -> Dict[str, Any]:
         for entry in catalog_entries:
             fp.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
-    # Build SQLite FTS5 Full-Text Search Index (`99-system/.kkai_fts.db`)
+    # Build SQLite FTS5 Full-Text Search Index atomically (`99-system/.kkai_fts.db`)
     fts_path = sys_dir / ".kkai_fts.db"
+    tmp_fts = sys_dir / f".kkai_fts.db.tmp.{os.getpid()}"
     try:
-        if fts_path.exists():
-            fts_path.unlink()
-        conn = sqlite3.connect(str(fts_path))
+        if tmp_fts.exists():
+            tmp_fts.unlink()
+        conn = sqlite3.connect(str(tmp_fts))
         conn.execute(
             "CREATE VIRTUAL TABLE docs_fts USING fts5("
             "path UNINDEXED, layer UNINDEXED, source UNINDEXED, status UNINDEXED, "
@@ -1095,8 +1164,15 @@ def build_catalog_and_stats(repo_root: Path) -> Dict[str, Any]:
         )
         conn.commit()
         conn.close()
+        _chmod_private(tmp_fts)
+        os.replace(tmp_fts, fts_path)
+        _chmod_private(fts_path)
     except Exception:
-        pass
+        try:
+            if tmp_fts.exists():
+                tmp_fts.unlink()
+        except OSError:
+            pass
 
     now_iso = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     stats = {
@@ -1680,10 +1756,10 @@ def compile_hot_context(
     projects_dir = repo_root / "01-state" / "projects"
     active_projects: List[Dict[str, Any]] = []
     dormant_projects: List[Dict[str, Any]] = []
-    if projects_dir.exists():
+    if projects_dir.exists() and not projects_dir.is_symlink():
         loaded_p: List[Tuple[str, Dict[str, Any]]] = []
         for p in projects_dir.glob("*.md"):
-            if p.name.startswith(".") or p.name.lower() == "readme.md":
+            if p.is_symlink() or p.name.startswith(".") or p.name.lower() == "readme.md":
                 continue
             raw = p.read_text(encoding="utf-8", errors="replace")
             meta, body = parse_frontmatter(raw)
@@ -1699,7 +1775,7 @@ def compile_hot_context(
             narrative = re.split(r"\n##\s+历史演进记录", body)[0].strip()
             narrative = re.sub(r"^#\s+[^\n]+\n*", "", narrative).strip()
             narrative = re.sub(
-                r"##\s+核心事实槽位[^\n]*\n+(?:\|[^\n]*\n)+", "", narrative
+                r"##\s+核心事实槽位[^\n]*\n+(?:\|[^\n]*(?:\n|$))+", "", narrative
             ).strip()
             narrative = re.sub(r"^##\s+项目背景与活跃正文[^\n]*\n*", "", narrative).strip()
             item = {
@@ -1727,13 +1803,13 @@ def compile_hot_context(
             else:
                 active_projects.append(item)
 
-    # Load active playbooks (SOPs / ADRs / Insights)
+    # Load active playbooks (Craft Handbooks / SOPs / Rules / ADRs prioritized ahead of one-off Insights)
     playbooks_dir = repo_root / "02-playbooks"
     active_playbooks: List[Dict[str, Any]] = []
-    if playbooks_dir.exists():
+    if playbooks_dir.exists() and not playbooks_dir.is_symlink():
         loaded_pb: List[Tuple[str, Dict[str, Any]]] = []
         for p in playbooks_dir.glob("*.md"):
-            if p.name.startswith(".") or p.name.lower() == "readme.md":
+            if p.is_symlink() or p.name.startswith(".") or p.name.lower() == "readme.md":
                 continue
             raw = p.read_text(encoding="utf-8", errors="replace")
             meta, body = parse_frontmatter(raw)
@@ -1761,11 +1837,17 @@ def compile_hot_context(
                 "stale_refs": stale_by_path.get(rel_p, []),
             }
             loaded_pb.append((ts_str, item))
-        loaded_pb.sort(key=lambda x: (x[0], x[1]["slug"]), reverse=True)
+        loaded_pb.sort(
+            key=lambda x: (1 if x[1]["kind"] != "insight" else 0, x[0], x[1]["slug"]),
+            reverse=True,
+        )
         active_playbooks = [item for _, item in loaded_pb]
 
-    # Pending inbox entries sorted by mentions desc, then recorded_at desc
-    pending_inbox = [e for e in entries if e["layer"] == "INBOX"]
+    # Pending inbox entries (excluding retired/archived) sorted by mentions desc, then recorded_at desc
+    pending_inbox = [
+        e for e in entries
+        if e["layer"] == "INBOX" and not _is_retired_doc("INBOX", str(e.get("status") or "pending"))
+    ]
     pending_inbox.sort(
         key=lambda x: (int(x.get("mentions") or 1), str(x.get("recorded_at") or "")),
         reverse=True,
@@ -2040,6 +2122,8 @@ def compile_hot_context(
         lens_cap: int,
         tiny_preview_lines: int,
     ) -> List[str]:
+        steward_ref = "[`00-lenses/steward.md`](./00-lenses/steward.md)" if has_any_real_state else "`00-lenses/steward.md`（首次写入后生成）"
+        advisor_ref = "[`00-lenses/advisor.md`](./00-lenses/advisor.md)" if has_any_real_state else "`00-lenses/advisor.md`（首次写入后生成）"
         lines: List[str] = [
             "---",
             'id: "kkai-l0-global-kernel"',
@@ -2050,14 +2134,14 @@ def compile_hot_context(
             'generator: "./kkai compile"',
             "---",
             "",
-            "# KKAI — L0 全局认知内核与动态路由 (v5.1 Global Kernel)",
+            "# KKAI — 全局认知路由内核 (Global Kernel)",
             "",
-            "> 🟢 工具型读本文件与 [`./AGENTS.md`](./AGENTS.md)（跑 `./kkai context --cwd \"$PWD\"`）；自主管家读 [`00-lenses/steward.md`](./00-lenses/steward.md)；对话参谋（ChatGPT/Claude Web）一跳直读 [`00-lenses/advisor.md`](./00-lenses/advisor.md)（严禁遍历 `03-episodes/`）。",
+            f"> 🟢 工具型读本文件与 [`./AGENTS.md`](./AGENTS.md)（跑 `./kkai context --cwd \"$PWD\"`）；自主管家读 {steward_ref}；对话参谋（ChatGPT/Claude Web）一跳直读 {advisor_ref}（严禁遍历 `03-episodes/`）。",
             "- **实时水位**: "
             f"State `{stats['counts_by_layer'].get('STATE', 0)}` | "
             f"Playbooks `{stats['counts_by_layer'].get('PLAYBOOK', 0)}` | "
             f"Episodes `{stats['counts_by_layer'].get('EPISODE', 0)}` | "
-            f"Inbox `{stats['counts_by_layer'].get('INBOX', 0)}` | "
+            f"Inbox `{len(pending_inbox)}` | "
             f"Lenses `{len(scope_stats)}`",
         ]
 
@@ -2075,10 +2159,18 @@ def compile_hot_context(
             if len(running_automations) > 4:
                 auto_preview += f" 等 {len(running_automations)} 项"
             lines.append(
-                f"- 🤖 **活跃后台自动化 ({len(running_automations)} 项)**: {auto_preview} — 自动型建定时任务前必查 [`01-state/automations.md`](./01-state/automations.md) 或 [`00-lenses/steward.md`](./00-lenses/steward.md)"
+                f"- 🤖 **活跃后台自动化 ({len(running_automations)} 项)**: {auto_preview} — 自动型建定时任务前必查 [`01-state/automations.md`](./01-state/automations.md) 或 {steward_ref}"
             )
 
         if pending_inbox:
+            oldest_age = max(
+                (_age_days(_parse_dt_safe(str(it.get("recorded_at") or "")), ref_now) for it in pending_inbox),
+                default=0.0,
+            )
+            if len(pending_inbox) >= INBOX_REVIEW_COUNT_HINT or oldest_age >= INBOX_REVIEW_AGE_DAYS_HINT:
+                lines.append(
+                    f"- 📬 **收件箱待盘点 ({len(pending_inbox)} 条)** — 对 AI 说「盘点收件箱」（运行 `./kkai inbox list`）即可列出编号勾选并入手册或 `drop` 清理"
+                )
             for item in pending_inbox[:2]:
                 m_cnt = int(item.get("mentions") or 1)
                 tag_str = f"[高频共振 x{m_cnt}]" if m_cnt >= 2 else f"(总 {len(pending_inbox)} 条)"
@@ -2164,10 +2256,10 @@ def compile_hot_context(
 
         lines.extend(
             [
-                f"## {sec_num}. `./kkai` v5.1 命令速查 (详见 [`./AGENTS.md`](./AGENTS.md))",
+                f"## {sec_num}. `./kkai` 命令速查 (详见 [`./AGENTS.md`](./AGENTS.md))",
                 "- **视图/同步**: `./kkai context [--mode interactive|autonomous|advisor|cron] [--cwd \"$PWD\"]` | `./kkai pull --smart` | `./kkai sync --push`",
-                "- **记忆/槽位**: `./kkai remember --type <...> --title \"...\" [--slot k=v] [--untrusted]` | `./kkai slot <slug> --set k=v` | `./kkai undo`",
-                "- **管家/待办**: `./kkai automation set|list|pause` | `./kkai task add|nudge|snooze|mute|done` | `./kkai search \"词\"`",
+                "- **记忆/盘点**: `./kkai remember --type <...> --title \"...\" [--slot k=v] [--untrusted]` | `./kkai slot <slug> --set k=v` | `./kkai inbox list|drop` | `./kkai undo`",
+                "- **管家/待办**: `./kkai automation set|list|pause|remove` | `./kkai task add|nudge|snooze|mute|done` | `./kkai search \"词\"`",
                 "",
             ]
         )
@@ -2630,7 +2722,7 @@ def render_cron_context(
     today = ref_now.strftime("%Y-%m-%d")
 
     handoff_path = repo_root / "01-state" / "handoff.md"
-    _evict_expired_handoff_tasks(handoff_path, ref_now)
+    _with_repo_lock(repo_root, lambda: _evict_expired_handoff_tasks(handoff_path, ref_now))
     _, _, task_rows = _parse_handoff_workstreams_and_tasks(handoff_path, ref_now, DEFAULT_HANDOFF_TTL_DAYS)
     parsed_tasks = [t for r in task_rows if (t := _parse_task_row(r)) is not None]
     away_windows = [
@@ -2727,8 +2819,10 @@ def render_focused_context(
 
     ctx_path = repo_root / "CONTEXT.md"
     if refresh or not ctx_path.exists() or eff_mode in ("autonomous", "advisor"):
-        idx_d = build_catalog_and_stats(repo_root)
-        compile_hot_context(repo_root, idx_d, now_override=now_override)
+        def _refresh_views() -> None:
+            idx_d_inner = build_catalog_and_stats(repo_root)
+            compile_hot_context(repo_root, idx_d_inner, now_override=now_override)
+        _with_repo_lock(repo_root, _refresh_views)
 
     if eff_mode == "advisor":
         advisor_file = repo_root / "00-lenses" / "advisor.md"
@@ -2861,7 +2955,7 @@ def render_focused_context(
             out_lines.append(_render_slots_table(slots))
         narr = re.split(r"\n##\s+历史演进记录", p_body)[0].strip()
         narr = re.sub(r"^#\s+[^\n]+\n*", "", narr).strip()
-        narr = re.sub(r"##\s+核心事实槽位[^\n]*\n+(?:\|[^\n]*\n)+", "", narr).strip()
+        narr = re.sub(r"##\s+核心事实槽位[^\n]*\n+(?:\|[^\n]*(?:\n|$))+", "", narr).strip()
         narr_lines = [ln for ln in narr.splitlines() if ln.strip()]
         out_lines.extend(narr_lines[:14])
         out_lines.append("")
@@ -2911,10 +3005,153 @@ def cmd_context(args: argparse.Namespace, repo_root: Path) -> int:
 
 
 # ---------------------------------------------------------------------------
-# Inbox Capture with Resonance Tracking (`04-inbox/`)
+# Inbox Capture, Triage List & Drop (`04-inbox/`)
 # ---------------------------------------------------------------------------
 
+def _find_inbox_candidate(repo_root: Path, raw_target: str) -> Tuple[Optional[Path], str]:
+    """Strictly locate a pending `.md` candidate inside `04-inbox/` (blocking path traversal & symlinks)."""
+    inbox_dir = repo_root / "04-inbox"
+    target_arg = (raw_target or "").strip()
+    if not target_arg:
+        return None, "empty candidate target"
+
+    # 1. Direct path check (must stay strictly inside 04-inbox/)
+    for cand_raw in (target_arg, f"04-inbox/{Path(target_arg).name}" if "/" not in target_arg and "\\" not in target_arg else ""):
+        if not cand_raw:
+            continue
+        confined = _resolve_confined_path(repo_root, cand_raw, allowed_roots=("04-inbox",), require_md=True)
+        if confined and confined.exists():
+            if confined.name.startswith((".", "conflict-")) or confined.name.lower() == "readme.md":
+                return None, f"refused reserved file in 04-inbox/: {confined.name}"
+            return confined, ""
+
+    # If caller passed an explicit path separator or traversal outside 04-inbox/, reject immediately!
+    if "/" in target_arg or "\\" in target_arg or ".." in target_arg or Path(target_arg).is_absolute():
+        return None, f"candidate must reside inside 04-inbox/: {target_arg}"
+
+    if not inbox_dir.exists() or inbox_dir.is_symlink():
+        return None, f"candidate not found in 04-inbox/: {target_arg}"
+
+    all_candidates = [
+        p for p in sorted(inbox_dir.glob("*.md"))
+        if not p.is_symlink() and not p.name.startswith((".", "conflict-")) and p.name.lower() != "readme.md"
+    ]
+    # Also support numeric index from `./kkai inbox list` (1-based)
+    if target_arg.isdigit():
+        idx_1 = int(target_arg)
+        if 1 <= idx_1 <= len(all_candidates):
+            return all_candidates[idx_1 - 1], ""
+
+    id_matches = [
+        p
+        for p in all_candidates
+        if str(parse_frontmatter(p.read_text(encoding="utf-8", errors="replace"))[0].get("id", "")).lower()
+        == target_arg.lower()
+    ]
+    if len(id_matches) == 1:
+        return id_matches[0], ""
+
+    matches = [
+        p for p in all_candidates
+        if target_arg.lower() in p.name.lower()
+        or target_arg.lower() in str(parse_frontmatter(p.read_text(encoding="utf-8", errors="replace"))[0].get("title", "")).lower()
+    ]
+    if not matches:
+        return None, f"candidate not found in 04-inbox/: {target_arg}"
+    if len(matches) > 1:
+        names = "\n".join(f"  - {mp.name}" for mp in matches)
+        return None, f"ambiguous candidate '{target_arg}' matched {len(matches)} files. Specify exact filename:\n{names}"
+    return matches[0], ""
+
+
+def cmd_inbox_list(args: argparse.Namespace, repo_root: Path) -> int:
+    inbox_dir = repo_root / "04-inbox"
+    now = _effective_now(getattr(args, "now", None), repo_root)
+    candidates: List[Tuple[Path, Dict[str, Any], str]] = []
+    if inbox_dir.exists() and not inbox_dir.is_symlink():
+        for p in sorted(inbox_dir.glob("*.md")):
+            if p.is_symlink() or p.name.startswith((".", "conflict-")) or p.name.lower() == "readme.md":
+                continue
+            raw = p.read_text(encoding="utf-8", errors="replace")
+            meta, body = parse_frontmatter(raw)
+            if _is_retired_doc("INBOX", str(meta.get("status") or "pending")):
+                continue
+            m_b = re.search(r"##\s+候选内容正文\s*\n+([\s\S]*)", body)
+            excerpt = re.sub(r"\s+", " ", (m_b.group(1) if m_b else body).strip())[:90]
+            candidates.append((p, meta, excerpt))
+
+    if not candidates:
+        print("[kkai inbox] 04-inbox/ is clean (0 pending candidates).")
+        return 0
+
+    print(f"[kkai inbox] Pending candidates in 04-inbox/ ({len(candidates)}):")
+    for idx, (p, meta, excerpt) in enumerate(candidates, start=1):
+        c_type = str(meta.get("candidate_type") or "insight")
+        c_scope = str(meta.get("scope") or "general")
+        c_title = str(meta.get("title") or p.stem)
+        mentions = int(meta.get("mentions") or 1)
+        prop_target = str(meta.get("proposed_target_file") or f"02-playbooks/{p.stem}.md")
+        created_dt = _parse_dt_safe(str(meta.get("created_at") or ""))
+        age_d = int(_age_days(created_dt, now)) if created_dt else 0
+        tags = meta.get("topic_tags") or []
+        untrusted_flag = " ⚠️[UNTRUSTED]" if "untrusted-external" in (tags if isinstance(tags, list) else str(tags)) else ""
+        print(
+            f"  {idx}. [{c_type}|{c_scope}|x{mentions}|{age_d}d]{untrusted_flag} {c_title}\n"
+            f"     File: {p.name} -> Target: {prop_target}\n"
+            f"     Note: {excerpt}"
+        )
+    print(
+        "  💡 Triage actions: `./kkai promote <file_or_#index> [--slug <handbook> --mode append|upsert]` | "
+        "`./kkai inbox drop <file_or_#index>`"
+    )
+    return 0
+
+
+def cmd_inbox_drop(args: argparse.Namespace, repo_root: Path) -> int:
+    cand_path, err = _find_inbox_candidate(repo_root, args.candidate)
+    if cand_path is None:
+        print(f"[kkai inbox] Error: {err}", file=sys.stderr)
+        return 1
+
+    now = _effective_now(getattr(args, "now", None), repo_root)
+    today = now.strftime("%Y-%m-%d")
+    iso_now = _iso_ts(now)
+    reason_s, _ = redact.redact_text(getattr(args, "reason", None) or "dropped-during-triage")
+
+    raw = cand_path.read_text(encoding="utf-8", errors="replace")
+    expired_dir = repo_root / "03-episodes" / "expired-inbox"
+    expired_dir.mkdir(parents=True, exist_ok=True)
+    updated_raw = _update_frontmatter_keys(
+        raw,
+        {
+            "status": "status: archived",
+            "archived_reason": f"archived_reason: {_yaml_dq(reason_s)}",
+            "archived_at": f'archived_at: "{iso_now}"',
+        },
+    )
+    dest_path = expired_dir / cand_path.name
+    if dest_path.exists():
+        dest_path = expired_dir / f"{today}-{cand_path.name}"
+    dest_path.write_text(updated_raw, encoding="utf-8")
+    rel_c = cand_path.relative_to(repo_root)
+    cand_path.unlink()
+
+    idx_data = build_catalog_and_stats(repo_root)
+    compile_hot_context(repo_root, idx_data, now_override=now)
+    print(f"[kkai inbox] Dropped candidate {rel_c} (archived safely to {dest_path.relative_to(repo_root)})")
+    return 0
+
+
 def cmd_inbox_add(args: argparse.Namespace, repo_root: Path) -> int:
+    c_type = str(getattr(args, "type", "insight") or "insight").lower()
+    if c_type not in VALID_MEMORY_TYPES:
+        print(f"[kkai inbox] Error: invalid candidate type: {c_type}", file=sys.stderr)
+        return 1
+    inj_rule = _detect_prompt_injection(args.title, args.content, getattr(args, "tags", "") or "")
+    if inj_rule:
+        print(f"[kkai security] BLOCKED suspected prompt injection payload in inbox ({inj_rule}).", file=sys.stderr)
+        return 1
+
     now = _effective_now(getattr(args, "now", None), repo_root)
     today = now.strftime("%Y-%m-%d")
     iso_now = _iso_ts(now)
@@ -2944,7 +3181,7 @@ def cmd_inbox_add(args: argparse.Namespace, repo_root: Path) -> int:
         "task": ("STATE", "01-state/handoff.md"),
     }
     target_layer, proposed_file = target_layer_map.get(
-        args.type, ("PLAYBOOK", f"02-playbooks/{slug}.md")
+        c_type, ("PLAYBOOK", f"02-playbooks/{slug}.md")
     )
 
     inbox_dir = repo_root / "04-inbox"
@@ -2953,10 +3190,12 @@ def cmd_inbox_add(args: argparse.Namespace, repo_root: Path) -> int:
     # Check Inbox Resonance against existing pending candidates (with 6-hour multi-bot cooldown!)
     new_tokens = set(_cjk_query_tokens(f"{safe_title} {safe_content}"))
     for existing_p in sorted(inbox_dir.glob("*.md")):
-        if existing_p.name.startswith((".", "conflict-")):
+        if existing_p.is_symlink() or existing_p.name.startswith((".", "conflict-")):
             continue
         raw_ex = existing_p.read_text(encoding="utf-8", errors="replace")
         ex_meta, ex_body = parse_frontmatter(raw_ex)
+        if _is_retired_doc("INBOX", str(ex_meta.get("status") or "pending")):
+            continue
         ex_title = str(ex_meta.get("title") or "")
         ex_slug = slugify(ex_title)
         ex_tokens = set(_cjk_query_tokens(f"{ex_title} {ex_body}"))
@@ -2971,7 +3210,7 @@ def cmd_inbox_add(args: argparse.Namespace, repo_root: Path) -> int:
                 if prev_dt is not None
                 else 999999.0
             )
-            if 0.0 <= elapsed_sec < INBOX_RESONANCE_COOLDOWN_SEC:
+            if -3600.0 <= elapsed_sec < INBOX_RESONANCE_COOLDOWN_SEC:
                 updated_raw = _update_frontmatter_keys(
                     raw_ex,
                     {"updated_at": f'updated_at: "{iso_now}"'},
@@ -3011,24 +3250,26 @@ def cmd_inbox_add(args: argparse.Namespace, repo_root: Path) -> int:
     if out_path.exists():
         out_path = inbox_dir / f"{today}-{slug}-{now.strftime('%H%M%S')}.md"
 
-    yaml_title = safe_title.replace('"', '\\"')
     src_conv = getattr(args, "source_conv", "") or "interactive-session"
+    conf_val = getattr(args, "confidence", "medium")
+    if conf_val not in ("high", "medium", "low"):
+        conf_val = "medium"
     tags_line = (
-        f"topic_tags: [{', '.join(json.dumps(t, ensure_ascii=False) for t in inbox_tags)}]"
+        f"topic_tags: [{', '.join(_yaml_dq(t) for t in inbox_tags)}]"
         if inbox_tags
-        else f'topic_tags: ["{args.type}"]'
+        else f"topic_tags: [{_yaml_dq(c_type)}]"
     )
     md = "\n".join(
         [
             "---",
             f'id: "candidate-{today}-{slug}"',
-            f"candidate_type: {args.type}",
+            f"candidate_type: {c_type}",
             f"target_layer: {target_layer}",
-            f'scope: "{scope}"',
-            f'proposed_target_file: "{proposed_file}"',
-            f'source: "{args.source}"',
-            f'source_conversation: "{src_conv}"',
-            f"confidence: {getattr(args, 'confidence', 'medium')}",
+            f"scope: {_yaml_dq(scope)}",
+            f"proposed_target_file: {_yaml_dq(proposed_file)}",
+            f"source: {_yaml_dq(args.source)}",
+            f"source_conversation: {_yaml_dq(src_conv)}",
+            f"confidence: {conf_val}",
             "status: pending",
             "mentions: 1",
             tags_line,
@@ -3036,14 +3277,14 @@ def cmd_inbox_add(args: argparse.Namespace, repo_root: Path) -> int:
             f'last_mentioned_at: "{iso_now}"',
             f'updated_at: "{iso_now}"',
             f"redacted_secrets: {redacted_total}",
-            f'title: "{yaml_title}"',
+            f"title: {_yaml_dq(safe_title)}",
             "---",
             "",
-            f"# [Candidate {args.type.upper()}] {safe_title}",
+            f"# [Candidate {c_type.upper()}] {safe_title}",
             "",
             f"- **来源 Agent**: `{args.source}` | **域**: `{scope}`",
             f"- **目标层级**: `{target_layer}` (`{proposed_file}`)",
-            f"- **置信度**: `{getattr(args, 'confidence', 'medium')}`",
+            f"- **置信度**: `{conf_val}`",
             "",
             "## 候选内容正文",
             "",
@@ -3270,7 +3511,7 @@ def _upsert_singleton_state(
         new_block = "\n".join(block_parts)
 
         existing_pattern = re.compile(
-            rf"\n*###\s+\[[0-9-]{{10}}\]\s+{re.escape(eff_title)}\s+\(`source:[^)]+\)\n+[\s\S]*?(?=\n###\s+|\n##\s+|\Z)"
+            rf"\n*###\s+\[[0-9-]{{10}}\]\s+{re.escape(eff_title)}\s+\(`source:[^)]+\)\n+[\s\S]*?(?=\n###\s+\[[0-9-]{{10}}\]|\n##\s+|\Z)"
         )
         if existing_pattern.search(main_part):
             main_part = existing_pattern.sub("", main_part, count=1).rstrip()
@@ -3283,7 +3524,7 @@ def _upsert_singleton_state(
     else:
         new_block = f"### [{today}] {title} (`source: {source}`)\n\n{content.strip()}"
         existing_pattern = re.compile(
-            rf"\n*###\s+\[[0-9-]{{10}}\]\s+{re.escape(title)}\s+\(`source:[^`]+`\)\n+[\s\S]*?(?=\n###\s+|\n##\s+|\Z)"
+            rf"\n*###\s+\[[0-9-]{{10}}\]\s+{re.escape(title)}\s+\(`source:[^`]+`\)\n+[\s\S]*?(?=\n###\s+\[[0-9-]{{10}}\]|\n##\s+|\Z)"
         )
         if existing_pattern.search(main_part):
             main_part = existing_pattern.sub("", main_part, count=1).rstrip()
@@ -3369,18 +3610,36 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
     - Subjective `preference`/`goal` without `--confirmed-by-user` -> routed to `04-inbox/`.
     - Normalizes scopes into the 9 Canonical Seed Scopes (preserving synonym tags & Auto-Mitosis).
     """
+    mem_type = str(getattr(args, "type", "decision") or "decision").lower()
+    if mem_type not in VALID_MEMORY_TYPES:
+        print(f"[kkai remember] Error: unsupported memory type: {mem_type}", file=sys.stderr)
+        return 1
+    args.type = mem_type
+
     now = _effective_now(getattr(args, "now", None), repo_root)
     today = now.strftime("%Y-%m-%d")
     iso_now = _iso_ts(now)
     slug = slugify(getattr(args, "slug", None) or args.title)
     mode = getattr(args, "mode", "upsert") or "upsert"
+    if mode not in ("upsert", "append"):
+        mode = "upsert"
     is_done = bool(getattr(args, "done", False))
     is_untrusted = bool(getattr(args, "untrusted", False))
     allow_new_scope = bool(getattr(args, "new_scope", False))
 
+    exp_arg = str(getattr(args, "expires", None) or "-").strip()
+    if exp_arg != "-" and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", exp_arg):
+        print(f"[kkai remember] Error: --expires must be YYYY-MM-DD (got {exp_arg!r})", file=sys.stderr)
+        return 1
+
     raw_slots_list = getattr(args, "slot", None) or []
+    if isinstance(raw_slots_list, str):
+        raw_slots_list = [raw_slots_list]
     set_slots = _parse_slot_assignments(raw_slots_list)
-    del_slots = [x.strip() for x in (getattr(args, "del_slot", None) or []) if x.strip()]
+    raw_del_list = getattr(args, "del_slot", None) or []
+    if isinstance(raw_del_list, str):
+        raw_del_list = [raw_del_list]
+    del_slots = [x.strip() for x in raw_del_list if str(x).strip()]
 
     raw_body = args.content or ""
     if getattr(args, "file", None):
@@ -3554,12 +3813,8 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
         kind = "project"
         doc_id = f"project-{slug}"
     else:
-        target_dir = repo_root / "01-state"
-        target_dir.mkdir(parents=True, exist_ok=True)
-        target_path = target_dir / f"{args.type}-{slug}.md"
-        layer = "STATE"
-        kind = args.type
-        doc_id = f"{args.type}-{slug}"
+        print(f"[kkai remember] Error: invalid collection type: {args.type}", file=sys.stderr)
+        return 1
 
     is_upgrade = target_path.exists()
     if not is_upgrade:
@@ -3603,7 +3858,7 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
         old_active = re.split(r"\n##\s+历史演进记录", old_body)[0].strip()
         old_active = re.sub(r"^#\s+[^\n]+\n*", "", old_active).strip()
         old_active = re.sub(
-            r"##\s+核心事实槽位[^\n]*\n+(?:\|[^\n]*\n)+", "", old_active
+            r"##\s+核心事实槽位[^\n]*\n+(?:\|[^\n]*(?:\n|$))+", "", old_active
         ).strip()
         old_active = re.sub(r"^##\s+项目背景与活跃正文[^\n]*\n*", "", old_active).strip()
 
@@ -3635,24 +3890,23 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
             init_note += "; " + "; ".join(slot_notes)
         history_rows.append(f"| `{today}` | `present` | {init_note.replace('|', '/')} | `{args.source}` |")
 
-    yaml_title = safe_title.replace('"', '\\"')
     summary_src = final_narrative or " ".join(f"{k}={v}" for k, v, _, _ in final_slots) or safe_title
-    summary_line = summary_src.replace("\n", " ").strip()[:140].replace('"', '\\"')
-    tags_yaml = ", ".join(f'"{t}"' for t in tags)
+    summary_line = summary_src.replace("\n", " ").strip()[:140]
+    tags_yaml = ", ".join(_yaml_dq(t) for t in tags)
 
     fm_lines = [
         "---",
-        f'id: "{doc_id}"',
+        f"id: {_yaml_dq(doc_id)}",
         f"layer: {layer}",
         f"kind: {kind}",
-        f'scope: "{scope}"',
-        f'title: "{yaml_title}"',
+        f"scope: {_yaml_dq(scope)}",
+        f"title: {_yaml_dq(safe_title)}",
         "status: active",
         "confidence: high",
-        f'source: "{args.source}"',
+        f"source: {_yaml_dq(args.source)}",
     ]
     if src_conv:
-        fm_lines.append(f'source_conversation: "{src_conv}"')
+        fm_lines.append(f"source_conversation: {_yaml_dq(src_conv)}")
     fm_lines.extend(
         [
             f'recorded_at: "{recorded_at_iso}"',
@@ -3661,7 +3915,7 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
             "valid_until: null",
             f"topic_tags: [{tags_yaml}]",
             f"redacted_secrets: {redacted_total}",
-            f'summary: "{summary_line}"',
+            f"summary: {_yaml_dq(summary_line)}",
             "---",
         ]
     )
@@ -3692,7 +3946,14 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
         ]
     )
 
-    target_path.write_text("\n".join(body_sections), encoding="utf-8")
+    rendered_doc = "\n".join(body_sections)
+    target_path.write_text(rendered_doc, encoding="utf-8")
+    rendered_lines = len(rendered_doc.splitlines())
+    if layer == "PLAYBOOK" and rendered_lines > PLAYBOOK_SOFT_LINE_WARN:
+        print(
+            f"[kkai hint] Playbook '{target_path.name}' has {rendered_lines} lines (>{PLAYBOOK_SOFT_LINE_WARN}); "
+            "consider '--mode upsert' to merge duplicate rules while keeping key examples."
+        )
     _promote_mitosis_scopes(repo_root)
     final_meta, _ = parse_frontmatter(target_path.read_text(encoding="utf-8", errors="replace"))
     eff_final_scope = str(final_meta.get("scope") or scope)
@@ -4005,14 +4266,23 @@ def cmd_task(args: argparse.Namespace, repo_root: Path) -> int:
             )
         return 0
 
+    idx = _locate_task_index(tasks, args.target)
+    if idx is None:
+        print(f"[kkai task] Error: task not found or ambiguous: {args.target}", file=sys.stderr)
+        return 1
+
+    target_task = tasks[idx]
+    actor = getattr(args, "source", None) or "cli-agent"
+    rc_out = 0
+
     if action == "done":
         rem_done = argparse.Namespace(
-            title=args.target,
+            title=target_task["id"],
             type="task",
             scope="general",
             slug=None,
             mode="upsert",
-            source=getattr(args, "source", None) or "cli-agent",
+            source=actor,
             tags="",
             content="已完成",
             file=None,
@@ -4025,15 +4295,6 @@ def cmd_task(args: argparse.Namespace, repo_root: Path) -> int:
             now=getattr(args, "now", None),
         )
         return cmd_remember(rem_done, repo_root)
-
-    idx = _locate_task_index(tasks, args.target)
-    if idx is None:
-        print(f"[kkai task] Error: task not found or ambiguous: {args.target}", file=sys.stderr)
-        return 1
-
-    target_task = tasks[idx]
-    actor = getattr(args, "source", None) or "cli-agent"
-    rc_out = 0
 
     if action == "nudge":
         cur_ns = target_task["nudge_state"]
@@ -4114,11 +4375,9 @@ def cmd_touch(args: argparse.Namespace, repo_root: Path) -> int:
     today = now.strftime("%Y-%m-%d")
     iso_now = _iso_ts(now)
 
-    doc_path = Path(args.path)
-    if not doc_path.is_absolute():
-        doc_path = (repo_root / args.path).resolve()
-    if not doc_path.exists():
-        print(f"[kkai touch] Error: file not found: {args.path}", file=sys.stderr)
+    doc_path = _resolve_confined_path(repo_root, args.path, allowed_roots=tuple(SCAN_ROOTS), require_md=True)
+    if doc_path is None or not doc_path.exists():
+        print(f"[kkai touch] Error: invalid or outside-repo markdown path: {args.path}", file=sys.stderr)
         return 1
 
     raw = doc_path.read_text(encoding="utf-8", errors="replace")
@@ -4133,53 +4392,32 @@ def cmd_touch(args: argparse.Namespace, repo_root: Path) -> int:
 
 
 def cmd_promote(args: argparse.Namespace, repo_root: Path) -> int:
-    inbox_dir = repo_root / "04-inbox"
-    target_arg = args.candidate.strip()
-    candidate_path = Path(target_arg)
-    if not candidate_path.is_absolute():
-        if (repo_root / target_arg).exists():
-            candidate_path = repo_root / target_arg
-        elif (inbox_dir / target_arg).exists():
-            candidate_path = inbox_dir / target_arg
-        else:
-            all_candidates = sorted(inbox_dir.glob("*.md"))
-            id_matches = [
-                p
-                for p in all_candidates
-                if str(parse_frontmatter(p.read_text(encoding="utf-8", errors="replace"))[0].get("id", "")).lower()
-                == target_arg.lower()
-            ]
-            if len(id_matches) == 1:
-                candidate_path = id_matches[0]
-            else:
-                matches = [p for p in all_candidates if target_arg.lower() in p.name.lower()]
-                if not matches:
-                    print(f"[kkai promote] Error: candidate not found in 04-inbox/: {target_arg}", file=sys.stderr)
-                    return 1
-                if len(matches) > 1:
-                    print(
-                        f"[kkai promote] Error: ambiguous candidate '{target_arg}' matched {len(matches)} files. "
-                        "Specify exact filename:",
-                        file=sys.stderr,
-                    )
-                    for mp in matches:
-                        print(f"  - {mp.name}", file=sys.stderr)
-                    return 1
-                candidate_path = matches[0]
-
-    if not candidate_path.exists():
-        print(f"[kkai promote] Error: file does not exist: {candidate_path}", file=sys.stderr)
+    candidate_path, err = _find_inbox_candidate(repo_root, args.candidate)
+    if candidate_path is None:
+        print(f"[kkai promote] Error: {err}", file=sys.stderr)
         return 1
 
     raw = candidate_path.read_text(encoding="utf-8", errors="replace")
     meta, body = parse_frontmatter(raw)
-    c_type = args.type or str(meta.get("candidate_type") or "insight")
-    c_title = str(meta.get("title") or candidate_path.stem)
-    c_source = args.source or str(meta.get("source") or "promoted-inbox")
-    c_scope = str(meta.get("scope") or "general")
+    c_type = str(args.type or meta.get("candidate_type") or "insight").lower()
+    if c_type not in VALID_MEMORY_TYPES:
+        print(f"[kkai promote] Error: invalid memory type: {c_type}", file=sys.stderr)
+        return 1
+
     orig_tags = meta.get("topic_tags") or meta.get("tags") or []
     if isinstance(orig_tags, str):
         orig_tags = [t.strip() for t in orig_tags.split(",") if t.strip()]
+    if "untrusted-external" in orig_tags and not getattr(args, "confirmed_by_user", False):
+        print(
+            "[kkai security] REFUSED: candidate carries `untrusted-external` quarantine tag. "
+            "Verify content with the user and pass `--confirmed-by-user` to promote.",
+            file=sys.stderr,
+        )
+        return 1
+
+    c_title = str(meta.get("title") or candidate_path.stem)
+    c_source = args.source or str(meta.get("source") or "promoted-inbox")
+    c_scope = str(meta.get("scope") or "general")
     merged_tags = [t for t in orig_tags if t != "untrusted-external"]
     if "promoted" not in merged_tags:
         merged_tags.append("promoted")
@@ -4188,8 +4426,18 @@ def cmd_promote(args: argparse.Namespace, repo_root: Path) -> int:
     m_body = re.search(r"##\s+候选内容正文\s*\n+([\s\S]*)", body)
     clean_body = m_body.group(1).strip() if m_body else body.strip()
 
+    target_slug = getattr(args, "slug", None)
+    eff_mode = getattr(args, "mode", None) or ("append" if target_slug else "upsert")
+    eff_title = c_title
+    if target_slug:
+        existing_hb = repo_root / "02-playbooks" / f"{slugify(target_slug)}.md"
+        if existing_hb.exists():
+            hb_meta, _ = parse_frontmatter(existing_hb.read_text(encoding="utf-8", errors="replace"))
+            if hb_meta.get("title"):
+                eff_title = str(hb_meta["title"])
+
     rem_ns = argparse.Namespace(
-        title=c_title,
+        title=eff_title,
         type=c_type,
         source=c_source,
         source_conv=src_conv,
@@ -4197,8 +4445,8 @@ def cmd_promote(args: argparse.Namespace, repo_root: Path) -> int:
         tags=",".join(merged_tags),
         content=clean_body,
         file=None,
-        slug=None,
-        mode="upsert",
+        slug=target_slug,
+        mode=eff_mode,
         slot=[],
         del_slot=[],
         confirmed_by_user=True,
@@ -4222,11 +4470,9 @@ def cmd_supersede(args: argparse.Namespace, repo_root: Path) -> int:
     today = now.strftime("%Y-%m-%d")
     iso_now = _iso_ts(now)
 
-    doc_path = Path(args.path)
-    if not doc_path.is_absolute():
-        doc_path = (repo_root / args.path).resolve()
-    if not doc_path.exists():
-        print(f"[kkai supersede] Error: file not found: {args.path}", file=sys.stderr)
+    doc_path = _resolve_confined_path(repo_root, args.path, allowed_roots=tuple(SCAN_ROOTS), require_md=True)
+    if doc_path is None or not doc_path.exists():
+        print(f"[kkai supersede] Error: invalid or outside-repo markdown path: {args.path}", file=sys.stderr)
         return 1
 
     raw = doc_path.read_text(encoding="utf-8", errors="replace")
@@ -4241,6 +4487,8 @@ def cmd_supersede(args: argparse.Namespace, repo_root: Path) -> int:
         return 1
 
     new_status = args.status or "superseded"
+    if new_status not in RETIRED_STATUSES:
+        new_status = "superseded"
     safe_reason, _ = redact.redact_text(args.reason)
     safe_by = ""
     if getattr(args, "by", None):
@@ -4254,31 +4502,31 @@ def cmd_supersede(args: argparse.Namespace, repo_root: Path) -> int:
             "valid_until": f'valid_until: "{today}"',
         }
         if safe_by:
-            updates["superseded_by"] = f'superseded_by: "{safe_by}"'
+            updates["superseded_by"] = f"superseded_by: {_yaml_dq(safe_by)}"
         raw_updated = _update_frontmatter_keys(raw, updates)
     else:
-        rel_p = str(doc_path.relative_to(repo_root)) if doc_path.is_relative_to(repo_root) else doc_path.name
+        rel_p = str(doc_path.relative_to(repo_root))
         layer = classify_layer(rel_p)
-        inferred_title = extract_first_heading(raw, doc_path.stem).replace('"', '\\"')
+        inferred_title = extract_first_heading(raw, doc_path.stem)
         fm_lines = [
             "---",
-            f'id: "{doc_path.stem}"',
+            f"id: {_yaml_dq(doc_path.stem)}",
             f"layer: {layer}",
-            f'title: "{inferred_title}"',
+            f"title: {_yaml_dq(inferred_title)}",
             f"status: {new_status}",
-            f'source: "{args.source}"',
+            f"source: {_yaml_dq(args.source)}",
             f'recorded_at: "{iso_now}"',
             f'updated_at: "{iso_now}"',
             f'valid_until: "{today}"',
         ]
         if safe_by:
-            fm_lines.append(f'superseded_by: "{safe_by}"')
+            fm_lines.append(f"superseded_by: {_yaml_dq(safe_by)}")
         fm_lines.append("---")
         raw_updated = "\n".join(fm_lines) + "\n\n" + raw
 
     m_hist = re.search(r"(\n##\s+历史演进记录[\s\S]*)", raw_updated)
     by_clause = f" (被 `{safe_by}` 替代)" if safe_by else ""
-    reason_clean = f"状态变更为 `{new_status}`{by_clause}: {safe_reason}".replace("|", "/")
+    reason_clean = f"状态变更为 `{new_status}`{by_clause}: {safe_reason}".replace("|", "/").replace("\n", " ")
     hist_row = f"| `{today}` | `{today}` | {reason_clean} | `{args.source}` |\n"
 
     if m_hist:
@@ -4297,7 +4545,7 @@ def cmd_supersede(args: argparse.Namespace, repo_root: Path) -> int:
     doc_path.write_text(raw_updated, encoding="utf-8")
     idx_data = build_catalog_and_stats(repo_root)
     compile_hot_context(repo_root, idx_data, now_override=now)
-    rel_disp = doc_path.relative_to(repo_root) if doc_path.is_relative_to(repo_root) else doc_path
+    rel_disp = doc_path.relative_to(repo_root)
     print(
         f"[kkai supersede] Marked {rel_disp} as status={new_status} "
         "(evicted from CONTEXT.md & 00-lenses/, preserved in search catalog)"
@@ -4323,6 +4571,12 @@ def cmd_pulse(args: argparse.Namespace, repo_root: Path) -> int:
 
     # Optional subjective observation -> NEVER touch profile.md; always route to 04-inbox/
     cand_pref = getattr(args, "candidate_pref", None)
+    inj_pulse = _detect_prompt_injection(
+        cand_pref or "", getattr(args, "summary", None) or "", getattr(args, "focus", None) or ""
+    )
+    if inj_pulse:
+        print(f"[kkai security] BLOCKED suspected prompt injection payload in pulse ({inj_pulse}).", file=sys.stderr)
+        return 1
     if cand_pref and cand_pref.strip():
         inbox_ns = argparse.Namespace(
             title=f"观测到的偏好信号: {cand_pref.strip()[:36]}",
@@ -4506,12 +4760,22 @@ def cmd_consolidate(args: argparse.Namespace, repo_root: Path) -> int:
     expired_dir = repo_root / "03-episodes" / "expired-inbox"
     expired_moved: List[str] = []
 
-    if inbox_dir.exists():
+    if inbox_dir.exists() and not inbox_dir.is_symlink():
         for fpath in sorted(inbox_dir.glob("*.md")):
-            if fpath.name.startswith((".", "conflict-")):
+            if fpath.is_symlink() or fpath.name.startswith((".", "conflict-")):
                 continue
             raw = fpath.read_text(encoding="utf-8", errors="replace")
             meta, _ = parse_frontmatter(raw)
+            st_val = str(meta.get("status") or "pending")
+            if _is_retired_doc("INBOX", st_val):
+                expired_dir.mkdir(parents=True, exist_ok=True)
+                dest_path = expired_dir / fpath.name
+                if dest_path.exists():
+                    dest_path = expired_dir / f"{today}-{fpath.name}"
+                dest_path.write_text(raw, encoding="utf-8")
+                fpath.unlink()
+                expired_moved.append(fpath.name)
+                continue
             mentions = int(meta.get("mentions") or 1)
             if mentions >= 2:
                 continue
@@ -4562,13 +4826,18 @@ def cmd_consolidate(args: argparse.Namespace, repo_root: Path) -> int:
     secret_report = redact.scan_path(repo_root, in_place=False)
 
     print("============================================================")
-    print("  KKAI v5.1 Self-Metabolizing Consolidation (./kkai consolidate)")
+    print(f"  KKAI v{SCHEMA_VERSION} Self-Metabolizing Consolidation (./kkai consolidate)")
     print("============================================================")
     print(f"  1. Global Kernel (CONTEXT.md)  : {ctx_lines} / {MAX_KERNEL_LINES} lines ({'HEALTHY' if ctx_lines <= MAX_KERNEL_LINES else 'OVER'})")
     print(f"  2. Derived Lenses              : {len(lenses)} active lens(es)")
     for lp in lenses:
         l_cnt = len(lp.read_text(encoding="utf-8", errors="replace").splitlines())
-        cap = MAX_STEWARD_LINES if lp.stem == "steward" else MAX_LENS_LINES
+        if lp.stem == "steward":
+            cap = MAX_STEWARD_LINES
+        elif lp.stem == "advisor":
+            cap = MAX_ADVISOR_LINES
+        else:
+            cap = MAX_LENS_LINES
         print(f"     - 00-lenses/{lp.name:<14}: {l_cnt} / {cap} lines")
     print(f"  3. Workstreams ({handoff_ttl}d TTL, Top-{handoff_floor} immune): {len(active_ws)} active, {len(dormant_ws)} dormant")
     print(f"  4. Entity Cascade (STALE_REF)  : {len(stale_entries)} doc(s) needing parameter review")
@@ -4576,6 +4845,21 @@ def cmd_consolidate(args: argparse.Namespace, repo_root: Path) -> int:
         print(f"     - ⚠️  {se['path']} (updated entity: {', '.join(se['stale_refs'])}) -> ./kkai touch {se['path']}")
     print(f"  5. Inbox Metabolism ({inbox_ttl}d TTL)  : {len(inbox_items)} pending ({len(resonant_items)} high-resonance >=2x), {len(expired_moved)} expired -> 03-episodes/expired-inbox/")
     print(f"  6. Retired / Superseded Docs   : {len(retired_docs)} (evicted from L0, penalized in search)")
+    oversized_playbooks = []
+    pb_dir = repo_root / "02-playbooks"
+    if pb_dir.exists():
+        for pbp in sorted(pb_dir.glob("*.md")):
+            if pbp.is_symlink() or pbp.name.lower() == "readme.md":
+                continue
+            pb_txt = pbp.read_text(encoding="utf-8", errors="replace")
+            pb_meta, _ = parse_frontmatter(pb_txt)
+            if _is_retired_doc("PLAYBOOK", str(pb_meta.get("status") or "active")):
+                continue
+            pb_lines = len(pb_txt.splitlines())
+            if pb_lines > PLAYBOOK_SOFT_LINE_WARN:
+                oversized_playbooks.append((pbp.name, pb_lines))
+    for pb_name, pb_lines in oversized_playbooks:
+        print(f"     - 💡 Soft Hint: 02-playbooks/{pb_name} is {pb_lines} lines (>{PLAYBOOK_SOFT_LINE_WARN} soft guideline; consider `--mode upsert` consolidation)")
     print(f"  7. Zero-Secret Security Check  : {'PASSED (0 leaks)' if not secret_report else f'ALERT ({len(secret_report)} files)'}")
     print("============================================================")
     return 0
@@ -4794,13 +5078,17 @@ def cmd_search(args: argparse.Namespace, repo_root: Path) -> int:
 
 
 def cmd_status(repo_root: Path, now_override: Optional[dt.datetime] = None) -> int:
-    idx_data = build_catalog_and_stats(repo_root)
-    ctx_path = compile_hot_context(repo_root, idx_data, now_override=now_override)
+    def _run_status() -> Tuple[Dict[str, Any], Path]:
+        idx_d = build_catalog_and_stats(repo_root)
+        c_p = compile_hot_context(repo_root, idx_d, now_override=now_override)
+        return idx_d, c_p
+
+    idx_data, ctx_path = _with_repo_lock(repo_root, _run_status)
     stats = idx_data["stats"]
     lenses = sorted((repo_root / "00-lenses").glob("*.md")) if (repo_root / "00-lenses").exists() else []
 
     print("============================================================")
-    print("  KKAI v5.1 Role-Adaptive 4-Zone Memory — Status & Index")
+    print(f"  KKAI v{SCHEMA_VERSION} Role-Adaptive 4-Zone Memory — Status & Index")
     print("============================================================")
     print(f"  Repository Root : {repo_root}")
     print(f"  Global Kernel   : {ctx_path.relative_to(repo_root)} | Lenses: {len(lenses)}")
@@ -4840,7 +5128,10 @@ def _get_git_env() -> Dict[str, str]:
             m_host = re.search(r"HTTPSProxy\s*:\s*(\S+)", sc_out)
             m_port = re.search(r"HTTPSPort\s*:\s*(\d+)", sc_out)
             if m_en and m_host and m_port:
-                proxy_url = f"http://{m_host.group(1)}:{m_port.group(1)}"
+                host_s = m_host.group(1)
+                if ":" in host_s and not host_s.startswith("["):
+                    host_s = f"[{host_s}]"
+                proxy_url = f"http://{host_s}:{m_port.group(1)}"
                 git_env["https_proxy"] = proxy_url
                 git_env["http_proxy"] = proxy_url
         except Exception:
@@ -4861,6 +5152,7 @@ def _record_local_pull_ts(repo_root: Path) -> None:
     data["last_pull_epoch"] = time.time()
     try:
         st_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        _chmod_private(st_path)
     except OSError:
         pass
 
@@ -4953,12 +5245,12 @@ def cmd_pull(args: argparse.Namespace, repo_root: Path) -> int:
         git_env = _get_git_env()
         # 1. Strip derived files so sibling-window uncommitted views never trigger autostash UU conflicts
         _clean_derived_working_tree(repo_root)
-        # 2. Seal any pending real memory edits left uncommitted by another open window on this machine
-        _git_add_safe(repo_root, None)
+        # 2. Seal any pending real memory edits left uncommitted by another open window (only if secret-clean!)
         dirty_status = subprocess.run(
             ["git", "status", "--porcelain"], cwd=repo_root, capture_output=True, text=True, check=False
         ).stdout.strip()
         if dirty_status and not redact.scan_path(repo_root, in_place=False):
+            _git_add_safe(repo_root, None)
             u_name = subprocess.run(
                 ["git", "config", "user.name"], cwd=repo_root, capture_output=True, text=True
             ).stdout.strip()
@@ -5063,6 +5355,11 @@ def cmd_handoff(args: argparse.Namespace, repo_root: Path) -> int:
     now = _effective_now(getattr(args, "now", None), repo_root)
     today = now.strftime("%Y-%m-%d")
     iso_now = _iso_ts(now)
+
+    inj_ho = _detect_prompt_injection(args.focus, args.completed, args.next)
+    if inj_ho:
+        print(f"[kkai security] BLOCKED suspected prompt injection payload in handoff ({inj_ho}).", file=sys.stderr)
+        return 1
 
     safe_focus, f1 = redact.redact_text(args.focus)
     safe_completed, f2 = redact.redact_text(args.completed)
@@ -5201,11 +5498,11 @@ def cmd_handoff(args: argparse.Namespace, repo_root: Path) -> int:
 
     if is_done:
         hist_note = f"[事项完结折叠] {c_focus}: {c_done}"
-        summary_short = f"[{args.source}] 完结事项: {c_focus}".replace('"', '\\"')
+        summary_short = f"[{args.source}] 完结事项: {c_focus}"
         valid_until_col = f"`{today}`"
     else:
         hist_note = f"[{c_focus}] ({eff_scope}) 已完成: {c_done[:55]} → 下一步: {c_next[:55]}"
-        summary_short = f"[{args.source}] 事项: {c_focus[:50]} | 下一步: {c_next[:50]}".replace('"', '\\"')
+        summary_short = f"[{args.source}] 事项: {c_focus[:50]} | 下一步: {c_next[:50]}"
         valid_until_col = "`present`"
 
     history_rows.insert(0, f"| `{today}` | {valid_until_col} | `{args.source}` | {hist_note} |")
@@ -5219,14 +5516,14 @@ def cmd_handoff(args: argparse.Namespace, repo_root: Path) -> int:
         'title: "跨 Agent 动态事项交接台与活跃待办 (Dynamic Workstream Handoff & Tasks)"',
         "status: active",
         "confidence: high",
-        f'source: "{args.source}"',
+        f"source: {_yaml_dq(args.source)}",
         f'recorded_at: "{iso_now}"',
         f'updated_at: "{iso_now}"',
         f'valid_from: "{today}"',
         "valid_until: null",
         'topic_tags: ["handoff", "tasks"]',
         f"redacted_secrets: {redacted_total}",
-        f'summary: "{summary_short}"',
+        f"summary: {_yaml_dq(summary_short)}",
         "---",
         "",
         "# 跨 Agent 动态事项交接台与活跃待办 (Dynamic Workstream Handoff & Tasks)",
@@ -5307,11 +5604,8 @@ def cmd_log_session(args: argparse.Namespace, repo_root: Path) -> int:
 
     explicit_sid = getattr(args, "session_id", None)
     canonical_sid = explicit_sid or f"{source_slug}-{host_slug}-{today}-{slug}"
-    short_hash = (
-        re.sub(r"[^a-zA-Z0-9]", "", canonical_sid)[-8:]
-        if explicit_sid
-        else hashlib.sha256(canonical_sid.encode("utf-8")).hexdigest()[:8]
-    )
+    legacy_tail = re.sub(r"[^a-zA-Z0-9]", "", canonical_sid)[-8:] if explicit_sid else ""
+    short_hash = legacy_tail if (explicit_sid and len(legacy_tail) == 8) else hashlib.sha256(canonical_sid.encode("utf-8")).hexdigest()[:8]
     content_hash = hashlib.sha256(
         f"{safe_title}\n{safe_summary}\n{safe_body}".encode("utf-8")
     ).hexdigest()
@@ -5332,7 +5626,16 @@ def cmd_log_session(args: argparse.Namespace, repo_root: Path) -> int:
     if out_path is None:
         out_dir = src_ep_root / year_s / month_s
         out_dir.mkdir(parents=True, exist_ok=True)
-        out_path = out_dir / f"{today}_{slug}_{short_hash}.md"
+        cand_out = out_dir / f"{today}_{slug}_{short_hash}.md"
+        if cand_out.exists():
+            try:
+                ex_m, _ = parse_frontmatter(cand_out.read_text(encoding="utf-8", errors="replace")[:1200])
+                if ex_m.get("session_id") and str(ex_m.get("session_id")) != canonical_sid:
+                    short_hash = hashlib.sha256(canonical_sid.encode("utf-8")).hexdigest()[:8]
+                    cand_out = out_dir / f"{today}_{slug}_{short_hash}.md"
+            except OSError:
+                pass
+        out_path = cand_out
 
     rel_path = str(out_path.relative_to(repo_root))
 
@@ -5353,25 +5656,24 @@ def cmd_log_session(args: argparse.Namespace, repo_root: Path) -> int:
             pass
 
     ep_date = created_at_iso[:10] if len(created_at_iso) >= 10 else today
-    yaml_title = safe_title.replace('"', '\\"')
-    yaml_summary = safe_summary.replace("\n", " ").strip()[:160].replace('"', '\\"')
+    yaml_summary = safe_summary.replace("\n", " ").strip()[:160]
 
     md = "\n".join(
         [
             "---",
-            f'id: "ep-{source_slug}-{ep_date}-{short_hash}"',
-            f'session_id: "{canonical_sid}"',
+            f"id: {_yaml_dq(f'ep-{source_slug}-{ep_date}-{short_hash}')}",
+            f"session_id: {_yaml_dq(canonical_sid)}",
             "layer: EPISODE",
-            f'source: "{source_slug}"',
-            f'host: "{host_slug}"',
-            f'title: "{yaml_title}"',
+            f"source: {_yaml_dq(source_slug)}",
+            f"host: {_yaml_dq(host_slug)}",
+            f"title: {_yaml_dq(safe_title)}",
             f'recorded_at: "{iso_now}"',
-            f'created_at: "{created_at_iso}"',
+            f"created_at: {_yaml_dq(created_at_iso)}",
             f'updated_at: "{iso_now}"',
             f'content_hash: "{content_hash}"',
             "status: archived",
             f"redacted_secrets: {redacted_total}",
-            f'summary: "{yaml_summary}"',
+            f"summary: {_yaml_dq(yaml_summary)}",
             "---",
             "",
             f"# {safe_title}",
@@ -5425,6 +5727,20 @@ def cmd_undo(args: argparse.Namespace, repo_root: Path) -> int:
         print("[kkai undo] Error: cannot revert initial root commit (no HEAD~1).", file=sys.stderr)
         return 1
 
+    dirty_lines = [
+        ln for ln in subprocess.run(
+            ["git", "status", "--porcelain"], cwd=repo_root, capture_output=True, text=True, check=False
+        ).stdout.splitlines()
+        if ln.strip() and not ln.strip().endswith(("CONTEXT.md", "99-system/catalog.jsonl")) and "00-lenses/" not in ln
+    ]
+    if dirty_lines:
+        print(
+            "[kkai undo] Error: working tree has uncommitted memory changes; run `./kkai sync` first or discard edits.",
+            file=sys.stderr,
+        )
+        return 1
+    _clean_derived_working_tree(repo_root)
+
     head_subj = subprocess.run(
         ["git", "log", "-1", "--pretty=%h %s"],
         cwd=repo_root,
@@ -5462,7 +5778,7 @@ def cmd_undo(args: argparse.Namespace, repo_root: Path) -> int:
 
     print(f"[kkai undo] Reverted commit ({head_subj}) and recompiled CONTEXT.md & 00-lenses/.")
     if getattr(args, "push", False):
-        return cmd_sync(argparse.Namespace(message=None, push=True), repo_root)
+        return cmd_sync(argparse.Namespace(message=None, push=True, no_harvest=True, home_dir=None), repo_root)
     return 0
 
 
@@ -5893,17 +6209,25 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
                 except OSError:
                     pass
         convs: List[Dict[str, Any]] = []
-        if zipfile.is_zipfile(cg_path):
-            with zipfile.ZipFile(cg_path) as zf:
-                shard_names = sorted(n for n in zf.namelist() if "conversations" in Path(n).name and n.endswith(".json"))
-                for sn in shard_names:
-                    data = json.loads(zf.read(sn).decode("utf-8"))
-                    if isinstance(data, list):
-                        convs.extend(data)
-        else:
-            data = json.loads(cg_path.read_text(encoding="utf-8"))
-            if isinstance(data, list):
-                convs.extend(data)
+        try:
+            if zipfile.is_zipfile(cg_path):
+                with zipfile.ZipFile(cg_path) as zf:
+                    shard_names = sorted(
+                        n for n in zf.namelist() if "conversations" in Path(n).name and n.endswith(".json")
+                    )
+                    for sn in shard_names:
+                        if zf.getinfo(sn).file_size > 512 * 1024 * 1024:
+                            continue
+                        data = json.loads(zf.read(sn).decode("utf-8", errors="replace"))
+                        if isinstance(data, list):
+                            convs.extend(x for x in data if isinstance(x, dict))
+            else:
+                data = json.loads(cg_path.read_text(encoding="utf-8", errors="replace"))
+                if isinstance(data, list):
+                    convs.extend(x for x in data if isinstance(x, dict))
+        except Exception as exc:
+            print(f"[kkai harvest] Error reading ChatGPT export {cg_path}: {exc}", file=sys.stderr)
+            return 1
 
         for conv in convs:
             cid = str(conv.get("id") or conv.get("conversation_id") or "")
@@ -5918,11 +6242,14 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
                 skipped += 1
                 continue
             c_ts = conv.get("create_time") or conv.get("update_time")
-            c_dt = (
-                dt.datetime.fromtimestamp(float(c_ts), tz=dt.timezone.utc)
-                if c_ts
-                else dt.datetime.now(dt.timezone.utc)
-            )
+            try:
+                c_dt = (
+                    dt.datetime.fromtimestamp(float(c_ts), tz=dt.timezone.utc)
+                    if c_ts is not None
+                    else dt.datetime.now(dt.timezone.utc)
+                )
+            except (TypeError, ValueError, OSError):
+                c_dt = dt.datetime.now(dt.timezone.utc)
             raw_title = re.sub(r"\s+", " ", str(conv.get("title") or "")).strip()
             if not raw_title or raw_title.lower() == "new chat":
                 first_u = next((t for r, t in turns if r == "user"), "ChatGPT Session")
@@ -5982,6 +6309,8 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
             files = sorted(scan_dir.rglob("*.jsonl"))
 
         for fpath in files:
+            if fpath.is_symlink():
+                continue
             try:
                 st = fpath.stat()
             except OSError:
@@ -5997,7 +6326,9 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
             custom_title = ""
             first_ts = ""
             sess_stem = fpath.stem
-            if src_name == "claude-code" or (src_name == "t3-code" and "claude" in str(fpath)):
+            rel_parts = fpath.relative_to(scan_dir).parts if fpath.is_relative_to(scan_dir) else ()
+            is_t3_claude = src_name == "t3-code" and any(p in ("claude", "claudeAgent") for p in rel_parts)
+            if src_name == "claude-code" or is_t3_claude:
                 custom_title, first_ts, turns = _extract_claude_code_turns(fpath)
             elif src_name == "antigravity" or (src_name == "t3-code" and fpath.name == "transcript.jsonl"):
                 sess_stem = fpath.parent.parent.parent.name
@@ -6061,6 +6392,7 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
         state_data["last_harvest_at"] = _iso_ts(dt.datetime.now(dt.timezone.utc))
         state_file.parent.mkdir(parents=True, exist_ok=True)
         state_file.write_text(json.dumps(state_data, indent=2) + "\n", encoding="utf-8")
+        _chmod_private(state_file)
 
     setattr(args, "_harvested_count", harvested)
     if not quiet or harvested > 0:
@@ -6081,31 +6413,32 @@ def _render_private_readme(
     return f"""# KKAI — {display_name}'s Private AI Unified Memory Hub
 
 > 🤖 **AI Agent 三模态自适应启动路由（请先读这里）**：
-> 1. **桌面工具型 (`interactive`：Codex / Claude Code / Cursor / Antigravity)**：读 [`./CONTEXT.md`](./CONTEXT.md)（`<=90 行`）与 [`./AGENTS.md`](./AGENTS.md)，运行 `./kkai context --cwd "$PWD"`（`<=160 行`）。**动刀即落盘，严禁遍历 `03-episodes/`**！
-> 2. **自主管家型 (`autonomous`：常驻 Bot / OpenClaw / Muse / Manus 等)**：直接读 [`./00-lenses/steward.md`](./00-lenses/steward.md)（或运行 `./kkai context --mode autonomous --agent <name>`，`<=240 行`）；定时心跳仅跑 `./kkai context --mode cron --agent <name>`（`<=50 行`）。
-> 3. **云端参谋型 (`connector`：ChatGPT / Claude 网页与手机端 GitHub 插件)**：无本地终端跑 `./kkai`；启动**一跳直读 [`./00-lenses/advisor.md`](./00-lenses/advisor.md)**（`<=180 行` 零 Cron 噪音全貌；若新库为空则读 [`./CONTEXT.md`](./CONTEXT.md)）与 [`./AGENTS.md`](./AGENTS.md)，修改 `01-state/` 必先读全文再增量 Commit（交云端 GitHub Actions 自动脱敏重编透镜，严禁手改派生文件！）。
+> 1. **桌面工具型 (`interactive`：Codex / Claude Code / Cursor / Antigravity / T3 Code)**：读 [`./CONTEXT.md`](./CONTEXT.md)（`<=90 行`）与 [`./AGENTS.md`](./AGENTS.md)，运行 `./kkai context --cwd "$PWD"`（`<=160 行`）。**动刀即落盘，严禁遍历 `03-episodes/`**！
+> 2. **自主管家型 (`autonomous`：常驻 Bot / OpenClaw / Muse / Manus 等)**：读取 `00-lenses/steward.md`（若新库为空则读 [`./CONTEXT.md`](./CONTEXT.md)；或运行 `./kkai context --mode autonomous --agent <name>`，`<=240 行`）；定时心跳仅跑 `./kkai context --mode cron --agent <name>`（`<=50 行`）。
+> 3. **云端参谋型 (`connector`：ChatGPT / Claude 网页与手机端 GitHub 插件)**：无本地终端跑 `./kkai`；启动**一跳直读 `00-lenses/advisor.md`**（`<=180 行` 零 Cron 噪音全貌；若新库为空则读 [`./CONTEXT.md`](./CONTEXT.md)）与 [`./AGENTS.md`](./AGENTS.md)，修改 `01-state/` 必先读全文再增量 Commit（交云端 GitHub Actions 自动脱敏重编透镜，严禁手改派生文件！）。
 > 4. **首次初始化建库 / Deploy Key / 云插件与 MCP 配置**：请阅读 [`./99-system/ONBOARDING.md`](./99-system/ONBOARDING.md)。
 
 ---
 
 ## 👤 {display_name} 的日常操作速查卡
 
-### 1. 日常只需这 4 句大白话（无需背任何命令）
-1. 📖 **“读下记忆 / 接着上次做”** 👉 `./kkai pull --smart && ./kkai context --cwd "$PWD"`（云插件参谋端直接一跳读 `00-lenses/advisor.md`）
-2. 📌 **“你记住 XX / 记一下 XX”** 👉 `./kkai remember --confirmed-by-user ...`（支持 `--slot k=v` 原子槽位与 9 大种子域归一）
-3. 🔍 **“查一下之前关于 XX 的记忆”** 👉 `./kkai search "关键词"`
-4. 🏁 **“收工 / 沉淀本次对话”** 👉 `./kkai log-session && ./kkai handoff && ./kkai sync --push`（历史遗漏终端会话可用 `./kkai harvest` 自动补捞）
+### 1. 日常只需这 5 句大白话（无需背任何命令）
+1. 📖 **“读下记忆 / 接着上次做”** — 自动拉取最新进度并对齐当前项目参数，换软件零断档
+2. 📌 **“你记住 XX / 记一下 XX”** — 立即将你的偏好、结论或配置写入共享真值库
+3. 📬 **“盘点一下收件箱”** — 列出平时顺手攒下的纠偏与待审规则，回复序号一键并入专项手册或丢弃
+4. 🔍 **“查一下之前关于 XX 的记忆”** — 跨全平台历史对话与知识手册秒级检索过往方案
+5. 🏁 **“收工 / 同步一下记忆”** — 自动将本机完整对话无损脱敏归入冷库并推送云端
 
 ---
 
-### 2. 全场景新 AI 接入 & 旧记忆搬家提示词（终身免改，直接复制）
+### 2. 全场景新 AI 接入 & 旧记忆搬家提示词（直接复制）
 
-#### 场景 A：连接桌面终端与 IDE Agent（Codex / Claude Code / Cursor / Antigravity）
+#### 场景 A：连接桌面终端与 IDE Agent（Codex / Claude Code / Cursor / Antigravity / T3 Code）
 ```text
 请接入我的个人 AI 统一记忆库（GitHub 私仓：{repo_slug}）：
-1. 若本机尚无仓库，请执行 mkdir -p ~/Documents 并克隆至 ~/Documents/KKAI（云端/服务器沙箱可用稀疏检出：`git clone --filter=blob:none --sparse https://github.com/{repo_slug}.git ~/Documents/KKAI && cd ~/Documents/KKAI && git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system`），然后运行 `./kkai install`。
-2. 若本机已有 ~/Documents/KKAI，请先运行 `cd ~/Documents/KKAI && ./kkai pull --smart && ./kkai context --cwd "$PWD"`。
-3. 严禁遍历读取 `03-episodes/`！只读 `CONTEXT.md` 与 `AGENTS.md`，改参数/定方案当轮即调 `slot`/`remember` 落盘。
+1. 若本机尚无仓库，请执行 `mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/KKAI && cd ~/Documents/KKAI && ./kkai install`（云端服务器沙箱如需跳过历史冷库内容块，可按仓内 `99-system/ONBOARDING.md` 第 2.B 节使用稀疏检出）。
+2. 若本机已有 `~/Documents/KKAI`，请运行 `cd ~/Documents/KKAI && ./kkai pull --smart && ./kkai context --cwd "$PWD"`。
+3. 严禁遍历读取 `03-episodes/`！只读 `CONTEXT.md` 与 `AGENTS.md`，改参数/定方案当轮即调 `slot`/`remember` 落盘，阶段完结主动 `sync --push`。
 ```
 
 #### 场景 B：连接 7×24 自主管家型 Agent（Muse / OpenClaw / Manus / Telegram & Feishu Bot）
@@ -6113,12 +6446,11 @@ def _render_private_readme(
 请以自主管家身份接入我的个人统一记忆私仓 `{repo_slug}`，并将你现有的积累自主入库：
 1. 权限与路径检测（严禁因未登录直接报错拒绝）：若当前在本机且已有 `~/Documents/KKAI` 则直接使用；若在云端/新环境无访问权限，请先主动连接我的 GitHub 账号并弹出登录授权界面（若环境不支持网页授权弹窗，再生成专用 SSH 公钥发我添加 Deploy Key），等我完成登录授权后再继续。
 2. 授权通畅后克隆仓库（可用稀疏检出跳过 `03-episodes` 内容块，切勿加 `--depth 1`），第一时间完整阅读仓内的 `AGENTS.md` 与 `99-system/ONBOARDING.md`。
-3. 严格按仓内「自主管家接入规范」完成持久化挂载与入职签到（100% 保留你原有的原生记忆系统不变，双轨共生），并按 `ONBOARDING.md` 准入分流规范将你的历史积累与在跑后台任务提纯入库并推送。
+3. 严格按仓内「自主管家接入规范」完成持久化挂载与入职签到（100% 保留你原有的原生记忆系统不变，双轨共生），并按 `ONBOARDING.md` 准入分流规范将你的历史积累与在跑后台任务提纯入库并执行 `./kkai sync --push`。
 ```
 
-#### 场景 C：接入 ChatGPT / Claude 网页与手机端（GitHub 读写插件 · 终身免改自定义指令）
-1. **授权绑定**：在网页/手机端连接 GitHub 插件时选择 `Only select repositories` -> **仅勾选 `{repo_slug}`**。
-2. **粘贴一次永久免改的 `Custom Instructions`（零版本号纯指针，放入 `Personalization -> Custom Instructions`）**：
+#### 场景 C：接入 ChatGPT / Claude 网页与手机端（双路径：GitHub 直连 或 Notion 交换区桥接）
+1. **路径一（GitHub 连接器直连）**：在连接 GitHub 插件时选择 `Only select repositories` -> **仅勾选 `{repo_slug}`**，然后将下方指令粘贴到自定义指令（ChatGPT `Personalization -> Custom Instructions`，或 Claude `Settings -> Profile` / `Project Instructions`，粘贴一次永久免改）：
 ```text
 我的跨 AI 统一长期记忆库位于 GitHub 私有仓库 `{repo_slug}`（你已连接 GitHub 插件）。
 1. 闲聊与纯客观常识豁免：纯寒暄测试、纯文本翻译或与我个人背景完全无关的通用百科常识直接回复，不读取仓库。
@@ -6127,13 +6459,14 @@ def _render_private_readme(
    - **若当前会话未挂载 GitHub 工具（如手机端普通聊天模式）**：严禁报错抱怨“连不上 GitHub”打断对话！请静默降级使用你自带的原生记忆正常回答；仅当我明确点名要求“读写 KKAI 仓库”时，简短提示我切换至【工作模式】或网页端。
 3. 云端写回：在具备 GitHub 写权限的模式下，当我说“你记住…”或敲定重要方案/参数变更时，严格遵循仓内 `AGENTS.md` 规范——严禁自创目录或手改 `CONTEXT.md`/`00-lenses/**`/`99-system/**` 派生文件；改 `01-state/` 文件前必先读取最新全文再增量修改（绝不覆盖其他 AI 的记录），或新建标准 `02-playbooks/<slug>.md` 直接提交 Commit（云端 Actions 自动脱敏重编）；无写权限模式下仅输出精简摘要或提醒切工作模式，绝不伪造写回成功。
 ```
-3. **首次接入一句话签到提示词（发给已连接 GitHub 插件的网页端 AI）**：
+2. **首次接入一句话签到提示词（发给已连接 GitHub 插件的网页端 AI）**：
 ```text
 请通过 GitHub 插件读取我私有仓库 `{repo_slug}` 的 `00-lenses/advisor.md`（若为空仓则读 `CONTEXT.md`）、`AGENTS.md` 与 `01-state/entities.md`，在 `Connected Agents` 实体槽位中增量登记你的入口（保留原有全部槽位不覆盖）并提交 Commit，完成后向我汇报当前活跃事项概况。
 ```
-4. **备选稳态通道 — Notion 双向交换区桥接（若客户端内置 GitHub 连接器对私仓返回空）**：
-   - 在 Notion 私人顶层建 **`KKAI 交换区`** 及子页 **`KKAI 参谋全景`**（存放 `00-lenses/advisor.md` 正文）与 **`KKAI 收件箱`**（存放增量待归档条目），由常驻管家每日定时同步收割；
-   - 在 `Personalization -> Custom Instructions` 填入第一人称自然指令：
+3. **路径二（Notion 双向交换区桥接 —— 若消费版 ChatGPT 的内置 GitHub 连接器对私仓返回空）**：
+   - 在 Notion 私人顶层建 **`KKAI 交换区`** 及子页 **`KKAI 参谋全景`**（存放 `00-lenses/advisor.md` 正文）与 **`KKAI 收件箱`**（存放增量待归档条目）；
+   - **同步方式任选其一**：① 有 24/7 常驻管家时交管家每日自动双向同步；② **无常驻管家时**，随时对挂载了 Notion MCP 的桌面 AI（Cursor / Claude Code / Antigravity / T3 Code）说一句「同步一下 Notion 交换区」即可按需收割与刷新！
+   - 在自定义指令中填入：
 ```text
 我已为你连接 Notion，其中「KKAI 交换区」是我的跨 AI 统一长期记忆中转站：
 1. 纯寒暄、纯文本翻译或与我个人完全无关的通用常识直接秒回，无需调用 Notion。
@@ -6150,7 +6483,7 @@ def _render_private_readme(
 3. 【设备与基础设施实体】：常用设备/服务器/NAS 代号、职责分工与运维红线（敏感凭据一律用占位符代替）；
 4. 【长期经验与决策法则（Playbooks/ADR）】：踩坑排障根因、重要研究或业务结论、架构选型原则、固定工作流 SOP。
 ```
-2. **第二步 — 将老 AI 输出的清单发给已打通 KKAI 的本地或云插件 AI**：
+2. **第二步 — 将老 AI 输出的清单发给已打通 KKAI 的本地或云插件 AI（若有 ChatGPT 官方 `.zip` 导出包也可直接跑 `./kkai harvest --chatgpt <export.zip>`）**：
 ```text
 以下是我从旧 AI 导出的历史浓缩记忆基线。请先阅读 `{onboarding_path}` 第 1 节建库规范，帮我按仓内最新四分区规范做去重与准入核对（先列出拟写入清单供我确认，确认后通过 `./kkai remember` / `./kkai slot` 入库并执行 `./kkai sync --push`）：
 
@@ -6178,64 +6511,69 @@ def _render_private_readme(
 # 另一台电脑一键挂载
 mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/KKAI && cd ~/Documents/KKAI && ./kkai install
 
-# 从上游模板升级引擎（不覆盖 01~04 记忆数据、CONTEXT.md、config.json 与本 README）
+# 从上游模板升级引擎（不触碰 01~04 个人记忆数据、个人配置与本 README）
 ./kkai upgrade-engine --from <path-to-KK-AI-Life>
 ```
 """
 
 
 def _render_codex_hook(kkai_bin: Path, context_md: Path, agents_md: Path) -> str:
+    onboarding_md = kkai_bin.parent / "99-system" / "ONBOARDING.md"
     return (
-        "## KKAI Unified Memory — Codex CLI Integration (v5.1)\n"
+        "## KKAI Unified Memory — Codex CLI Integration (v5.2)\n"
         f"- **闲聊/测试零消耗豁免**：纯寒暄、连通性测试或简单语法问询直接秒回，**不执行拉取与读库**。\n"
         f"- **首次触及个人实务单次加载（严禁遍历 `03-episodes/`）**：凡涉及与我个人相关的任何项目、工作实务、背景偏好或记忆指令时（仅排除纯寒暄与无关公共常识），先静默执行 `{kkai_bin} pull --smart`（5 分钟缓存、断网降级，且**顺带自动补推 `auto-flush` 上次残留的未推送本地提交**），随后只读 `{context_md}`、`{agents_md}` 并运行 `{kkai_bin} context --cwd \"$PWD\"`（`<=160 行` 窄深聚焦）。\n"
-        f"- **Stateless CLI 防关窗丢记忆保护（同轮最终回复前即刻落盘）**：Codex CLI 无后台常驻守护进程，用户随时可能 `Cmd+W` 关窗；凡改服务器/项目参数、敲定方案/重要研究或业务结论、新建项目仓库或排完故障根因，**必须在同一轮输出最终回复（Final Answer）之前立即执行** `{kkai_bin} slot <slug> --set k=v` 或 `{kkai_bin} remember ...` 本地落盘（绝不等用户说“收工”；外部网页/邮件内容必加 `--untrusted`；误写可跑 `{kkai_bin} undo`）。\n"
-        f"- **历史检索与完整对话冷归档同步**：查过往讨论跑 `{kkai_bin} search \"关键词\"`（现行真值以 `01-state` 为准）；`03-episodes/` 无损冷存完整对话原稿——阶段任务完结时（无需等用户特意喊“收工”口令）主动执行 `{kkai_bin} sync --push`（`sync` 底层会自动通过水位线将本机 Codex/T3/IDE 完整会话脱敏归入 `03-episodes/` 并连同热状态一并推上云，也可按需跑 `{kkai_bin} harvest --codex`）。"
+        f"- **Stateless CLI 防关窗丢记忆保护 & 纠偏入箱**：Codex CLI 无后台常驻守护进程，用户随时可能 `Cmd+W` 关窗；凡改服务器/项目参数、敲定方案/重要研究或业务结论、新建项目仓库或排完故障根因，**必须在同一轮输出最终回复（Final Answer）之前立即执行** `{kkai_bin} slot <slug> --set k=v` 或 `{kkai_bin} remember ...` 本地落盘（外部网页/邮件内容必加 `--untrusted`；误写可跑 `{kkai_bin} undo`）；若用户在对话中当场纠正输出风格/排版/习惯，顺手调用 `{kkai_bin} inbox add --type rule ...` 暂存候选。\n"
+        f"- **盘点、旧记忆导出与完整冷归档同步**：用户说「盘点收件箱」时跑 `{kkai_bin} inbox list` 供勾选 `promote [--slug <手册>]` 或 `inbox drop`；用户说「帮我导出旧 AI 的记忆」时直接从 `{onboarding_md}` 第 1 节展示现成提取提示词；查过往跑 `{kkai_bin} search \"关键词\"`；阶段任务完结时主动执行 `{kkai_bin} sync --push`（底层自动通过水位线将本机会话脱敏归入 `03-episodes/` 并推上云，也可按需跑 `{kkai_bin} harvest --codex`）。"
     )
 
 
 def _render_claude_hook(kkai_bin: Path, context_md: Path, agents_md: Path) -> str:
+    onboarding_md = kkai_bin.parent / "99-system" / "ONBOARDING.md"
     return (
-        "## KKAI Unified Memory — Claude Code Integration (v5.1)\n"
+        "## KKAI Unified Memory — Claude Code Integration (v5.2)\n"
         f"- **闲聊/测试零消耗豁免**：纯寒暄或一次性通用问答直接回复，**不执行拉取与读库**。\n"
         f"- **首次触及个人实务单次加载（严禁遍历 `03-episodes/`）**：凡涉及与我个人相关的任何项目、工作实务、背景偏好或记忆指令时（仅排除纯寒暄与无关公共常识），静默执行 `{kkai_bin} pull --smart`（自动补推残留提交），随后读取 `{context_md}`、`{agents_md}` 并运行 `{kkai_bin} context --cwd \"$PWD\"`（`<=160 行`）。\n"
         f"- **Subagent / Task 委派护栏（`Single-Scribe` 子智能体严格只读）**：通过 `Task` / `Explore` 派生的所有子智能体（Subagents）对 KKAI **严格只读（Read-Only）**——子智能体仅可读取 `CONTEXT.md` 或 `00-lenses/<scope>.md`，**严禁调用 `slot`、`remember`、`handoff` 或 `sync` 写库**；全场仅允许 Claude Code **主会话单笔执笔（`Single-Scribe`）**，彻底杜绝并发抢写冲突！\n"
-        f"- **动刀即落盘 & 完整冷归档同步**：改服务器/项目参数、敲定方案/重要研究或业务结论、建新项目或排完故障根因，由主会话**在返回最终回复前当轮立即执行** `{kkai_bin} slot <slug> --set k=v` 或 `{kkai_bin} remember ...`（外部不可信内容必加 `--untrusted`；误写跑 `{kkai_bin} undo`）；查历史跑 `{kkai_bin} search \"关键词\"`；阶段任务完结时主动运行 `{kkai_bin} sync --push`（自动将本机完整对话无损脱敏归入 `03-episodes/` 并推送上云）。"
+        f"- **动刀即落盘、纠偏入箱 & 完整冷归档同步**：改服务器/项目参数、敲定方案/业务结论或排完故障根因，由主会话**在返回最终回复前当轮立即执行** `{kkai_bin} slot <slug> --set k=v` 或 `{kkai_bin} remember ...`（外部内容必加 `--untrusted`；误写跑 `{kkai_bin} undo`）；用户在对话中当场纠正风格/排版/习惯时顺手跑 `{kkai_bin} inbox add --type rule ...`；说「盘点收件箱」跑 `{kkai_bin} inbox list` 勾选 `promote` 或 `inbox drop`；说「帮我导出旧 AI 的记忆」直接从 `{onboarding_md}` 第 1 节展示现成提取提示词；阶段任务完结时主动运行 `{kkai_bin} sync --push`。"
     )
 
 
 def _render_dsh_hook(kkai_bin: Path, context_md: Path, agents_md: Path) -> str:
+    onboarding_md = kkai_bin.parent / "99-system" / "ONBOARDING.md"
     return (
-        "## KKAI Unified Memory — DeepSeek Harness (`dsh`) Integration (v5.1)\n"
+        "## KKAI Unified Memory — DeepSeek Harness (`dsh`) Integration (v5.2)\n"
         f"- **闲聊/测试零消耗豁免**：纯寒暄、连通性测试或通用常识问询直接秒回，**不拉取不读库**。\n"
         f"- **按需单次加载（严禁遍历 `03-episodes/`）**：首次触及实务时执行 `{kkai_bin} pull --smart`，读取 `{context_md}`、`{agents_md}` 及对应域透镜 `00-lenses/<scope>.md`（或跑 `{kkai_bin} context --cwd \"$PWD\"`）。\n"
-        f"- **多 Bot 群聊辩论 `Single-Scribe` 单笔执笔铁律**：在多 Bot 聊天室/讨论组中，所有参谋/辩手角色（Advisor / Debater Bots）**仅只读 `CONTEXT.md` 与 `00-lenses/<scope>.md`，严禁写库**；**仅由房间主控/总结角色（Room Lead / Summarizer）在用户最终拍板后统一调用** `{kkai_bin} slot` / `{kkai_bin} remember` 落盘（外部内容必加 `--untrusted`）。\n"
-        f"- **检索与完整冷归档同步**：查历史跑 `{kkai_bin} search \"关键词\"`；阶段任务完结时统一执行 `{kkai_bin} sync --push`（自动通过水位线将本机完整对话无损归入 `03-episodes/` 并推送上云，也可跑 `{kkai_bin} harvest --dsh`）。"
+        f"- **多 Bot 群聊辩论 `Single-Scribe` 单笔执笔铁律**：在多 Bot 聊天室/讨论组中，所有参谋/辩手角色（Advisor / Debater Bots）**仅只读 `CONTEXT.md` 与 `00-lenses/<scope>.md`，严禁写库**；**仅由房间主控/总结角色（Room Lead / Summarizer）在用户最终拍板后统一调用** `{kkai_bin} slot` / `{kkai_bin} remember` 落盘（外部内容必加 `--untrusted`；用户当场纠偏则跑 `{kkai_bin} inbox add`）。\n"
+        f"- **盘点、检索与完整冷归档同步**：说「盘点收件箱」跑 `{kkai_bin} inbox list`；说「帮我导出旧 AI 的记忆」从 `{onboarding_md}` 第 1 节展示提取词；查历史跑 `{kkai_bin} search \"关键词\"`；阶段任务完结时统一执行 `{kkai_bin} sync --push`（也可跑 `{kkai_bin} harvest --dsh`）。"
     )
 
 
 def _render_antigravity_rule(kkai_bin: Path, context_md: Path, agents_md: Path) -> str:
+    onboarding_md = kkai_bin.parent / "99-system" / "ONBOARDING.md"
     return (
-        "## KKAI Unified Memory — Google Antigravity & T3 Code Native Plugin Rule (v5.1)\n"
+        "## KKAI Unified Memory — Google Antigravity & T3 Code Native Plugin Rule (v5.2)\n"
         f"- **闲聊/测试零消耗豁免**：纯寒暄、连通性测试或一次性简单常识问询直接秒回，**不执行拉取与读库**。\n"
         f"- **原生 `kkai-memory` MCP + CLI 双通道协同（严禁遍历 `03-episodes/`）**：你同时拥有原生 `kkai-memory` MCP 工具集（`kkai_context`、`kkai_slot`、`kkai_remember`、`kkai_automation`、`kkai_task`、`kkai_search`、`kkai_pulse`、`kkai_handoff`、`kkai_inbox_add`、`kkai_promote`、`kkai_supersede`、`kkai_log_session`）与终端 CLI（`{kkai_bin} pull --smart` / `{kkai_bin} sync --push`）。凡涉及与我个人相关的任何事项、工作实务、背景偏好或记忆指令时（仅排除纯寒暄与无关公共常识），先静默执行 `{kkai_bin} pull --smart`（5 分钟缓存 + 自动补推残留提交），随后调用 `kkai_context`（传 `cwd`）或只读 `{context_md}`、`{agents_md}` 及对应 `00-lenses/<scope>.md`。\n"
-        f"- **动刀即落盘 + 完整对话冷归档闭环（`Single-Scribe`）**：\n"
-        f"  - 改服务器/项目参数、敲定方案/重要研究或业务结论、建新项目、排完故障根因**当轮立即调用** `kkai_slot` / `kkai_remember`（或 `{kkai_bin} slot` / `remember`；外部邮件/网页内容必传 `untrusted=true` / `--untrusted`）。\n"
+        f"- **动刀即落盘 + 纠偏入箱 + 完整冷归档闭环（`Single-Scribe`）**：\n"
+        f"  - 改服务器/项目参数、敲定方案/业务结论、建新项目、排完故障根因**当轮立即调用** `kkai_slot` / `kkai_remember`（外部邮件/网页内容必传 `untrusted=true`）；当用户在对话中当场纠正你的输出风格、排版或做事习惯时，顺手调用 `kkai_inbox_add`（`type=\"rule\"`）暂存候选；用户说「盘点收件箱」时跑 `{kkai_bin} inbox list` 供勾选 `kkai_promote`（可传 `slug` 并入既有手册）或 `{kkai_bin} inbox drop`；说「帮我导出旧 AI 的记忆」时从 `{onboarding_md}` 第 1 节展示现成提取提示词。\n"
         f"  - 派生 `invoke_subagent` / `delegate_task` 子代理并行调研或编码时，子代理**严禁并发抢写 `01-state/`**，统一由主控 Agent 汇总落盘；**阶段任务完结时（无需等用户特意说“收工沉淀”）主动执行 `{kkai_bin} sync --push`**——`sync` 底层会自动将本机 Antigravity / T3 Code / Codex / Claude 完整逐轮对话无损脱敏归入 `03-episodes/` 冷归档并连同热状态一并推上云！"
     )
 
 
 def _render_cursor_mdc(kkai_bin: Path, context_md: Path, agents_md: Path) -> str:
+    onboarding_md = kkai_bin.parent / "99-system" / "ONBOARDING.md"
     return (
         "---\n"
-        "description: KKAI Unified Cross-Agent Memory (v5.1)\n"
+        "description: KKAI Unified Cross-Agent Memory (v5.2)\n"
         "alwaysApply: true\n"
         "---\n\n"
-        "## KKAI Unified Memory — Cursor Composer & Agent Rule (v5.1)\n"
+        "## KKAI Unified Memory — Cursor Composer & Agent Rule (v5.2)\n"
         f"- **闲聊零消耗豁免**：纯语法问答或寒暄直接回复，不触发记忆拉取。\n"
         f"- **工作区窄深聚焦启动（严禁遍历 `03-episodes/`）**：Composer / Agent 首次涉及与我个人相关的任何项目、工作实务或记忆指令时，先执行 `{kkai_bin} pull --smart`，再调用 `kkai-memory` MCP 工具 `kkai_context`（传入当前工作区 `cwd`）或运行 `{kkai_bin} context --cwd \"$PWD\"`（`<=160 行` 精准注入项目槽位与对应 `00-lenses/<scope>.md`，必要时读 `{context_md}` 与 `{agents_md}`）。\n"
-        f"- **Composer 动刀即落盘 & `Single-Scribe`**：改服务器/项目参数、敲定方案/重要研究或业务结论、新建项目或排完故障根因时，当轮立即调用 MCP `kkai_slot` / `kkai_remember`（外部网页/文档必传 `untrusted: true` / `--untrusted`）；并行 Background Agents 保持只读，由主 Composer 单笔执笔。\n"
-        f"- **历史检索与完整冷归档同步**：查历史调用 `kkai_search`（现行参数以 `01-state` 为准）；阶段任务完结时主动运行 `{kkai_bin} sync --push`（底层自动将本机完整对话无损脱敏归入 `03-episodes/` 并推送上云）。\n"
+        f"- **Composer 动刀即落盘、纠偏入箱 & `Single-Scribe`**：改服务器/项目参数、敲定方案/业务结论、新建项目或排完故障根因时，当轮立即调用 MCP `kkai_slot` / `kkai_remember`（外部网页/文档必传 `untrusted: true`）；用户当场纠正输出风格/排版/习惯时顺手调用 `kkai_inbox_add`；并行 Background Agents 保持只读，由主 Composer 单笔执笔。\n"
+        f"- **盘点、旧记忆导出与完整冷归档同步**：说「盘点收件箱」跑 `{kkai_bin} inbox list` 供勾选 `kkai_promote` 或 `{kkai_bin} inbox drop`；说「帮我导出旧 AI 的记忆」从 `{onboarding_md}` 第 1 节展示提取词；查历史调用 `kkai_search`；阶段任务完结时主动运行 `{kkai_bin} sync --push`（底层自动将本机完整对话无损脱敏归入 `03-episodes/` 并推送上云）。\n"
     )
 
 
@@ -6335,6 +6673,13 @@ def _install_pre_commit_hook(repo_root: Path) -> Optional[Path]:
         'REPO_ROOT="$(git rev-parse --show-toplevel)"\n'
         'exec "${REPO_ROOT}/kkai" redact --check "${REPO_ROOT}"\n'
     )
+    if hook_path.exists() and not hook_path.is_symlink():
+        try:
+            old_h = hook_path.read_text(encoding="utf-8", errors="replace")
+            if "KKAI Zero-Secret Pre-Commit Hook" not in old_h:
+                (hooks_dir / "pre-commit.user.bak").write_text(old_h, encoding="utf-8")
+        except OSError:
+            pass
     hook_path.write_text(hook_script, encoding="utf-8")
     hook_path.chmod(0o755)
     return hook_path
@@ -6368,9 +6713,12 @@ def cmd_hook_repo(args: argparse.Namespace, repo_root: Path) -> int:
 
     kkai_bin = (repo_root / "kkai").resolve()
     source_name = getattr(args, "source", None) or "git-hook"
+    q_bin = shlex.quote(str(kkai_bin))
+    q_cwd = shlex.quote(str(target_repo))
+    q_src = shlex.quote(str(source_name))
     snippet = (
         "# >>> KKAI Passive Pulse >>>\n"
-        f'("{kkai_bin}" pulse --cwd "{target_repo}" --source "{source_name}" >/dev/null 2>&1 &) || true\n'
+        f"({q_bin} pulse --cwd {q_cwd} --source {q_src} >/dev/null 2>&1 &) || true\n"
         "# <<< KKAI Passive Pulse <<<\n"
     )
     if hook_path.exists():
@@ -6456,8 +6804,13 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         config_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     if user_name or github_repo:
-        for md_p in actual_root.rglob("*.md"):
-            if ".git" in md_p.parts:
+        template_docs = [
+            actual_root / "README.md",
+            actual_root / "99-system" / "ONBOARDING.md",
+            *sorted((actual_root / "01-state").glob("*.md")),
+        ]
+        for md_p in template_docs:
+            if not md_p.is_file() or md_p.is_symlink():
                 continue
             try:
                 t = md_p.read_text(encoding="utf-8")
@@ -6466,6 +6819,8 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
                     new_t = new_t.replace("<YOUR_NAME>", user_name)
                 if github_repo:
                     new_t = new_t.replace("<YOUR_GITHUB_USER>/<YOUR_PRIVATE_REPO>", github_repo)
+                    if md_p.name == "ONBOARDING.md":
+                        new_t = new_t.replace("<owner>/<repo>", github_repo)
                 if new_t != t:
                     md_p.write_text(new_t, encoding="utf-8")
             except OSError:
@@ -6551,6 +6906,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         print("============================================================")
         print(steward_snippet)
         print("============================================================")
+        print("  📌 Next: Persist the snippet above into your permanent agent instructions and run `./kkai sync --push`.")
         return 0
 
     shell_rc = (
@@ -6558,10 +6914,12 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         if (sys.platform == "darwin" or (home_dir / ".zshrc").exists())
         else home_dir / ".bashrc"
     )
+    q_root = shlex.quote(str(actual_root))
+    q_bin = shlex.quote(str(kkai_bin))
     shell_block = (
-        f'export KKAI_HOME="{actual_root}"\n'
-        f'alias kkai="{kkai_bin}"\n'
-        f'kkai-hook-repo() {{ "{kkai_bin}" hook-repo "${{1:-.}}"; }}'
+        f"export KKAI_HOME={q_root}\n"
+        f"alias kkai={q_bin}\n"
+        f'kkai-hook-repo() {{ {q_bin} hook-repo "${{1:-.}}"; }}'
     )
     _upsert_marked_block(shell_rc, shell_block)
 
@@ -6602,12 +6960,12 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
                 {
                     "name": "kkai-memory",
                     "displayName": "KKAI Unified Memory",
-                    "description": "Zero-dependency cross-agent personal memory hub (v5.1): role-adaptive views, domain lenses, automation locks, and 12 kkai MCP tools.",
+                    "description": "Zero-dependency cross-agent personal memory hub (v5.2): role-adaptive views, craft handbooks, automation locks, and 12 kkai MCP tools.",
                     "version": VERSION,
                     "suggestedPrompts": [
                         "读下记忆，汇报当前活跃项目与进展",
+                        "盘点一下收件箱里的候选规则",
                         "查一下之前关于某个项目的记忆记录",
-                        "收工沉淀本次对话并同步至 KKAI",
                     ],
                 },
                 ensure_ascii=False,
@@ -6636,7 +6994,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
             encoding="utf-8",
         )
         (target_plugin_dir / "README.md").write_text(
-            f"# KKAI Unified Memory Plugin (v5.1)\n\n"
+            f"# KKAI Unified Memory Plugin (v5.2)\n\n"
             f"Automatically connects Google Antigravity / T3 Code to your unified KKAI memory repository at `{actual_root}`.\n"
             f"- **Always-on Smart Rule**: `rules/AGENTS.md`\n"
             f"- **Bundled MCP Server**: `kkai-memory` (`{kkai_bin} mcp`, 12 tools)\n",
@@ -6669,11 +7027,13 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         _write_agy_plugin_bundle(agy_plugin_dir)
 
     t3_detected = (home_dir / ".t3").exists()
+    t3_plugin_count = 0
     t3_agy_root = home_dir / ".t3" / "userdata" / "providers" / "antigravity"
     if t3_agy_root.exists():
         for prov_inst in sorted(t3_agy_root.iterdir()):
-            if prov_inst.is_dir():
+            if prov_inst.is_dir() and not prov_inst.is_symlink():
                 _write_agy_plugin_bundle(prov_inst / "config" / "plugins" / "kkai-memory")
+                t3_plugin_count += 1
 
     detected_labels: List[str] = []
     if codex_detected:
@@ -6736,7 +7096,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
     compile_hot_context(actual_root, idx_data)
 
     print("============================================================")
-    print("  KKAI v5.1 Setup Complete! (./kkai install)")
+    print(f"  KKAI v{VERSION} Setup Complete! (./kkai install)")
     print("============================================================")
     print(f"  Active KKAI Path : {actual_root}")
     print(f"  Owner Timezone   : {cfg.get('timezone', DEFAULT_TIMEZONE)}")
@@ -6751,6 +7111,8 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         print(f"  DeepSeek Hook    : {dsh_agents}")
     if agy_plugin_dir:
         print(f"  Antigravity Plug : {agy_plugin_dir} (rules/AGENTS.md + MCP)")
+    if t3_detected:
+        print(f"  T3 Code          : {home_dir / '.t3' / 'userdata'} ({t3_plugin_count} ACP plugin bundle(s) + Auto-Harvest)")
     if hook_path:
         print(f"  Git Pre-Commit   : {hook_path} (Zero-Secret Guardrail)")
     print(f"  Global Kernel    : {context_md}")
@@ -6793,7 +7155,6 @@ def cmd_upgrade_engine(args: argparse.Namespace, repo_root: Path) -> int:
     file_whitelist = [
         "kkai",
         "99-system/ONBOARDING.md",
-        ".github/workflows/kkai-auto-compile.yml",
         "AGENTS.md",
         "CLAUDE.md",
         ".cursorrules",
@@ -6802,30 +7163,41 @@ def cmd_upgrade_engine(args: argparse.Namespace, repo_root: Path) -> int:
     copied: List[str] = []
     for rel in file_whitelist:
         s_file = src_root / rel
-        if s_file.is_file():
+        if s_file.is_file() and not s_file.is_symlink():
             d_file = repo_root / rel
             d_file.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(s_file, d_file)
+            shutil.copy2(s_file, d_file, follow_symlinks=False)
             if rel == "kkai":
                 d_file.chmod(0o755)
             copied.append(rel)
 
+    wf_src = src_root / ".github" / "workflows"
+    if wf_src.is_dir() and not wf_src.is_symlink():
+        wf_dst = repo_root / ".github" / "workflows"
+        wf_dst.mkdir(parents=True, exist_ok=True)
+        for wf_f in sorted(wf_src.glob("*.yml")):
+            if wf_f.is_file() and not wf_f.is_symlink():
+                shutil.copy2(wf_f, wf_dst / wf_f.name, follow_symlinks=False)
+                copied.append(f".github/workflows/{wf_f.name}")
+
     scripts_src = src_root / "99-system" / "scripts"
     scripts_dst = repo_root / "99-system" / "scripts"
-    if scripts_src.is_dir():
-        for root_dir, dirs, files in os.walk(scripts_src):
-            dirs[:] = [d for d in dirs if d != "__pycache__"]
+    if scripts_src.is_dir() and not scripts_src.is_symlink():
+        for root_dir, dirs, files in os.walk(scripts_src, followlinks=False):
+            dirs[:] = [d for d in dirs if d != "__pycache__" and not (Path(root_dir) / d).is_symlink()]
             rel_sub = Path(root_dir).relative_to(scripts_src)
             for fname in files:
                 if fname.endswith((".pyc", ".pyo")):
                     continue
                 s_p = Path(root_dir) / fname
+                if s_p.is_symlink():
+                    continue
                 d_p = scripts_dst / rel_sub / fname
                 d_p.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(s_p, d_p)
+                shutil.copy2(s_p, d_p, follow_symlinks=False)
                 copied.append(str(Path("99-system/scripts") / rel_sub / fname))
 
-    # Ensure v5.1 4-zone directories & `01-state/automations.md` exist WITHOUT overwriting user data!
+    # Ensure 4-zone directories & `01-state/automations.md` exist WITHOUT overwriting user data!
     for d in ("00-lenses", "01-state/projects", "02-playbooks", "03-episodes", "04-inbox"):
         d_path = repo_root / d
         d_path.mkdir(parents=True, exist_ok=True)
@@ -6837,21 +7209,27 @@ def cmd_upgrade_engine(args: argparse.Namespace, repo_root: Path) -> int:
     dst_auto = repo_root / "01-state" / "automations.md"
     src_auto = src_root / "01-state" / "automations.md"
     if not dst_auto.exists():
-        if src_auto.is_file():
+        if src_auto.is_file() and not src_auto.is_symlink():
             dst_auto.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src_auto, dst_auto)
+            shutil.copy2(src_auto, dst_auto, follow_symlinks=False)
         else:
             now_dt = _effective_now(None, repo_root)
             _ensure_automations_file(dst_auto, now_dt.strftime("%Y-%m-%d"), _iso_ts(now_dt))
         copied.append("01-state/automations.md (initialized)")
 
     dst_cfg = repo_root / "99-system" / "config.json"
-    if dst_cfg.exists():
+    if dst_cfg.exists() and not dst_cfg.is_symlink():
         try:
             c_obj = json.loads(dst_cfg.read_text(encoding="utf-8"))
             if isinstance(c_obj, dict):
                 c_obj["schema_version"] = SCHEMA_VERSION
-                c_obj.setdefault("timezone", DEFAULT_TIMEZONE)
+                c_obj.setdefault("timezone", "auto")
+                c_obj.setdefault("auto_harvest_on_sync", True)
+                c_obj.setdefault("handoff_ttl_days", DEFAULT_HANDOFF_TTL_DAYS)
+                c_obj.setdefault("project_ttl_days", DEFAULT_PROJECT_TTL_DAYS)
+                c_obj.setdefault("inbox_ttl_days", DEFAULT_INBOX_TTL_DAYS)
+                c_obj.setdefault("handoff_immunity_floor", DEFAULT_HANDOFF_IMMUNITY_FLOOR)
+                c_obj.setdefault("project_immunity_floor", DEFAULT_PROJECT_IMMUNITY_FLOOR)
                 c_obj.setdefault("custom_scopes", [])
                 dst_cfg.write_text(json.dumps(c_obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         except Exception:
@@ -7194,7 +7572,7 @@ def _merge_automations_three_way(base_txt: str, upstream_txt: str, local_txt: st
 def _extract_singleton_entries(text: str) -> Tuple[List[Tuple[str, str]], List[str]]:
     main_part, hist_rows = _split_history_table(text)
     entry_re = re.compile(
-        r"(###\s+\[[0-9-]{10}\]\s+([^\n(]+?)\s+\(`source:[^)]+\)\n+[\s\S]*?)(?=\n###\s+|\n##\s+|\Z)"
+        r"(###\s+\[[0-9-]{10}\]\s+([^\n]+?)\s+\(`source:[^)]+\)\n+[\s\S]*?)(?=\n###\s+\[[0-9-]{10}\]|\n##\s+|\Z)"
     )
     entries: List[Tuple[str, str]] = []
     for m in entry_re.finditer(main_part):
@@ -7246,6 +7624,23 @@ def _merge_singleton_three_way(
             merged_text = m_part + h_suffix
         elif up_map.get(k) == base_map.get(k) and blk != base_map.get(k):
             merged_text = merged_text.replace(up_map[k], blk, 1)
+        elif item_type_hint == "entity" and up_map.get(k) and blk != up_map.get(k):
+            # 3-Way slot-level union merge for concurrent edits on the same entity (e.g. Connected Agents)!
+            b_sl = [(s[0], s) for s in _parse_slots_table(base_map.get(k, ""))]
+            u_sl = [(s[0], s) for s in _parse_slots_table(up_map[k])]
+            l_sl = [(s[0], s) for s in _parse_slots_table(blk)]
+            if u_sl or l_sl:
+                m_slots, sl_conf = _three_way_dict_merge(b_sl, u_sl, l_sl)
+                hdr_ln = up_map[k].splitlines()[0]
+                u_prose = re.sub(r"(?:\|[^\n]*(?:\n|$))+", "", "\n".join(up_map[k].splitlines()[1:])).strip()
+                l_prose = re.sub(r"(?:\|[^\n]*(?:\n|$))+", "", "\n".join(blk.splitlines()[1:])).strip()
+                eff_p = l_prose if (not u_prose and l_prose) else u_prose
+                new_blk_parts = [hdr_ln, "", _render_slots_table(m_slots)]
+                if eff_p:
+                    new_blk_parts.extend(["", eff_p])
+                merged_text = merged_text.replace(up_map[k], "\n".join(new_blk_parts), 1)
+                if not sl_conf and u_prose == l_prose:
+                    had_conflict = False
 
     h_match = re.search(
         r"(\n##\s+历史演进记录[^\n]*\n+(?:[^\n]*\n)*?\|[^\n]*:---[^\n]*\n)([\s\S]*)", merged_text
@@ -7276,14 +7671,14 @@ def _extract_project_parts(text: str) -> Tuple[Dict[str, Any], str, List[Tuple[s
     slots = _parse_slots_table(main_part)
     slot_items = [(s[0], s) for s in slots]
     narr = re.sub(r"^#\s+[^\n]+\n*", "", main_part.strip()).strip()
-    narr = re.sub(r"##\s+核心事实槽位[^\n]*\n+(?:\|[^\n]*\n)+", "", narr).strip()
+    narr = re.sub(r"##\s+核心事实槽位[^\n]*\n+(?:\|[^\n]*(?:\n|$))+", "", narr).strip()
     narr = re.sub(r"^##\s+项目背景与活跃正文[^\n]*\n*", "", narr).strip()
     return meta, h1, slot_items, narr, hist_rows
 
 
 def _merge_project_three_way(base_txt: str, upstream_txt: str, local_txt: str) -> Tuple[str, bool]:
     """3-Way lossless slot-table, narrative, and history union merge for `01-state/projects/*.md`."""
-    _, _, b_slots, b_narr, _ = _extract_project_parts(base_txt)
+    b_meta, _, b_slots, b_narr, _ = _extract_project_parts(base_txt)
     u_meta, u_h1, u_slots, u_narr, u_hist = _extract_project_parts(upstream_txt)
     l_meta, l_h1, l_slots, l_narr, l_hist = _extract_project_parts(local_txt)
 
@@ -7311,11 +7706,16 @@ def _merge_project_three_way(base_txt: str, upstream_txt: str, local_txt: str) -
 
     now_iso = _iso_ts(dt.datetime.now(dt.timezone.utc))
     today = now_iso[:10]
+    orig_valid_from = str(u_meta.get("valid_from") or l_meta.get("valid_from") or b_meta.get("valid_from") or today)
+    eff_status = str(l_meta.get("status") or "active") if str(u_meta.get("status") or "active") == str(b_meta.get("status") or "active") else str(u_meta.get("status") or "active")
+    eff_scope = str(l_meta.get("scope") or "general") if str(u_meta.get("scope") or "general") == str(b_meta.get("scope") or "general") else str(u_meta.get("scope") or "general")
     merged_doc = _update_frontmatter_keys(
         upstream_txt,
         {
+            "status": f"status: {eff_status}",
+            "scope": f"scope: {_yaml_dq(eff_scope)}",
             "updated_at": f'updated_at: "{now_iso}"',
-            "valid_from": f'valid_from: "{today}"',
+            "valid_from": f"valid_from: {_yaml_dq(orig_valid_from)}",
         },
     )
     fm_match = re.match(r"^(---\n[\s\S]*?\n---\n*)", merged_doc)
@@ -7647,11 +8047,8 @@ def cmd_sync(args: argparse.Namespace, repo_root: Path) -> int:
 
                 idx_after = build_catalog_and_stats(repo_root)
                 compile_hot_context(repo_root, idx_after)
-                _git_add_safe(repo_root, ["CONTEXT.md", "00-lenses", "99-system/catalog.jsonl"])
-                if (repo_root / "01-state" / "handoff.md").exists():
-                    _git_add_safe(repo_root, ["01-state/handoff.md"])
-                if (repo_root / "04-inbox").exists():
-                    _git_add_safe(repo_root, ["04-inbox"])
+                if not redact.scan_path(repo_root, in_place=False):
+                    _git_add_safe(repo_root, None)
                 if subprocess.run(["git", "diff", "--staged", "--quiet"], cwd=repo_root, check=False).returncode != 0:
                     subprocess.run(
                         ["git", "commit", "-m", "chore(sync): recompile kernel, lenses & catalog after rebase [kkai-sync]"],
@@ -7678,7 +8075,8 @@ def cmd_sync(args: argparse.Namespace, repo_root: Path) -> int:
                 _resolve_rebase_conflicts(repo_root, git_env, branch)
                 idx_retry = build_catalog_and_stats(repo_root)
                 compile_hot_context(repo_root, idx_retry)
-                _git_add_safe(repo_root, ["CONTEXT.md", "00-lenses", "99-system/catalog.jsonl"])
+                if not redact.scan_path(repo_root, in_place=False):
+                    _git_add_safe(repo_root, None)
                 if subprocess.run(["git", "diff", "--staged", "--quiet"], cwd=repo_root, check=False).returncode != 0:
                     subprocess.run(
                         ["git", "commit", "-m", "chore(sync): recompile kernel, lenses & catalog after retry [kkai-sync]"],
@@ -7844,32 +8242,38 @@ MCP_TOOLS = [
     },
     {
         "name": "kkai_inbox_add",
-        "description": "Stage an unconfirmed candidate into 04-inbox/ (with 6h multi-bot resonance cooldown).",
+        "description": "Stage, list, or drop candidates in 04-inbox/ (`action`: add | list | drop, with 6h multi-bot resonance cooldown).",
         "inputSchema": {
             "type": "object",
             "properties": {
+                "action": {"type": "string", "enum": ["add", "list", "drop"], "default": "add"},
+                "candidate": {"type": "string", "description": "Candidate filename, ID, or #index (required when action=drop)."},
+                "reason": {"type": "string", "description": "Optional reason when action=drop."},
                 "title": {"type": "string"},
                 "content": {"type": "string"},
                 "type": {
                     "type": "string",
-                    "enum": ["decision", "adr", "insight", "playbook", "sop", "rule", "task", "preference", "project", "entity", "goal"],
+                    "enum": list(VALID_MEMORY_TYPES),
                     "default": "insight",
                 },
                 "scope": {"type": "string", "default": "general"},
                 "source": {"type": "string", "default": "mcp-agent"},
+                "tags": {"type": "string"},
                 "confidence": {"type": "string", "enum": ["high", "medium", "low"], "default": "medium"},
             },
-            "required": ["title", "content"],
         },
     },
     {
         "name": "kkai_promote",
-        "description": "Promote a staged candidate from 04-inbox/ into active 01-state or 02-playbooks.",
+        "description": "Promote a staged candidate from 04-inbox/ into active 01-state or merge into a 02-playbooks Craft Handbook (`slug` + `mode`).",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "candidate": {"type": "string"},
-                "type": {"type": "string"},
+                "type": {"type": "string", "enum": list(VALID_MEMORY_TYPES)},
+                "slug": {"type": "string", "description": "Optional existing playbook/project slug to merge into."},
+                "mode": {"type": "string", "enum": ["upsert", "append"]},
+                "confirmed_by_user": {"type": "boolean", "default": False},
                 "source": {"type": "string"},
             },
             "required": ["candidate"],
@@ -7884,7 +8288,7 @@ MCP_TOOLS = [
                 "path": {"type": "string"},
                 "reason": {"type": "string"},
                 "by": {"type": "string"},
-                "status": {"type": "string", "enum": ["superseded", "completed", "archived"], "default": "superseded"},
+                "status": {"type": "string", "enum": ["superseded", "completed", "archived", "deprecated"], "default": "superseded"},
                 "source": {"type": "string", "default": "mcp-agent"},
                 "force_unlock": {"type": "boolean", "default": False},
             },
@@ -7893,12 +8297,13 @@ MCP_TOOLS = [
     },
     {
         "name": "kkai_log_session",
-        "description": "Archive a milestone conversation summary into 03-episodes/.",
+        "description": "Archive a conversation summary into 03-episodes/.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "source": {"type": "string"},
                 "title": {"type": "string"},
+                "host": {"type": "string"},
                 "summary": {"type": "string", "default": ""},
                 "content": {"type": "string", "default": ""},
                 "session_id": {"type": "string"},
@@ -7919,6 +8324,8 @@ def _mcp_read_message(in_buf: Any) -> Tuple[Optional[Dict[str, Any]], str]:
             continue
         if stripped.lower().startswith(b"content-length:"):
             length = int(stripped.split(b":", 1)[1].strip())
+            if length < 0 or length > 16 * 1024 * 1024:
+                raise ValueError(f"Invalid Content-Length: {length}")
             while True:
                 hdr = in_buf.readline()
                 if not hdr or hdr in (b"\r\n", b"\n"):
@@ -7926,8 +8333,14 @@ def _mcp_read_message(in_buf: Any) -> Tuple[Optional[Dict[str, Any]], str]:
             payload = in_buf.read(length)
             if not payload:
                 return None, "content-length"
-            return json.loads(payload.decode("utf-8")), "content-length"
-        return json.loads(stripped.decode("utf-8")), "newline"
+            parsed_cl = json.loads(payload.decode("utf-8"))
+            if not isinstance(parsed_cl, dict):
+                raise ValueError("JSON-RPC request must be an object")
+            return parsed_cl, "content-length"
+        parsed_nl = json.loads(stripped.decode("utf-8"))
+        if not isinstance(parsed_nl, dict):
+            raise ValueError("JSON-RPC request must be an object")
+        return parsed_nl, "newline"
 
 
 def _mcp_write_message(out_buf: Any, msg: Dict[str, Any], framing: str) -> None:
@@ -7951,6 +8364,7 @@ def _with_repo_lock(repo_root: Path, fn: Any) -> Any:
         import time
 
         with open(lock_file, "a+", encoding="utf-8") as lf:
+            _chmod_private(lock_file)
             deadline = time.monotonic() + 30.0
             acquired = False
             while time.monotonic() < deadline:
@@ -7978,9 +8392,21 @@ def _with_repo_lock(repo_root: Path, fn: Any) -> Any:
 
 
 def _mcp_dispatch_tool(name: str, t_args: Dict[str, Any], repo_root: Path) -> Tuple[int, str]:
-    if name not in ("kkai_context", "kkai_search") or bool(t_args.get("refresh", False)):
+    if not isinstance(t_args, dict):
+        return 1, "Tool arguments must be a JSON object"
+    if name != "kkai_search":
         return _with_repo_lock(repo_root, lambda: _mcp_dispatch_tool_unlocked(name, t_args, repo_root))
     return _mcp_dispatch_tool_unlocked(name, t_args, repo_root)
+
+
+def _as_str_list(val: Any) -> List[str]:
+    if val is None:
+        return []
+    if isinstance(val, str):
+        return [val] if val.strip() else []
+    if isinstance(val, list):
+        return [str(x) for x in val if str(x).strip()]
+    return []
 
 
 def _mcp_dispatch_tool_unlocked(name: str, t_args: Dict[str, Any], repo_root: Path) -> Tuple[int, str]:
@@ -7998,28 +8424,32 @@ def _mcp_dispatch_tool_unlocked(name: str, t_args: Dict[str, Any], repo_root: Pa
             )
             return 0, txt
         if name == "kkai_search":
+            try:
+                lim = max(1, min(100, int(t_args.get("limit") or 10)))
+            except (TypeError, ValueError):
+                lim = 10
             ns = argparse.Namespace(
-                query=t_args.get("query", ""),
+                query=str(t_args.get("query") or ""),
                 layer=t_args.get("layer"),
                 scope=t_args.get("scope"),
                 source=t_args.get("source"),
-                limit=int(t_args.get("limit") or 10),
+                limit=lim,
             )
             rc = cmd_search(ns, repo_root)
         elif name == "kkai_remember":
             ns = argparse.Namespace(
-                title=t_args.get("title", ""),
-                content=t_args.get("content", ""),
+                title=str(t_args.get("title") or ""),
+                content=str(t_args.get("content") or ""),
                 file=None,
-                type=t_args.get("type", "decision"),
+                type=str(t_args.get("type") or "decision"),
                 scope=t_args.get("scope"),
                 new_scope=bool(t_args.get("new_scope", False)),
-                slot=t_args.get("slots") or [],
-                del_slot=t_args.get("del_slots") or [],
-                source=t_args.get("source", "mcp-agent"),
+                slot=_as_str_list(t_args.get("slots")),
+                del_slot=_as_str_list(t_args.get("del_slots")),
+                source=str(t_args.get("source") or "mcp-agent"),
                 slug=t_args.get("slug"),
-                mode=t_args.get("mode", "upsert"),
-                tags=t_args.get("tags", ""),
+                mode=str(t_args.get("mode") or "upsert"),
+                tags=str(t_args.get("tags") or ""),
                 confirmed_by_user=bool(t_args.get("confirmed_by_user", False)),
                 untrusted=bool(t_args.get("untrusted", False)),
                 done=bool(t_args.get("done", False)),
@@ -8027,48 +8457,48 @@ def _mcp_dispatch_tool_unlocked(name: str, t_args: Dict[str, Any], repo_root: Pa
             rc = cmd_remember(ns, repo_root)
         elif name == "kkai_slot":
             ns = argparse.Namespace(
-                target=t_args.get("target", ""),
-                set_slot=t_args.get("set") or [],
-                del_slot=t_args.get("del") or [],
+                target=str(t_args.get("target") or ""),
+                set_slot=_as_str_list(t_args.get("set")),
+                del_slot=_as_str_list(t_args.get("del")),
                 type=t_args.get("type"),
                 scope=t_args.get("scope"),
-                source=t_args.get("source", "mcp-agent"),
+                source=str(t_args.get("source") or "mcp-agent"),
             )
             rc = cmd_slot(ns, repo_root)
         elif name == "kkai_automation":
             ns = argparse.Namespace(
-                auto_action=t_args.get("action", "list"),
-                id=t_args.get("id", ""),
+                auto_action=str(t_args.get("action") or "list"),
+                id=str(t_args.get("id") or ""),
                 title=t_args.get("title"),
                 schedule=t_args.get("schedule"),
                 host_trigger=t_args.get("host_trigger"),
-                runner=t_args.get("runner", ""),
-                status=t_args.get("status", "running"),
+                runner=str(t_args.get("runner") or ""),
+                status=str(t_args.get("status") or "running"),
                 notes=t_args.get("notes"),
                 force_takeover=bool(t_args.get("force_takeover", False)),
-                source=t_args.get("source", "mcp-agent"),
+                source=str(t_args.get("source") or "mcp-agent"),
                 now=None,
             )
             rc = cmd_automation(ns, repo_root)
         elif name == "kkai_task":
             ns = argparse.Namespace(
-                task_action=t_args.get("action", "list"),
-                target=t_args.get("target", ""),
-                title=t_args.get("title", ""),
-                content=t_args.get("content", ""),
-                steward=t_args.get("steward", "-"),
-                expires=t_args.get("expires", "-"),
-                until=t_args.get("until", ""),
+                task_action=str(t_args.get("action") or "list"),
+                target=str(t_args.get("target") or ""),
+                title=str(t_args.get("title") or ""),
+                content=str(t_args.get("content") or ""),
+                steward=str(t_args.get("steward") or "-"),
+                expires=str(t_args.get("expires") or "-"),
+                until=str(t_args.get("until") or ""),
                 away=bool(t_args.get("away", False)),
-                kind="AWAY" if t_args.get("away") else "TODO",
-                source=t_args.get("source", "mcp-agent"),
+                kind="AWAY" if t_args.get("away") else str(t_args.get("kind") or "TODO"),
+                source=str(t_args.get("source") or "mcp-agent"),
                 now=None,
             )
             rc = cmd_task(ns, repo_root)
         elif name == "kkai_pulse":
             ns = argparse.Namespace(
                 cwd=t_args.get("cwd"),
-                source=t_args.get("source", "mcp-agent"),
+                source=str(t_args.get("source") or "mcp-agent"),
                 summary=t_args.get("summary"),
                 files=t_args.get("files"),
                 focus=t_args.get("focus"),
@@ -8078,51 +8508,72 @@ def _mcp_dispatch_tool_unlocked(name: str, t_args: Dict[str, Any], repo_root: Pa
             rc = cmd_pulse(ns, repo_root)
         elif name == "kkai_handoff":
             ns = argparse.Namespace(
-                source=t_args.get("source", "mcp-agent"),
-                focus=t_args.get("focus", ""),
+                source=str(t_args.get("source") or "mcp-agent"),
+                focus=str(t_args.get("focus") or ""),
                 scope=t_args.get("scope"),
-                completed=t_args.get("completed", ""),
-                next=t_args.get("next", "-"),
+                completed=str(t_args.get("completed") or ""),
+                next=str(t_args.get("next") or "-"),
                 status="done" if t_args.get("done") else "active",
                 done=bool(t_args.get("done", False)),
                 done_task=t_args.get("done_task"),
             )
             rc = cmd_handoff(ns, repo_root)
         elif name == "kkai_inbox_add":
-            ns = argparse.Namespace(
-                title=t_args.get("title", ""),
-                content=t_args.get("content", ""),
-                type=t_args.get("type", "insight"),
-                scope=t_args.get("scope", "general"),
-                source=t_args.get("source", "mcp-agent"),
-                source_conv="mcp-session",
-                confidence=t_args.get("confidence", "medium"),
-                tags="",
-            )
-            rc = cmd_inbox_add(ns, repo_root)
+            ib_action = str(t_args.get("action") or "add").lower()
+            if ib_action == "list":
+                rc = cmd_inbox_list(argparse.Namespace(now=None), repo_root)
+            elif ib_action == "drop":
+                rc = cmd_inbox_drop(
+                    argparse.Namespace(
+                        candidate=str(t_args.get("candidate") or t_args.get("title") or ""),
+                        reason=t_args.get("reason"),
+                        now=None,
+                    ),
+                    repo_root,
+                )
+            else:
+                t_str = str(t_args.get("title") or "").strip()
+                c_str = str(t_args.get("content") or "").strip()
+                if not t_str or not c_str:
+                    return 1, "[kkai inbox] Error: title and content are required when action=add"
+                ns = argparse.Namespace(
+                    title=t_str,
+                    content=c_str,
+                    type=str(t_args.get("type") or "insight"),
+                    scope=str(t_args.get("scope") or "general"),
+                    source=str(t_args.get("source") or "mcp-agent"),
+                    source_conv=str(t_args.get("source_conv") or "mcp-session"),
+                    confidence=str(t_args.get("confidence") or "medium"),
+                    tags=str(t_args.get("tags") or ""),
+                )
+                rc = cmd_inbox_add(ns, repo_root)
         elif name == "kkai_promote":
             ns = argparse.Namespace(
-                candidate=t_args.get("candidate", ""),
+                candidate=str(t_args.get("candidate") or ""),
                 type=t_args.get("type"),
+                slug=t_args.get("slug"),
+                mode=t_args.get("mode"),
+                confirmed_by_user=bool(t_args.get("confirmed_by_user", False)),
                 source=t_args.get("source"),
             )
             rc = cmd_promote(ns, repo_root)
         elif name == "kkai_supersede":
             ns = argparse.Namespace(
-                path=t_args.get("path", ""),
-                reason=t_args.get("reason", ""),
+                path=str(t_args.get("path") or ""),
+                reason=str(t_args.get("reason") or ""),
                 by=t_args.get("by"),
-                status=t_args.get("status", "superseded"),
-                source=t_args.get("source", "mcp-agent"),
+                status=str(t_args.get("status") or "superseded"),
+                source=str(t_args.get("source") or "mcp-agent"),
                 force_unlock=bool(t_args.get("force_unlock", False)),
             )
             rc = cmd_supersede(ns, repo_root)
         elif name == "kkai_log_session":
             ns = argparse.Namespace(
-                source=t_args.get("source", "mcp-agent"),
-                title=t_args.get("title", ""),
-                summary=t_args.get("summary", ""),
-                content=t_args.get("content", ""),
+                source=str(t_args.get("source") or "mcp-agent"),
+                title=str(t_args.get("title") or ""),
+                host=t_args.get("host"),
+                summary=str(t_args.get("summary") or ""),
+                content=str(t_args.get("content") or ""),
                 file=None,
                 session_id=t_args.get("session_id"),
             )
@@ -8133,6 +8584,7 @@ def _mcp_dispatch_tool_unlocked(name: str, t_args: Dict[str, Any], repo_root: Pa
 
 
 def cmd_mcp(repo_root: Path) -> int:
+    import importlib
     import importlib.util
 
     script_file = Path(__file__).resolve()
@@ -8141,57 +8593,75 @@ def cmd_mcp(repo_root: Path) -> int:
     except OSError:
         loaded_mtime_ns = 0
     active_dispatcher = _mcp_dispatch_tool
+    active_tools = MCP_TOOLS
+    active_version = VERSION
+    last_framing = "newline"
+
+    def _maybe_hot_reload() -> None:
+        nonlocal loaded_mtime_ns, active_dispatcher, active_tools, active_version
+        try:
+            cur_mtime_ns = script_file.stat().st_mtime_ns
+            if cur_mtime_ns != loaded_mtime_ns:
+                if "redact" in sys.modules:
+                    importlib.reload(sys.modules["redact"])
+                spec = importlib.util.spec_from_file_location("kkai_cli_hot", script_file)
+                if spec and spec.loader:
+                    hot_mod = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(hot_mod)
+                    active_dispatcher = hot_mod._mcp_dispatch_tool
+                    active_tools = hot_mod.MCP_TOOLS
+                    active_version = hot_mod.VERSION
+                    loaded_mtime_ns = cur_mtime_ns
+        except Exception:
+            pass
 
     in_buf = sys.stdin.buffer
     out_buf = sys.stdout.buffer
     while True:
         try:
             req, framing = _mcp_read_message(in_buf)
+            last_framing = framing
         except Exception as exc:
             _mcp_write_message(
                 out_buf,
                 {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": str(exc)}},
-                "newline",
+                last_framing,
             )
             continue
         if req is None:
             return 0
         req_id = req.get("id")
-        method = req.get("method", "")
-        params = req.get("params") or {}
+        method = str(req.get("method") or "")
+        params = req.get("params")
+        if not isinstance(params, dict):
+            params = {}
 
         if req_id is None:
             continue
 
+        _maybe_hot_reload()
         if method == "initialize":
             res = {
                 "protocolVersion": params.get("protocolVersion", "2024-11-05"),
                 "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": "kkai-memory", "version": VERSION},
+                "serverInfo": {"name": "kkai-memory", "version": active_version},
             }
             _mcp_write_message(out_buf, {"jsonrpc": "2.0", "id": req_id, "result": res}, framing)
         elif method == "ping":
             _mcp_write_message(out_buf, {"jsonrpc": "2.0", "id": req_id, "result": {}}, framing)
         elif method == "tools/list":
             _mcp_write_message(
-                out_buf, {"jsonrpc": "2.0", "id": req_id, "result": {"tools": MCP_TOOLS}}, framing
+                out_buf, {"jsonrpc": "2.0", "id": req_id, "result": {"tools": active_tools}}, framing
             )
         elif method == "tools/call":
-            # Auto hot-reload if kkai_cli.py was upgraded on disk since MCP stdio daemon started
-            try:
-                cur_mtime_ns = script_file.stat().st_mtime_ns
-                if cur_mtime_ns != loaded_mtime_ns:
-                    spec = importlib.util.spec_from_file_location("kkai_cli_hot", script_file)
-                    if spec and spec.loader:
-                        hot_mod = importlib.util.module_from_spec(spec)
-                        spec.loader.exec_module(hot_mod)
-                        active_dispatcher = hot_mod._mcp_dispatch_tool
-                        loaded_mtime_ns = cur_mtime_ns
-            except Exception:
-                pass
             t_name = str(params.get("name") or "")
-            t_args = params.get("arguments") or {}
-            rc, out_txt = active_dispatcher(t_name, t_args, repo_root)
+            t_args = params.get("arguments")
+            if t_args is None:
+                t_args = {}
+            try:
+                rc, out_txt = active_dispatcher(t_name, t_args, repo_root)
+            except Exception as exc:
+                rc, out_txt = 1, f"[kkai mcp] Internal error in {t_name}: {exc}"
             _mcp_write_message(
                 out_buf,
                 {
@@ -8223,7 +8693,7 @@ def cmd_mcp(repo_root: Path) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="kkai",
-        description="KKAI v5.1 Role-Adaptive & Multi-Agent Hardened Self-Metabolizing Memory CLI",
+        description=f"KKAI v{SCHEMA_VERSION} Role-Adaptive & Multi-Agent Hardened Self-Metabolizing Memory CLI",
     )
     parser.add_argument("--repo-root", default=str(REPO_ROOT), help="Path to KKAI repository root")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -8243,8 +8713,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_ctx.add_argument("--now", default=None, help="ISO date/datetime override (testing)")
 
     # 2. inbox
-    p_inbox = sub.add_parser("inbox", help="Manage 04-inbox/ quarantine buffer")
+    p_inbox = sub.add_parser("inbox", help="Manage 04-inbox/ quarantine & triage buffer (list | add | drop)")
     inbox_sub = p_inbox.add_subparsers(dest="inbox_action", required=True)
+    p_inbox_list = inbox_sub.add_parser("list", help="List pending candidates in 04-inbox/ with #index & target")
+    p_inbox_list.add_argument("--now", default=None)
+
     p_inbox_add = inbox_sub.add_parser("add", help="Add candidate (with 6h multi-bot resonance cooldown)")
     p_inbox_add.add_argument("--title", required=True)
     p_inbox_add.add_argument("--type", choices=all_types, default="insight")
@@ -8255,6 +8728,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_inbox_add.add_argument("--tags", default="")
     p_inbox_add.add_argument("--content", required=True)
     p_inbox_add.add_argument("--now", default=None)
+
+    p_inbox_drop = inbox_sub.add_parser("drop", help="Dismiss/drop an unwanted candidate from 04-inbox/")
+    p_inbox_drop.add_argument("candidate", help="Candidate filename, ID, substring, or 1-based #index from `inbox list`")
+    p_inbox_drop.add_argument("--reason", default="dropped-during-triage")
+    p_inbox_drop.add_argument("--now", default=None)
 
     # 3. remember
     p_rem = sub.add_parser("remember", help="Admit or Bi-Temporally self-upgrade 01-state / 02-playbooks")
@@ -8359,9 +8837,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_touch.add_argument("--now", default=None)
 
     # 8. promote
-    p_prom = sub.add_parser("promote", help="Promote candidate from 04-inbox/ into 01-state/ or 02-playbooks/")
+    p_prom = sub.add_parser("promote", help="Promote candidate from 04-inbox/ into 01-state/ or merge into 02-playbooks/")
     p_prom.add_argument("candidate")
-    p_prom.add_argument("--type", default=None)
+    p_prom.add_argument("--type", choices=all_types, default=None)
+    p_prom.add_argument("--slug", default=None, help="Existing playbook/project slug to merge into")
+    p_prom.add_argument("--mode", choices=["upsert", "append"], default=None)
+    p_prom.add_argument("--confirmed-by-user", action="store_true", help="Required when promoting untrusted-external candidates")
     p_prom.add_argument("--source", default=None)
     p_prom.add_argument("--now", default=None)
 
@@ -8370,7 +8851,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_sup.add_argument("path")
     p_sup.add_argument("--reason", required=True)
     p_sup.add_argument("--by", default=None)
-    p_sup.add_argument("--status", choices=["superseded", "completed", "archived"], default="superseded")
+    p_sup.add_argument("--status", choices=["superseded", "completed", "archived", "deprecated"], default="superseded")
     p_sup.add_argument("--source", default="cli-agent")
     p_sup.add_argument("--force-unlock", action="store_true")
     p_sup.add_argument("--now", default=None)
@@ -8496,7 +8977,11 @@ def build_parser() -> argparse.ArgumentParser:
 def _dispatch_command(args: argparse.Namespace, repo_root: Path) -> int:
     if args.command == "context":
         return cmd_context(args, repo_root)
-    if args.command == "inbox" and args.inbox_action == "add":
+    if args.command == "inbox":
+        if args.inbox_action == "list":
+            return cmd_inbox_list(args, repo_root)
+        if args.inbox_action == "drop":
+            return cmd_inbox_drop(args, repo_root)
         return cmd_inbox_add(args, repo_root)
     if args.command == "remember":
         return cmd_remember(args, repo_root)
@@ -8559,11 +9044,11 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     mutating_cmds = {
         "inbox", "remember", "slot", "automation", "task", "touch", "promote",
-        "supersede", "pulse", "consolidate", "evolve", "reindex", "compile",
+        "supersede", "pulse", "consolidate", "evolve", "status", "reindex", "compile",
         "sync", "pull", "undo", "handoff", "log-session", "harvest",
-        "install", "init", "upgrade-engine",
+        "install", "init", "hook-repo", "upgrade-engine",
     }
-    if args.command in mutating_cmds:
+    if args.command in mutating_cmds or (args.command == "redact" and getattr(args, "in_place", False)):
         return int(_with_repo_lock(repo_root, lambda: _dispatch_command(args, repo_root)))
     return _dispatch_command(args, repo_root)
 

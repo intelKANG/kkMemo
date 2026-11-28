@@ -13,6 +13,7 @@ __pycache__/
 99-system/.kkai_fts.db-journal
 99-system/.kkai_fts.db-wal
 99-system/.kkai_fts.db-shm
+99-system/.kkai_fts.db.tmp.*
 99-system/.ingest_state.json
 99-system/.harvest_state.json
 99-system/.kkai_local_state.json

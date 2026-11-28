@@ -1,6 +1,7 @@
 {
-  "schema_version": "5.1",
+  "schema_version": "5.2",
   "timezone": "auto",
+  "auto_harvest_on_sync": true,
   "handoff_ttl_days": 45,
   "project_ttl_days": 90,
   "inbox_ttl_days": 60,

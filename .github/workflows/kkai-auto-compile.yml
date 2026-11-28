@@ -1,4 +1,4 @@
-name: KKAI v5.1 Cloud Auto-Compile & Connector Bridge
+name: KKAI Cloud Auto-Compile & Connector Bridge
 
 on:
   push:
@@ -22,7 +22,10 @@ permissions:
 
 jobs:
   auto-compile:
-    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[kkai-sync]')
+    if: >-
+      (github.event_name == 'workflow_dispatch') ||
+      (github.event_name == 'push' && !contains(github.event.head_commit.message, '[kkai-sync]')) ||
+      (github.event_name == 'issues' && github.event.repository.private == true && github.event.issue.user.login == github.repository_owner)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -35,7 +38,6 @@ jobs:
         env:
           ISSUE_TITLE: ${{ github.event.issue.title }}
           ISSUE_BODY: ${{ github.event.issue.body }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: |
           python3 - << 'PYEOF'
           import os, subprocess
@@ -61,6 +63,22 @@ jobs:
                   "./kkai", "remember",
                   f"--type={m_type}",
                   "--confirmed-by-user",
+                  f"--source={m_src}",
+                  f"--title={eff_title}",
+                  f"--content={eff_content}",
+              ], check=True)
+          elif title.upper().startswith("[INBOX:"):
+              tag_part = title.split("]", 1)[0][1:]
+              clean_title = title.split("]", 1)[1].strip() if "]" in title else title
+              parts = tag_part.split(":")
+              raw_type = parts[1].strip().lower() if len(parts) > 1 else "rule"
+              m_type = raw_type if raw_type in VALID_TYPES else "rule"
+              m_src = (parts[2].strip().lower() if len(parts) > 2 else "") or "chat-connector"
+              eff_title = clean_title or "Connector Candidate"
+              eff_content = body or eff_title
+              subprocess.run([
+                  "./kkai", "inbox", "add",
+                  f"--type={m_type}",
                   f"--source={m_src}",
                   f"--title={eff_title}",
                   f"--content={eff_content}",
@@ -98,26 +116,16 @@ jobs:
               ], check=True)
           PYEOF
 
-      - name: Scrub Secrets, Consolidate & Compile Kernel + Lenses
-        run: |
-          ./kkai redact --in-place
-          ./kkai consolidate
-
-      - name: Commit & Push Updated Kernel, Lenses & Catalog
+      - name: Scrub Secrets, Consolidate & Sync Kernel + Lenses
         run: |
           git config user.name "KKAI-Cloud-Compiler"
           git config user.email "actions@github.com"
-          git add CONTEXT.md 00-lenses/ 99-system/catalog.jsonl 01-state/ 02-playbooks/ 03-episodes/ 04-inbox/
-          if ! git diff --staged --quiet; then
-            git commit -m "chore(cloud-compile): auto-update kernel, lenses & catalog [kkai-sync] [skip ci]"
-            git pull --rebase origin main
-            ./kkai consolidate
-            git add CONTEXT.md 00-lenses/ 99-system/catalog.jsonl 01-state/ 03-episodes/ 04-inbox/
-            if ! git diff --staged --quiet; then
-              git commit --amend --no-edit
-            fi
-            git push origin main
+          if ! ./kkai redact --check; then
+            echo "::warning::Detected unredacted credential in pushed commit — scrubbed in HEAD, please rotate the exposed secret immediately!"
+            ./kkai redact --in-place
           fi
+          ./kkai consolidate
+          ./kkai sync --push --no-harvest -m "chore(cloud-compile): auto-update kernel, lenses & catalog [kkai-sync] [skip ci]"
 
       - name: Close Processed Connector Issue
         if: github.event_name == 'issues' && github.event.repository.private == true && github.event.issue.user.login == github.repository_owner
@@ -125,5 +133,5 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUM: ${{ github.event.issue.number }}
         run: |
-          gh issue comment "$ISSUE_NUM" --body "✅ 已由 KKAI v5.1 云端自代谢编译器自动入库并刷新 \`CONTEXT.md\` 与 \`00-lenses/\`。"
+          gh issue comment "$ISSUE_NUM" --body "✅ 已由 KKAI 云端自代谢编译器自动入库并刷新 \`CONTEXT.md\` 与 \`00-lenses/\`。"
           gh issue close "$ISSUE_NUM"

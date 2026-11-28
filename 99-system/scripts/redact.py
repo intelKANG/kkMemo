@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """
-KKAI Sensitive Data Scrubber & Secret Scanner (v4.0 Production-Hardened, Zero-Dependency)
+KKAI Sensitive Data Scrubber & Secret Scanner (v5.2 Production-Hardened, Zero-Dependency)
 Honors the architectural security boundary: "私仓不等于端到端加密，不上传凭据"
 """
 from __future__ import annotations
 
 import argparse
-import math
 import os
 import re
 import sys
@@ -15,6 +14,9 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 UUID_RE = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+SHELL_VAR_PLACEHOLDER_RE = re.compile(
+    r"^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_:-]*\})$"
 )
 
 SAFE_PLACEHOLDERS = {
@@ -59,12 +61,12 @@ SAFE_PREFIXES = (
 
 
 def is_safe_placeholder(val: str) -> bool:
-    """Return True if `val` is clearly a non-secret placeholder, template, or already redacted."""
+    """Return True if `val` is clearly a non-secret placeholder, shell var ref, or already redacted."""
     s = (val or "").strip().strip("\"'")
     if not s:
         return True
     lower = s.lower()
-    if s.startswith(("$", "${", "[REDACTED:")):
+    if s.startswith("[REDACTED:") or SHELL_VAR_PLACEHOLDER_RE.fullmatch(s):
         return True
     if s.startswith("<") and s.endswith(">"):
         return True
@@ -77,31 +79,16 @@ def is_safe_placeholder(val: str) -> bool:
     return False
 
 
-def shannon_entropy(data: str) -> float:
-    """Compute Shannon entropy in bits per character."""
-    if not data:
-        return 0.0
-    length = len(data)
-    counts: Dict[str, int] = {}
-    for ch in data:
-        counts[ch] = counts.get(ch, 0) + 1
-    entropy = 0.0
-    for count in counts.values():
-        p = count / length
-        entropy -= p * math.log2(p)
-    return entropy
-
-
 def _is_likely_sk_key(token: str) -> bool:
     """
-    Distinguish real OpenAI/LLM `sk-...` API keys from git branch/feature slugs
+    Distinguish real OpenAI/OpenRouter/LLM `sk-...` API keys from git branch/feature slugs
     such as `sk-feature-audio-transcription-v2`.
     """
     if not token.startswith("sk-"):
         return False
     rest = token[3:]
     has_explicit_prefix = False
-    for sub in ("proj-", "svcacct-", "ant-", "live-", "test-"):
+    for sub in ("proj-", "svcacct-", "ant-", "live-", "test-", "or-v1-"):
         if rest.startswith(sub):
             rest = rest[len(sub) :]
             has_explicit_prefix = True
@@ -115,7 +102,7 @@ def _is_likely_sk_key(token: str) -> bool:
     if has_explicit_prefix:
         return True
 
-    # For bare `sk-` without `proj-`/`svcacct-`/`ant-`, reject pure lowercase kebab-case slugs
+    # For bare `sk-` without explicit prefix, reject pure lowercase kebab-case slugs
     if not any(c.isupper() for c in rest) and "-" in rest:
         segments = [seg for seg in rest.split("-") if seg]
         if len(segments) >= 2 and all(
@@ -129,7 +116,6 @@ def _is_likely_sk_key(token: str) -> bool:
 
 def _redact_simple_regex(
     text: str,
-    rule_name: str,
     pattern: re.Pattern[str],
     replacement: str,
     validator: Optional[Callable[[re.Match[str]], bool]] = None,
@@ -150,8 +136,16 @@ def _redact_simple_regex(
 PRIVATE_KEY_RE = re.compile(
     r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]+?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
 )
+AGE_SECRET_KEY_RE = re.compile(r"\bAGE-SECRET-KEY-1[A-Z0-9]{50,}\b")
+BCRYPT_HASH_RE = re.compile(r"\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}")
+ARGON2_HASH_RE = re.compile(r"\$argon2(?:id|i|d)\$[^\s\"'`]{20,}")
 ANTHROPIC_RE = re.compile(r"\bsk-ant-[A-Za-z0-9_-]{16,}\b")
-OPENAI_RE = re.compile(r"\bsk-(?:proj-|svcacct-|live-|test-)?[A-Za-z0-9_-]{20,}\b")
+OPENAI_RE = re.compile(r"\bsk-(?:proj-|svcacct-|live-|test-|or-v1-)?[A-Za-z0-9_-]{20,}\b")
+NOTION_RE = re.compile(r"\b(?:ntn_[A-Za-z0-9]{24,}|secret_[A-Za-z0-9]{32,})\b")
+AI_PROVIDER_RE = re.compile(
+    r"\b(?:gsk_[A-Za-z0-9]{20,}|xai-[A-Za-z0-9]{20,}|pplx-[A-Za-z0-9]{20,}|tvly-[A-Za-z0-9_-]{16,}|r8_[A-Za-z0-9]{20,}|re_[A-Za-z0-9_]{20,})\b"
+)
+SENDGRID_RE = re.compile(r"\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\b")
 GITHUB_RE = re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")
 GITLAB_RE = re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}\b")
 AWS_RE = re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")
@@ -163,6 +157,12 @@ GOOGLE_OAUTH_RE = re.compile(r"\bya29\.[0-9A-Za-z_-]{20,}\b")
 HF_RE = re.compile(r"\bhf_[A-Za-z0-9]{20,}\b")
 PKG_RE = re.compile(r"\b(?:npm_[A-Za-z0-9]{20,}|pypi-[A-Za-z0-9_-]{20,})\b")
 TG_RE = re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_-]{30,}\b")
+DISCORD_BOT_RE = re.compile(r"\b[MN][A-Za-z0-9]{23,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}\b")
+WEBHOOK_URL_RE = re.compile(
+    r"https://(?:discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_-]{20,}|"
+    r"open\.(?:feishu|larksuite)\.cn/open-apis/bot/v2/hook/[0-9a-fA-F-]{16,}|"
+    r"qyapi\.weixin\.qq\.com/cgi-bin/webhook/send\?key=[0-9a-fA-F-]{16,})"
+)
 JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")
 
 URL_CRED_RE = re.compile(
@@ -176,7 +176,13 @@ COOKIE_HEADER_RE = re.compile(
     r"(?im)(\b(?:Set-)?Cookie\s*:\s*)(?!\[REDACTED)([^\r\n]+)"
 )
 ENV_SECRET_RE = re.compile(
-    r"(?i)((?:\b[A-Z0-9_]*_)?(?:PASSWORD|PASSWD|PWD|SECRET(?:_ACCESS)?_KEY|CLIENT_SECRET|SIGNING_SECRET|WEBHOOK_SECRET|JWT_SECRET|SESSION_SECRET|API_SECRET|API[_-]?KEY|ACCESS[_-]?TOKEN|AUTH[_-]?TOKEN|REFRESH[_-]?TOKEN|PRIVATE[_-]?KEY|BOT[_-]?TOKEN|GITHUB[_-]?TOKEN|ENCRYPTION[_-]?KEY))"
+    r"(?i)((?:\b[A-Z0-9_]*_)?(?:PASSWORD|PASSWD|PWD|DB_PASS|REDIS_PASS|MYSQL_PASS|PG_PASS|"
+    r"SECRET(?:_ACCESS)?_KEY|MASTER_KEY|ENCRYPTION[_-]?KEY|PRIVATE[_-]?KEY|API[_-]?KEY|"
+    r"CLIENT_SECRET|SIGNING_SECRET|WEBHOOK_SECRET|JWT_SECRET|SESSION_SECRET|API_SECRET|"
+    r"AUTH[_-]?SECRET|NEXTAUTH[_-]?SECRET|APP[_-]?SECRET|COOKIE[_-]?SECRET|CSRF[_-]?SECRET|"
+    r"ACCESS[_-]?TOKEN|AUTH[_-]?TOKEN|REFRESH[_-]?TOKEN|BOT[_-]?TOKEN|GITHUB[_-]?TOKEN|"
+    r"API[_-]?TOKEN|APP[_-]?TOKEN|NOTION[_-]?TOKEN|CLOUDFLARE[_-]?TOKEN|DISCORD[_-]?TOKEN|"
+    r"VERCEL[_-]?TOKEN|NPM[_-]?TOKEN|HF[_-]?TOKEN|FLY[_-]?TOKEN|SUPABASE[_-]?KEY))"
     r"([\"']?\s*[:=]\s*)"
     r"(?:([\"'])([^\"'\r\n]{6,})\3|([^\s\"',;}\]]{6,}))"
 )
@@ -206,8 +212,14 @@ def redact_text(text: str) -> Tuple[str, List[Dict[str, object]]]:
     # 1. Fixed / regex-validated token patterns
     simple_rules: List[Tuple[str, re.Pattern[str], str, Optional[Callable[[re.Match[str]], bool]]]] = [
         ("PRIVATE_KEY_BLOCK", PRIVATE_KEY_RE, "[REDACTED:PRIVATE_KEY_BLOCK]", None),
+        ("AGE_SECRET_KEY", AGE_SECRET_KEY_RE, "[REDACTED:AGE_SECRET_KEY]", None),
+        ("PASSWORD_HASH", BCRYPT_HASH_RE, "[REDACTED:PASSWORD_HASH]", None),
+        ("PASSWORD_HASH", ARGON2_HASH_RE, "[REDACTED:PASSWORD_HASH]", None),
         ("ANTHROPIC_API_KEY", ANTHROPIC_RE, "[REDACTED:ANTHROPIC_API_KEY]", lambda m: not is_safe_placeholder(m.group(0))),
         ("OPENAI_API_KEY", OPENAI_RE, "[REDACTED:OPENAI_API_KEY]", lambda m: _is_likely_sk_key(m.group(0))),
+        ("NOTION_TOKEN", NOTION_RE, "[REDACTED:NOTION_TOKEN]", lambda m: not is_safe_placeholder(m.group(0))),
+        ("AI_PROVIDER_KEY", AI_PROVIDER_RE, "[REDACTED:AI_PROVIDER_KEY]", lambda m: not is_safe_placeholder(m.group(0))),
+        ("SENDGRID_API_KEY", SENDGRID_RE, "[REDACTED:SENDGRID_API_KEY]", None),
         ("GITHUB_TOKEN", GITHUB_RE, "[REDACTED:GITHUB_TOKEN]", None),
         ("GITLAB_TOKEN", GITLAB_RE, "[REDACTED:GITLAB_TOKEN]", None),
         ("AWS_ACCESS_KEY", AWS_RE, "[REDACTED:AWS_ACCESS_KEY]", None),
@@ -219,16 +231,17 @@ def redact_text(text: str) -> Tuple[str, List[Dict[str, object]]]:
         ("HUGGINGFACE_TOKEN", HF_RE, "[REDACTED:HUGGINGFACE_TOKEN]", None),
         ("NPM_OR_PYPI_TOKEN", PKG_RE, "[REDACTED:PACKAGE_TOKEN]", None),
         ("TELEGRAM_BOT_TOKEN", TG_RE, "[REDACTED:TELEGRAM_BOT_TOKEN]", None),
+        ("DISCORD_BOT_TOKEN", DISCORD_BOT_RE, "[REDACTED:DISCORD_BOT_TOKEN]", None),
+        ("BOT_WEBHOOK_URL", WEBHOOK_URL_RE, "[REDACTED:BOT_WEBHOOK_URL]", None),
         ("JWT_TOKEN", JWT_RE, "[REDACTED:JWT_TOKEN]", None),
     ]
     for rule_name, pat, repl, validator in simple_rules:
-        redacted, cnt = _redact_simple_regex(redacted, rule_name, pat, repl, validator)
+        redacted, cnt = _redact_simple_regex(redacted, pat, repl, validator)
         _record(rule_name, cnt)
 
     # 2. URL credentials (skip placeholders and already redacted values)
     redacted, url_cnt = _redact_simple_regex(
         redacted,
-        "URL_CREDENTIALS",
         URL_CRED_RE,
         r"\1[REDACTED:URL_PASSWORD]\3",
         lambda m: not is_safe_placeholder(m.group(2)),
@@ -244,7 +257,6 @@ def redact_text(text: str) -> Tuple[str, List[Dict[str, object]]]:
 
     redacted, bearer_cnt = _redact_simple_regex(
         redacted,
-        "BEARER_TOKEN",
         BEARER_RE,
         r"\1[REDACTED:BEARER_TOKEN]",
         _should_redact_bearer,
@@ -254,7 +266,6 @@ def redact_text(text: str) -> Tuple[str, List[Dict[str, object]]]:
     # 4. Authorization: Basic <base64>
     redacted, basic_cnt = _redact_simple_regex(
         redacted,
-        "BASIC_AUTH",
         BASIC_AUTH_RE,
         r"\1[REDACTED:BASIC_AUTH]",
         lambda m: not is_safe_placeholder(m.group(2)) and not UUID_RE.fullmatch(m.group(2)),
@@ -271,7 +282,6 @@ def redact_text(text: str) -> Tuple[str, List[Dict[str, object]]]:
         stripped = raw_val.strip()
         if is_safe_placeholder(stripped):
             return m.group(0)
-        # Must look like an HTTP cookie (`name=value` or opaque token >= 12 chars without spaces)
         if "=" not in stripped and (len(stripped) < 12 or " " in stripped):
             return m.group(0)
         tail = ""
@@ -294,7 +304,6 @@ def redact_text(text: str) -> Tuple[str, List[Dict[str, object]]]:
         val = m.group(4) if m.group(4) is not None else (m.group(5) or "")
         if is_safe_placeholder(val):
             return m.group(0)
-        # Do not treat POSIX `PWD=/Users/...` current directory variable as a password
         if key_name.upper() == "PWD" and val.startswith(("/", "~/")):
             return m.group(0)
         env_cnt += 1
@@ -324,7 +333,6 @@ def redact_text(text: str) -> Tuple[str, List[Dict[str, object]]]:
         val = m.group(2)
         if is_safe_placeholder(val) or val in cn_safe or "、" in val:
             return m.group(0)
-        # Pure Chinese prose (e.g. "零密钥：自托管优先") or Chinese interrogatives ("密钥是什么_...") are not secrets
         if re.search(r"[\u4e00-\u9fff]", val) and (
             not re.search(r"[A-Za-z0-9]", val)
             or val.startswith(("什么", "在哪", "怎么", "如何", "没有", "为空", "已禁", "不入", "自托管"))
@@ -340,11 +348,16 @@ def redact_text(text: str) -> Tuple[str, List[Dict[str, object]]]:
 
 
 def scan_file(filepath: Path, in_place: bool = False) -> List[Dict[str, object]]:
-    """Scan a single text file and optionally redact in-place."""
+    """Scan a single regular text file (never following symlinks) and optionally redact in-place."""
+    if filepath.is_symlink():
+        return []
     try:
-        original = filepath.read_text(encoding="utf-8", errors="replace")
+        raw_bytes = filepath.read_bytes()
     except OSError:
         return []
+    if b"\x00" in raw_bytes[:4096]:
+        return []
+    original = raw_bytes.decode("utf-8", errors="replace")
 
     redacted, findings = redact_text(original)
     if findings and in_place and redacted != original:
@@ -355,10 +368,14 @@ def scan_file(filepath: Path, in_place: bool = False) -> List[Dict[str, object]]
 def scan_path(
     target: Path,
     in_place: bool = False,
-    extensions: Optional[Tuple[str, ...]] = (".md", ".json", ".jsonl", ".yaml", ".yml", ".txt"),
+    extensions: Optional[Tuple[str, ...]] = (
+        ".md", ".json", ".jsonl", ".yaml", ".yml", ".txt", ".toml", ".ini", ".conf", ".cfg", ".env"
+    ),
 ) -> Dict[str, List[Dict[str, object]]]:
-    """Scan a file or directory recursively for secrets."""
+    """Scan a file or directory recursively for secrets without following symlinks."""
     report: Dict[str, List[Dict[str, object]]] = {}
+    if target.is_symlink():
+        return report
     if target.is_file():
         findings = scan_file(target, in_place=in_place)
         if findings:
@@ -366,12 +383,26 @@ def scan_path(
         return report
 
     skip_dirs = {".git", "__pycache__", "node_modules", ".venv", "venv"}
-    for root, dirs, files in os.walk(target):
-        dirs[:] = [d for d in dirs if d not in skip_dirs]
+    skip_files = {".kkai.lock", ".DS_Store"}
+    extra_exact_names = {".cursorrules"}
+
+    for root, dirs, files in os.walk(target, followlinks=False):
+        dirs[:] = [
+            d for d in dirs
+            if d not in skip_dirs and not (Path(root) / d).is_symlink()
+        ]
         for fname in files:
-            if extensions and not fname.endswith(extensions):
+            if fname in skip_files or fname.startswith(".kkai_fts.db"):
+                continue
+            if extensions and not (
+                fname.endswith(extensions)
+                or fname in extra_exact_names
+                or fname.startswith(".env.")
+            ):
                 continue
             fpath = Path(root) / fname
+            if fpath.is_symlink():
+                continue
             findings = scan_file(fpath, in_place=in_place)
             if findings:
                 report[str(fpath)] = findings
@@ -400,7 +431,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    target = Path(args.path).expanduser().resolve()
+    raw_target = Path(args.path)
+    if raw_target.is_symlink():
+        print(f"[redact] Skipped symlink target: {raw_target}", file=sys.stderr)
+        return 0
+    target = raw_target.expanduser().resolve()
     if not target.exists():
         print(f"[redact] Error: path not found: {target}", file=sys.stderr)
         return 2
