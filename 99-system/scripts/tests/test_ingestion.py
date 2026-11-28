@@ -1726,23 +1726,29 @@ class TestKKAIv5SelfMetabolizingOS(unittest.TestCase):
             )
         self.assertTrue((self.tmp_dir / ".git" / "hooks" / "pre-commit.user.bak").exists())
 
-        # 3. Redactor v5.2 (`[HIGH-01]`): `$` prefix password caught, shell vars spared, bcrypt/Notion/Webhook caught
+        # 3. Redactor v5.2 (`[HIGH-01]`): `$` prefix password caught, shell/PowerShell vars & $(cmd) spared, bcrypt/Notion/Webhook caught
         sample_secrets = (
             "DB_PASS=$uperSecretPass99!\n"
-            "SAFE_ENV=$HOME/workspace\n"
-            "SAFE_BRACE=${API_TOKEN}\n"
+            "PASSWORD=$uperSecretPass99\n"
+            "SAFE_ENV=KEY_FILE=$HOME/workspace\n"
+            "KEY_PATH=$HOME/keys/id_ed25519.pub\n"
+            "SAFE_BRACE=API_SECRET=${API_TOKEN:-fallback}\n"
+            "SAFE_SUBSHELL=PG_PASSWORD=$(openssl rand -hex 24)\n"
+            "SAFE_PWSH=OPENAI_API_KEY=$env:MY_API_KEY.Trim()\n"
             "BCRYPT=$2b$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW\n"
             "NOTION_KEY=ntn_1234567890abcdef1234567890abcdef12345678\n"
             "WEBHOOK=https://open.feishu.cn/open-apis/bot/v2/hook/12345678-aaaa-bbbb-cccc-1234567890ab\n"
         )
         scrubbed, hits = redact.redact_text(sample_secrets)
-        self.assertNotIn("$uperSecretPass99!", scrubbed)
-        self.assertIn("$HOME/workspace", scrubbed)
-        self.assertIn("${API_TOKEN}", scrubbed)
+        self.assertNotIn("$uperSecretPass99", scrubbed)
+        self.assertIn("$HOME/keys/id_ed25519.pub", scrubbed)
+        self.assertIn("${API_TOKEN:-fallback}", scrubbed)
+        self.assertIn("$(openssl rand -hex 24)", scrubbed)
+        self.assertIn("$env:MY_API_KEY.Trim()", scrubbed)
         self.assertNotIn("R9h/cIPz0gi", scrubbed)
         self.assertNotIn("ntn_1234567890abcdef", scrubbed)
         self.assertNotIn("12345678-aaaa-bbbb-cccc", scrubbed)
-        self.assertGreaterEqual(len(hits), 4)
+        self.assertGreaterEqual(sum(int(h["count"]) for h in hits), 5)
 
         # 4. Untrusted external gate & zero-width Prompt Injection defense (`[HIGH-03]`)
         with contextlib.redirect_stderr(io.StringIO()):

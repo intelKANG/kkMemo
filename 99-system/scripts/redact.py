@@ -16,7 +16,7 @@ UUID_RE = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 )
 SHELL_VAR_PLACEHOLDER_RE = re.compile(
-    r"^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_:-]*\})$"
+    r"^\$(?:[A-Z_][A-Z0-9_]*(?:/[^\s\"']*)?|[a-z_][a-z0-9_]*(?:/[^\s\"']+|\.[A-Za-z_][A-Za-z0-9_]*\(\)))$"
 )
 
 SAFE_PLACEHOLDERS = {
@@ -66,7 +66,7 @@ def is_safe_placeholder(val: str) -> bool:
     if not s:
         return True
     lower = s.lower()
-    if s.startswith("[REDACTED:") or SHELL_VAR_PLACEHOLDER_RE.fullmatch(s):
+    if s.startswith(("[REDACTED:", "$(", "${")) or lower.startswith("$env:") or SHELL_VAR_PLACEHOLDER_RE.fullmatch(s):
         return True
     if s.startswith("<") and s.endswith(">"):
         return True
