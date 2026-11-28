@@ -379,7 +379,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         (self.tmp_dir / "kkmemo").chmod(0o755)
         self.assertEqual(kkai_cli.main(["--repo-root", str(self.tmp_dir), "hook-repo", str(code_repo)]), 0)
         hook_file = code_repo / ".git" / "hooks" / "post-commit"
-        self.assertTrue(hook_file.exists() and os.access(hook_file, os.X_OK))
+        self.assertTrue(hook_file.exists() and (os.name == "nt" or os.access(hook_file, os.X_OK)))
 
         # Run pulse: objective commit updates last_pulse + handoff; candidate-pref stays quarantined in 04-inbox!
         rc = kkai_cli.main([
@@ -1242,7 +1242,10 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         self.assertEqual(cursor_mcp_obj["mcpServers"]["other-tool"]["command"], "/usr/local/bin/other-mcp")
         self.assertEqual(
             cursor_mcp_obj["mcpServers"]["kkmemo"],
-            {"command": str((self.tmp_dir / "kkmemo").resolve()), "args": ["mcp"]},
+            kkai_cli._build_mcp_server_entry(
+                self.tmp_dir.resolve(),
+                kkai_cli._resolve_install_cli_bin(self.tmp_dir.resolve()),
+            ),
         )
 
         # Verify Antigravity global plugin & dual MCP+CLI rule
@@ -2376,6 +2379,185 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
             json.loads((zh_vault / "99-system" / "config.json").read_text(encoding="utf-8"))["language"],
             "zh-CN",
         )
+
+    def test_23_windows_compat_and_ci_guard(self) -> None:
+        oss_root = Path(__file__).resolve().parents[3]
+
+        # 1. Native Windows vs POSIX MCP server entry & install helpers
+        sample_root = self.tmp_dir.resolve()
+        (sample_root / "99-system" / "scripts").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(oss_root / "99-system" / "scripts" / "kkmemo_cli.py", sample_root / "99-system" / "scripts" / "kkmemo_cli.py")
+        shutil.copy2(oss_root / "kkmemo", sample_root / "kkmemo")
+        shutil.copy2(oss_root / "kkmemo.cmd", sample_root / "kkmemo.cmd")
+
+        win_mcp = kkai_cli._build_mcp_server_entry(sample_root, sample_root / "kkmemo.cmd", is_windows=True)
+        self.assertEqual(
+            win_mcp,
+            {
+                "command": sys.executable,
+                "args": [
+                    str((sample_root / "99-system" / "scripts" / "kkmemo_cli.py").resolve()),
+                    "--repo-root",
+                    str(sample_root),
+                    "mcp",
+                ],
+            },
+        )
+        posix_mcp = kkai_cli._build_mcp_server_entry(sample_root, sample_root / "kkmemo", is_windows=False)
+        self.assertEqual(
+            posix_mcp,
+            {"command": str(sample_root / "kkmemo"), "args": ["mcp"]},
+        )
+
+        # Windows CLI & Shell RC resolution (do not pollute pure PowerShell homes with ~/.bashrc)
+        self.assertEqual(kkai_cli._resolve_install_cli_bin(sample_root, is_windows=True), sample_root / "kkmemo.cmd")
+        self.assertEqual(kkai_cli._resolve_install_cli_bin(sample_root, is_windows=False), sample_root / "kkmemo")
+        pwsh_home = self.tmp_dir / "win_pwsh_home"
+        pwsh_home.mkdir()
+        self.assertIsNone(kkai_cli._resolve_shell_rc_target(pwsh_home, is_windows=True))
+        (pwsh_home / ".bashrc").write_text("# Git Bash\n", encoding="utf-8")
+        self.assertEqual(kkai_cli._resolve_shell_rc_target(pwsh_home, is_windows=True), pwsh_home / ".bashrc")
+
+        # 2. Cross-OS Home Path Normalization (`macOS <-> Linux <-> Windows`)
+        self.assertEqual(kkai_cli._portable_home_path("/Users/alice/work/pay-api"), "~/work/pay-api")
+        self.assertEqual(kkai_cli._portable_home_path("/home/bob/work/pay-api/"), "~/work/pay-api")
+        self.assertEqual(kkai_cli._portable_home_path(r"C:\Users\bob\work\pay-api"), "~/work/pay-api")
+        self.assertEqual(kkai_cli._portable_home_path("D:/Users/charlie/work/pay-api"), "~/work/pay-api")
+
+        self.assertEqual(
+            kkai_cli.main([
+                "--repo-root", str(self.tmp_dir),
+                "remember", "--type", "project", "--scope", "dev", "--slug", "pay-api",
+                "--title", "Pay API Service", "--content", "Cross-OS payment service.",
+                "--slot", "path=/Users/alice/work/pay-api", "--slot", "port=9090",
+                "--source", "claude",
+            ]),
+            0,
+        )
+        for cross_cwd in (
+            r"C:\Users\bob\work\pay-api",
+            r"C:\Users\bob\work\pay-api\src\handlers",
+            "D:/Users/charlie/work/pay-api/pkg",
+            "/home/dave/work/pay-api",
+        ):
+            ctx_buf = io.StringIO()
+            with contextlib.redirect_stdout(ctx_buf):
+                self.assertEqual(
+                    kkai_cli.main(["--repo-root", str(self.tmp_dir), "context", "--cwd", cross_cwd]),
+                    0,
+                )
+            self.assertIn("Pay API Service", ctx_buf.getvalue(), f"Failed cross-OS --cwd focus for {cross_cwd}")
+            self.assertIn("9090", ctx_buf.getvalue())
+
+        # Reverse direction: registered on Windows (`C:\Users\...`), matched from macOS/Linux
+        self.assertEqual(
+            kkai_cli.main([
+                "--repo-root", str(self.tmp_dir),
+                "remember", "--type", "project", "--scope", "ops", "--slug", "win-collector",
+                "--title", "Windows Telemetry Collector", "--content", "Edge collector.",
+                "--slot", r"workspace=C:\Users\winuser\Documents\win-collector",
+                "--source", "cursor",
+            ]),
+            0,
+        )
+        rev_ctx = kkai_cli.render_focused_context(
+            self.tmp_dir, cwd="/Users/macuser/Documents/win-collector/cmd", mode="interactive"
+        )
+        self.assertIn("Windows Telemetry Collector", rev_ctx)
+
+        # 3. Verify `kkmemo.cmd`, `kkmemo` Git-Bash fallback, `.github/workflows/ci.yml` guard & `upgrade-engine` exclusion
+        cmd_wrapper = oss_root / "kkmemo.cmd"
+        self.assertTrue(cmd_wrapper.is_file())
+        cmd_txt = cmd_wrapper.read_text(encoding="utf-8")
+        self.assertIn("py -3", cmd_txt)
+        self.assertIn("python ", cmd_txt)
+        self.assertIn("99-system\\scripts\\kkmemo_cli.py", cmd_txt)
+
+        bash_txt = (oss_root / "kkmemo").read_text(encoding="utf-8")
+        self.assertIn('PY_BIN="python3"', bash_txt)
+        self.assertIn('"$PY_BIN" -c "import sys"', bash_txt)
+        self.assertIn('PY_BIN="python"', bash_txt)
+
+        ci_yml = oss_root / ".github" / "workflows" / "ci.yml"
+        self.assertTrue(ci_yml.is_file())
+        ci_txt = ci_yml.read_text(encoding="utf-8")
+        self.assertIn("github.repository == 'intelKANG/kkMemo' || github.event_name == 'pull_request'", ci_txt)
+        self.assertIn("ubuntu-latest", ci_txt)
+        self.assertIn("windows-latest", ci_txt)
+        self.assertIn("redact --check", ci_txt)
+
+        for lang_tag, v_name in (("en", "upg_en_vault"), ("zh-CN", "upg_zh_vault")):
+            v_dir = self.tmp_dir / v_name
+            v_dir.mkdir()
+            _init_v5_blank_repo(v_dir)
+            (v_dir / "99-system" / "config.json").write_text(
+                json.dumps({"schema_version": "1.0", "language": lang_tag}, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(
+                    kkai_cli.main(["--repo-root", str(v_dir), "upgrade-engine", "--from", str(oss_root)]),
+                    0,
+                )
+            self.assertTrue((v_dir / "kkmemo").is_file())
+            self.assertNotIn(b"\r\n", (v_dir / "kkmemo").read_bytes())
+            self.assertTrue((v_dir / "kkmemo.cmd").is_file())
+            self.assertTrue((v_dir / ".github" / "workflows" / "kkmemo-auto-compile.yml").is_file())
+            self.assertFalse((v_dir / ".github" / "workflows" / "ci.yml").exists())
+
+        # 4. CRLF `core.autocrlf=true` checkout regression: `install` normalizes `kkmemo` to LF
+        #    and `.git/hooks/pre-commit` executes cleanly on clean commits while blocking unredacted secrets!
+        crlf_vault = self.tmp_dir / "crlf_hook_vault"
+        crlf_vault.mkdir()
+        _init_v5_blank_repo(crlf_vault)
+        (crlf_vault / "99-system" / "scripts").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(oss_root / "99-system" / "scripts" / "kkmemo_cli.py", crlf_vault / "99-system" / "scripts" / "kkmemo_cli.py")
+        shutil.copy2(oss_root / "99-system" / "scripts" / "redact.py", crlf_vault / "99-system" / "scripts" / "redact.py")
+        shutil.copy2(oss_root / "kkmemo.cmd", crlf_vault / "kkmemo.cmd")
+        crlf_kkmemo_bytes = (oss_root / "kkmemo").read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+        (crlf_vault / "kkmemo").write_bytes(crlf_kkmemo_bytes)
+        self.assertIn(b"\r\n", (crlf_vault / "kkmemo").read_bytes())
+
+        subprocess.run(["git", "init", "-b", "main"], cwd=crlf_vault, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "WinUser"], cwd=crlf_vault, check=True)
+        subprocess.run(["git", "config", "user.email", "win@kkmemo.local"], cwd=crlf_vault, check=True)
+
+        crlf_home = self.tmp_dir / "crlf_home"
+        crlf_home.mkdir()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(
+                kkai_cli.main([
+                    "--repo-root", str(crlf_vault),
+                    "install", "--lang", "en", "--home-dir", str(crlf_home),
+                ]),
+                0,
+            )
+        self.assertNotIn(b"\r\n", (crlf_vault / "kkmemo").read_bytes())
+        pre_commit_hook = crlf_vault / ".git" / "hooks" / "pre-commit"
+        self.assertTrue(pre_commit_hook.is_file())
+        self.assertNotIn(b"\r\n", pre_commit_hook.read_bytes())
+
+        # Clean git commit runs pre-commit hook and succeeds (0)
+        subprocess.run(["git", "add", "-A"], cwd=crlf_vault, check=True)
+        clean_commit = subprocess.run(
+            ["git", "commit", "-m", "chore: clean initial commit"],
+            cwd=crlf_vault,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(clean_commit.returncode, 0, f"pre-commit failed on clean repo: {clean_commit.stderr}")
+
+        # Unredacted secret file is strictly blocked (!= 0) by pre-commit hook
+        leak_doc = crlf_vault / "04-inbox" / "accidental-secret.md"
+        leak_doc.write_text("API_KEY=sk-proj-abcdefghijklmnopqrstuvwxyz123456\n", encoding="utf-8")
+        subprocess.run(["git", "add", str(leak_doc)], cwd=crlf_vault, check=True)
+        blocked_commit = subprocess.run(
+            ["git", "commit", "-m", "bad: accidental secret"],
+            cwd=crlf_vault,
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(blocked_commit.returncode, 0)
 
 
 if __name__ == "__main__":

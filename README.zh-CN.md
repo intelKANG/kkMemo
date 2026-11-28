@@ -1,6 +1,7 @@
 # kkMemo — 跨 AI 统一记忆中枢
 
-[![Release](https://img.shields.io/badge/release-v1.1.1-blue)](https://github.com/intelKANG/kkMemo/releases)
+[![Release](https://img.shields.io/badge/release-v1.2.0-blue)](https://github.com/intelKANG/kkMemo/releases)
+![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-4A5568)
 ![Python](https://img.shields.io/badge/python-3.9%2B%20%7C%20zero--deps-3776AB)
 ![MCP](https://img.shields.io/badge/MCP-12%20native%20tools-00A67E)
 ![i18n](https://img.shields.io/badge/i18n-EN%20%7C%20%E4%B8%AD%E6%96%87%20%7C%20JA%20%7C%20KO%20%7C%20Any-6F42C1)
@@ -20,25 +21,7 @@
 
 **kkMemo** 为你常用的所有 AI 工具提供一套共享的纯文本 Markdown 记忆库，并通过你自己的私有 GitHub 仓库在桌面端、网页端与可选的常驻助手之间自动同步个人画像、项目进展、可复用任务手册与历史对话。初次上手也无需从零开始：安装完成后即可一键扫描导入本机桌面 AI 的历史对话、用提取提示词迁移旧网页 AI 的记忆摘要，或直接导入 `ChatGPT` 官方导出的 `.zip` 数据包。整个系统仅依赖 Python 3.9+ 标准库与 Git，无需外部数据库，无需付费订阅，也不经过任何第三方服务器。
 
-```mermaid
-flowchart LR
-    subgraph Clients["你日常使用的 AI 工具"]
-        DESK["桌面端 AI<br/>Claude Code · Cursor · Codex"]
-        WEB["网页与手机端<br/>ChatGPT · Claude Web"]
-        BOT["可选 24/7 常驻助手<br/>OpenClaw · Muse"]
-    end
-
-    HUB["kkMemo<br/>自动记录 · 密钥脱敏 · 智能精简摘要"]
-
-    subgraph Memory["你的私有 GitHub 记忆库（Markdown）"]
-        M1["个人画像与项目进展<br/>协作偏好 · 当前进度 · 下一步计划"]
-        M2["可复用任务手册<br/>工作流程 · 方案决策 · 排障经验"]
-        M3["可搜索对话归档<br/>历史会话 · 初次导入记录"]
-    end
-
-    DESK & WEB & BOT <--> HUB
-    HUB <--> M1 & M2 & M3
-```
+<p align="center"><img src="./assets/demo-zh.svg" width="100%" alt="kkMemo — 跨 AI 记忆自动记录、密钥脱敏与目录级无缝续接" /></p>
 
 ---
 
@@ -89,10 +72,11 @@ flowchart LR
 ```text
 请帮我自动部署或挂载个人跨 AI 统一记忆仓库（kkMemo）：
 1. 若我尚未说明偏好的记忆工作语言（如 简体中文、English、繁體中文、日本語、한국어、Español、Deutsch、Français 等），请先向我确认（记为 <CHOSEN_LANG>，例如 zh-CN、en、zh-TW、ja、ko、es、de、fr）。随后检查本机是否已安装 GitHub CLI（gh）：若未安装请先自动安装；若未登录请执行 gh auth login --web 等待我完成网页授权，登录成功后务必执行 gh auth setup-git 打通 Git 凭据。
-2. 自动获取我的 GitHub 账号与昵称（GH_LOGIN=$(gh api user -q .login) 与 GH_NAME=$(gh api user -q '.name // .login')），执行 mkdir -p ~/Documents：
-   - 若 gh repo view "$GH_LOGIN/kkMemo" 已存在，执行 gh repo clone "$GH_LOGIN/kkMemo" ~/Documents/kkMemo 并进入目录：若 99-system/config.json 中已有非空 owner_name（已在其他设备完成过初始化），直接运行 ./kkmemo install 即可；否则（刚创建的未初始化模板仓），运行 ./kkmemo install --name "$GH_NAME" --github "$GH_LOGIN/kkMemo" --lang "<CHOSEN_LANG>" --private-readme && ./kkmemo sync --push；
-   - 若尚不存在，将公开模板 https://github.com/intelKANG/kkMemo.git 克隆到 ~/Documents/kkMemo，进入目录后立即执行 git remote remove origin（防止误推回公开模板仓），再执行 gh repo create kkMemo --private --source=. --remote=origin 创建我的专属私有仓库，随后运行 ./kkmemo install --name "$GH_NAME" --github "$GH_LOGIN/kkMemo" --lang "<CHOSEN_LANG>" --private-readme && ./kkmemo sync --push。
-3. 完成后，请按终端输出的指引向我简要说明：私有记忆仓库地址、本机已自动配置的 AI 客户端，以及日常自然对话的使用方式；若这是首次初始化的新仓库，请主动询问并协助我扫描导入本机已有的桌面 AI 历史对话（./kkmemo harvest --all-local --since-days 365 && ./kkmemo sync --push），并引导我是否需要从旧网页端 AI 迁移记忆摘要或导入 ChatGPT 官方 .zip 数据包。
+2. 自动获取我的 GitHub 账号与昵称（GH_LOGIN=$(gh api user -q .login) 与 GH_NAME=$(gh api user -q '.name // .login')），并按当前操作系统自动适配路径与命令（macOS/Linux/Git-Bash 下使用 ~/Documents/kkMemo 与 ./kkmemo；Windows PowerShell/CMD 下使用 $HOME\Documents\kkMemo、.\kkmemo 及对应终端语法）：
+   - 先确保 Documents 目录存在（macOS/Linux 执行 mkdir -p ~/Documents，Windows 执行 New-Item -ItemType Directory -Force "$HOME\Documents"）。
+   - 若 gh repo view "$GH_LOGIN/kkMemo" 已存在，执行 gh repo clone "$GH_LOGIN/kkMemo" ~/Documents/kkMemo（Windows 为 "$HOME\Documents\kkMemo"）并进入目录：若 99-system/config.json 中已有非空 owner_name（已在其他设备完成过初始化），直接运行 ./kkmemo install（Windows 运行 .\kkmemo install）即可；否则（刚创建的未初始化模板仓），运行 ./kkmemo install --name "$GH_NAME" --github "$GH_LOGIN/kkMemo" --lang "<CHOSEN_LANG>" --private-readme && ./kkmemo sync --push（Windows PowerShell 下使用 .\kkmemo 与 ; 连接）；
+   - 若尚不存在，将公开模板 https://github.com/intelKANG/kkMemo.git 克隆到 ~/Documents/kkMemo（Windows 为 "$HOME\Documents\kkMemo"），进入目录后立即执行 git remote remove origin（防止误推回公开模板仓），再执行 gh repo create kkMemo --private --source=. --remote=origin 创建我的专属私有仓库，随后运行 ./kkmemo install --name "$GH_NAME" --github "$GH_LOGIN/kkMemo" --lang "<CHOSEN_LANG>" --private-readme && ./kkmemo sync --push（Windows PowerShell 下使用 .\kkmemo 与 ; 连接）。
+3. 完成后，请按终端输出的指引向我简要说明：私有记忆仓库地址、本机已自动配置的 AI 客户端，以及日常自然对话的使用方式；若这是首次初始化的新仓库，请主动询问并协助我扫描导入本机已有的桌面 AI 历史对话（./kkmemo harvest --all-local --since-days 365 && ./kkmemo sync --push，Windows 下使用 .\kkmemo），并引导我是否需要从旧网页端 AI 迁移记忆摘要或导入 ChatGPT 官方 .zip 数据包。
 ```
 
 ### 4.2 方式二：手动创建私有仓库
@@ -101,10 +85,16 @@ flowchart LR
 > **请点击 `Use this template` 创建私有仓库，严禁直接点击 `Fork`**：GitHub 不允许将公开仓库的 Fork 改为私有仓库，直接 Fork 会导致你的个人记忆公开暴露。请点击仓库右上角 **`Use this template` -> `Create a new repository`**，并将可见性设为 **`Private`**。
 
 ```bash
-mkdir -p ~/Documents && gh repo clone <YOUR_GITHUB_USER>/kkMemo ~/Documents/kkMemo
-cd ~/Documents/kkMemo
+# macOS / Linux / WSL / Git Bash
+mkdir -p ~/Documents && gh repo clone <YOUR_GITHUB_USER>/kkMemo ~/Documents/kkMemo && cd ~/Documents/kkMemo
 # 通过 --lang 指定记忆工作语言（如 zh-CN、en、zh-TW、ja、ko、es、de、fr）；交互式终端省略 --lang 将打开语言选择菜单
 ./kkmemo install --name "<YOUR_NAME>" --github "<YOUR_GITHUB_USER>/kkMemo" --lang zh-CN --private-readme && ./kkmemo sync --push
+```
+
+```powershell
+# Windows (PowerShell)
+New-Item -ItemType Directory -Force "$HOME\Documents" > $null; gh repo clone <YOUR_GITHUB_USER>/kkMemo "$HOME\Documents\kkMemo"; Set-Location "$HOME\Documents\kkMemo"
+.\kkmemo install --name "<YOUR_NAME>" --github "<YOUR_GITHUB_USER>/kkMemo" --lang zh-CN --private-readme; .\kkmemo sync --push
 ```
 
 ### 4.3 初次导入已有记忆（不用从零开始）
@@ -151,7 +141,7 @@ cd ~/Documents/kkMemo
 
 #### 多设备与进阶使用
 7. **同时用台式机和笔记本，会冲突吗？怎么添加第二台电脑？**
-   在第二台电脑克隆私有仓库并运行 `./kkmemo install` 即可。本机多窗口写入自动加锁排队，多台电脑离线修改按字段自动合并，不同系统用户名下的项目路径也会自动适配。
+   在第二台电脑克隆私有仓库并运行 `./kkmemo install`（Windows 下运行 `.\kkmemo install`）即可。本机多窗口写入自动加锁排队，多台电脑离线修改按字段自动合并，并跨 macOS、Linux 与 Windows 自动适配不同系统下的本地项目路径。
 8. **可以混用多种语言吗（比如英文代码术语搭配中文、日文或西语笔记）？**
    可以——安装时可任选默认工作语言，同一记忆库内混写英文技术术语与中文、日文、韩文或西语笔记均能正常整理与全文搜索。
 9. **以后升级 kkMemo 会覆盖我的个人记忆吗？**
@@ -185,7 +175,7 @@ kkMemo/
 ├── 04-inbox/          # 待确认的习惯草稿与外部不可信内容安全隔离区
 ├── 99-system/         # 零依赖 Python 引擎、凭据脱敏脚本、catalog.jsonl 索引与多语言模板
 ├── docs/              # 进阶工程专题文档（docs/ 为英文版，docs/zh-CN/ 为简体中文版）
-└── kkmemo             # 统一 CLI 命令行与 12 工具原生 Stdio MCP 启动入口
+└── kkmemo             # 统一 CLI 命令行与 12 工具原生 Stdio MCP 入口（Windows 下为 kkmemo.cmd）
 ```
 
 | 文档路径 | 内容范围 |

@@ -1,0 +1,53 @@
+name: kkMemo CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "99-system/**"
+      - "kkmemo"
+      - "kkmemo.cmd"
+      - ".github/workflows/ci.yml"
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.repository == 'intelKANG/kkMemo' || github.event_name == 'pull_request'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Configure Git test identity
+        run: |
+          git config --global user.name "CI"
+          git config --global user.email "ci@example.com"
+
+      - name: Run unit test suite
+        run: python -m unittest discover -s 99-system/scripts/tests -v
+
+      - name: Run zero-secret redaction check
+        run: python 99-system/scripts/kkmemo_cli.py --repo-root . redact --check
+
+      - name: Smoke-test POSIX CLI wrapper
+        if: runner.os != 'Windows'
+        run: ./kkmemo --version
+
+      - name: Smoke-test Windows CLI wrapper
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          .\kkmemo.cmd --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

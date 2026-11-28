@@ -23,7 +23,7 @@ cd ~/Documents/kkMemo
 
 `upgrade-engine` 采用显式文件白名单拷贝，确保引擎更新绝不覆盖你的个人记忆：
 
-- **更新的引擎文件**：`./kkmemo` 入口脚本、`99-system/scripts/**`（核心引擎、脱敏扫描器与单元测试，自动跳过符号链接与编译缓存）、`.github/workflows/*.yml`、`docs/**`、`99-system/templates/**`、`.gitignore`，以及匹配当前仓库工作语言（英文或中文骨架）的 `AGENTS.md`、`CLAUDE.md`、`.cursorrules` 与 `99-system/ONBOARDING.md`；若旧仓尚无 `01-state/automations.md` 则自动创建空表，以 `setdefault` 补齐 `99-system/config.json` 新增默认项，并重新编译全部摘要视图（`CONTEXT.md` 与 `00-lenses/`）。
+- **更新的引擎文件**：`./kkmemo` 与 `kkmemo.cmd` 入口脚本、`99-system/scripts/**`（核心引擎、脱敏扫描器与单元测试，自动跳过符号链接与编译缓存）、`.github/workflows/*.yml` 中的记忆库工作流（自动跳过公开模板仓的 `ci.yml`）、`docs/**`、`99-system/templates/**`、`.gitignore`，以及匹配当前仓库工作语言（英文或中文骨架）的 `AGENTS.md`、`CLAUDE.md`、`.cursorrules` 与 `99-system/ONBOARDING.md`；若旧仓尚无 `01-state/automations.md` 则自动创建空表，以 `setdefault` 补齐 `99-system/config.json` 新增默认项，并重新编译全部摘要视图（`CONTEXT.md` 与 `00-lenses/`）。
 - **完整保留的个人资产**：`01-state/`（个人画像、设备实体、进行中项目、交接记录与定时任务锁）、`02-playbooks/`（任务手册与架构决策）、`03-episodes/`（历史对话归档）、`04-inbox/`（待审草稿与隔离条目）、`99-system/config.json` 中已有的配置项（包括 `language`），以及你的私有仓专属 `README.md`。
 
 ### 1.2 Stdio MCP 服务自动磁盘热重载（`mtime_ns`）
@@ -60,7 +60,7 @@ cd ~/Documents/kkMemo
 > [!TIP]
 > **日常自然对话自动驱动，无需手动敲命令**：日常使用中几乎不需要手动输入以下 CLI 子命令。运行 `./kkmemo install` 配好桌面 AI 客户端后，直接用日常自然语言交流即可（无需背诵固定口令），客户端会通过规则钩子或 MCP 工具在后台自动完成上下文读取、参数更新、收件箱整理与全文检索。下表主要供编写自动化脚本、排查问题或手动维护时查阅。
 
-全局通用参数：`--repo-root <path>`（指定仓库根目录）、`-V` / `--version`（查看引擎与 Schema 版本）。
+全局通用参数：`--repo-root <path>`（指定仓库根目录）、`-V` / `--version`（查看引擎与 Schema 版本）。在 Windows PowerShell 或 CMD 下，`.\kkmemo`（`kkmemo.cmd`）支持与 macOS、Linux、WSL 及 Git Bash 下 `./kkmemo` 完全一致的子命令与参数。
 
 | 命令分类 | 命令与核心参数 | 功能说明 |
 | :--- | :--- | :--- |
@@ -102,6 +102,8 @@ cd ~/Documents/kkMemo
   }
 }
 ```
+
+> 在 Windows 下运行 `.\kkmemo install` 时，MCP 客户端配置（如 `Cursor`、`Google Antigravity`）会自动指向原生 Python 进程（`python.exe` 调用 `99-system\scripts\kkmemo_cli.py --repo-root <PATH> mcp`），避免桌面 IDE 调用脚本包装器报错。
 
 | MCP 工具名 | 必填参数 | 主要可选参数 | 功能说明与锁策略 |
 | :--- | :--- | :--- | :--- |

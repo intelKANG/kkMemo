@@ -23,7 +23,7 @@ cd ~/Documents/kkMemo
 
 `upgrade-engine` uses an explicit file allowlist so engine updates never overwrite personal memories:
 
-- **Updated engine files**: `./kkmemo` entrypoint wrapper, `99-system/scripts/**` (core engine, secret scanner, and unit tests, skipping symlinks and bytecode caches), `.github/workflows/*.yml`, `docs/**`, `99-system/templates/**`, `.gitignore`, and root instruction files (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, and `99-system/ONBOARDING.md` matched to the vault's `en` or `zh` template); creates an empty `01-state/automations.md` if missing, backfills new default keys in `99-system/config.json` via `setdefault`, and recompiles all summary views (`CONTEXT.md` and `00-lenses/`).
+- **Updated engine files**: `./kkmemo` and `kkmemo.cmd` entrypoint wrappers, `99-system/scripts/**` (core engine, secret scanner, and unit tests, skipping symlinks and bytecode caches), vault workflows in `.github/workflows/*.yml` (skipping the public template's `ci.yml`), `docs/**`, `99-system/templates/**`, `.gitignore`, and root instruction files (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, and `99-system/ONBOARDING.md` matched to the vault's `en` or `zh` template); creates an empty `01-state/automations.md` if missing, backfills new default keys in `99-system/config.json` via `setdefault`, and recompiles all summary views (`CONTEXT.md` and `00-lenses/`).
 - **Untouched personal data**: `01-state/` (your profile, device/server entities, ongoing projects, handoffs, and automation locks), `02-playbooks/` (task handbooks and architecture decisions), `03-episodes/` (archived session transcripts), `04-inbox/` (staged drafts and quarantined items), your existing settings in `99-system/config.json` (including `"language"`), and your private vault `README.md`.
 
 ### 1.2 Automatic Disk Hot-Reload in the Stdio MCP Server (`mtime_ns`)
@@ -60,7 +60,7 @@ Before handling each request, `./kkmemo mcp` checks the nanosecond modification 
 > [!TIP]
 > **Natural Conversation First — Manual CLI Optional**: In daily use, you rarely need to type `./kkmemo` subcommands yourself. Once `./kkmemo install` configures your desktop AI clients, normal conversation drives context loading, parameter updates, inbox reviews, and full-text search automatically via client rule hooks and MCP tools—with no fixed command phrases to memorize. Use the reference below for scripting, custom automations, debugging, or manual maintenance.
 
-Global options: `--repo-root <path>` (override repository root), `-V` / `--version` (print engine and schema versions).
+Global options: `--repo-root <path>` (override repository root), `-V` / `--version` (print engine and schema versions). On Windows PowerShell or CMD, `.\kkmemo` (`kkmemo.cmd`) accepts the exact same subcommands and flags as `./kkmemo` on macOS, Linux, WSL, and Git Bash.
 
 | Category | Command & Key Arguments | Description |
 | :--- | :--- | :--- |
@@ -102,6 +102,8 @@ Any MCP-compatible client can mount `kkMemo` with one command and zero third-par
   }
 }
 ```
+
+> On Windows, running `.\kkmemo install` configures MCP clients (`Cursor`, `Google Antigravity`, etc.) to spawn Python natively (`python.exe` with `99-system\scripts\kkmemo_cli.py --repo-root <PATH> mcp`) so desktop IDEs never hit shell-wrapper execution errors.
 
 | MCP Tool | Required Args | Key Optional Args | Purpose & Locking Policy |
 | :--- | :--- | :--- | :--- |

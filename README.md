@@ -1,6 +1,7 @@
 # kkMemo — Unified Cross-AI Memory Hub
 
-[![Release](https://img.shields.io/badge/release-v1.1.1-blue)](https://github.com/intelKANG/kkMemo/releases)
+[![Release](https://img.shields.io/badge/release-v1.2.0-blue)](https://github.com/intelKANG/kkMemo/releases)
+![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-4A5568)
 ![Python](https://img.shields.io/badge/python-3.9%2B%20%7C%20zero--deps-3776AB)
 ![MCP](https://img.shields.io/badge/MCP-12%20native%20tools-00A67E)
 ![i18n](https://img.shields.io/badge/i18n-EN%20%7C%20%E4%B8%AD%E6%96%87%20%7C%20JA%20%7C%20KO%20%7C%20Any-6F42C1)
@@ -20,25 +21,7 @@ Decisions, project details, and personal working preferences discussed in web or
 
 **kkMemo** gives all your AI tools one shared, plain-text Markdown memory synced through your own private GitHub repository—keeping your personal profile, project progress, reusable task guides, and conversation history aligned across desktop apps, web chats, and optional 24/7 agents. You never have to start from scratch: on first setup, you can automatically import existing local desktop AI sessions, migrate a structured summary from your old web AI chats, or import an official `ChatGPT` `.zip` export. Built solely on the Python 3.9+ standard library and Git, it requires no external database, no paid cloud service, and zero third-party servers.
 
-```mermaid
-flowchart LR
-    subgraph Clients["Your AI Tools"]
-        DESK["Desktop AI<br/>Claude Code · Cursor · Codex"]
-        WEB["Web & Mobile<br/>ChatGPT · Claude Web"]
-        BOT["Optional 24/7 Agents<br/>OpenClaw · Muse"]
-    end
-
-    HUB["kkMemo<br/>Auto-Capture · Secret Scrubbing · Smart Trimming"]
-
-    subgraph Memory["Your Private GitHub Memory (Markdown)"]
-        M1["Profile & Project Progress<br/>Preferences · Active Work · Next Steps"]
-        M2["Reusable Task Guides<br/>Workflows · Decisions · Past Fixes"]
-        M3["Searchable Chat Archive<br/>Saved Sessions · Imported History"]
-    end
-
-    DESK & WEB & BOT <--> HUB
-    HUB <--> M1 & M2 & M3
-```
+<p align="center"><img src="./assets/demo-en.svg" width="100%" alt="kkMemo — Cross-AI Memory Capture, Secret Scrubbing & Instant Handoff" /></p>
 
 ---
 
@@ -89,10 +72,11 @@ Open any terminal-capable desktop AI (such as `Claude Code` or `Cursor`) and pas
 ```text
 Please set up or mount my private cross-AI unified memory repository (kkMemo):
 1. First, if I have not already specified my preferred memory language (e.g. English, 简体中文, 繁體中文, 日本語, 한국어, Español, Deutsch, Français), ask me to confirm it (as <CHOSEN_LANG>, such as en, zh-CN, zh-TW, ja, ko, es, de, fr). Then check whether GitHub CLI (gh) is installed: install it if missing; if not authenticated, run gh auth login --web and wait for me to authorize in the browser, then run gh auth setup-git so Git uses gh credentials.
-2. Fetch my GitHub login and display name (GH_LOGIN=$(gh api user -q .login) and GH_NAME=$(gh api user -q '.name // .login')), and run mkdir -p ~/Documents:
-   - If gh repo view "$GH_LOGIN/kkMemo" already exists, run gh repo clone "$GH_LOGIN/kkMemo" ~/Documents/kkMemo and cd ~/Documents/kkMemo: if 99-system/config.json already has a non-empty owner_name (vault initialized on another device), run ./kkmemo install; otherwise (uninitialized template repo), run ./kkmemo install --name "$GH_NAME" --github "$GH_LOGIN/kkMemo" --lang "<CHOSEN_LANG>" --private-readme && ./kkmemo sync --push;
-   - Otherwise, clone the public template https://github.com/intelKANG/kkMemo.git to ~/Documents/kkMemo, cd ~/Documents/kkMemo, immediately run git remote remove origin (never push back to the public template), run gh repo create kkMemo --private --source=. --remote=origin to create my private repo, and run ./kkmemo install --name "$GH_NAME" --github "$GH_LOGIN/kkMemo" --lang "<CHOSEN_LANG>" --private-readme && ./kkmemo sync --push.
-3. Once finished, follow the onboarding summary printed in the terminal to briefly report my private repository URL, the local AI clients automatically configured, and how everyday natural conversation works. If this is a first-time setup on a new vault, also offer to scan and import my existing local desktop AI sessions right away (./kkmemo harvest --all-local --since-days 365 && ./kkmemo sync --push), and guide me if I want to migrate memories from old web AI tools or import a ChatGPT .zip export.
+2. Fetch my GitHub login and display name (GH_LOGIN=$(gh api user -q .login) and GH_NAME=$(gh api user -q '.name // .login')), and adapt paths/commands to my OS (on macOS/Linux/Git-Bash use ~/Documents/kkMemo and ./kkmemo; on Windows PowerShell/CMD use $HOME\Documents\kkMemo, .\kkmemo, and PowerShell command chaining):
+   - Ensure the Documents folder exists (mkdir -p ~/Documents on macOS/Linux or New-Item -ItemType Directory -Force "$HOME\Documents" on Windows).
+   - If gh repo view "$GH_LOGIN/kkMemo" already exists, run gh repo clone "$GH_LOGIN/kkMemo" ~/Documents/kkMemo (or "$HOME\Documents\kkMemo" on Windows) and cd into it: if 99-system/config.json already has a non-empty owner_name (vault initialized on another device), run ./kkmemo install (or .\kkmemo install on Windows); otherwise (uninitialized template repo), run ./kkmemo install --name "$GH_NAME" --github "$GH_LOGIN/kkMemo" --lang "<CHOSEN_LANG>" --private-readme && ./kkmemo sync --push (using .\kkmemo and ; on Windows PowerShell);
+   - Otherwise, clone the public template https://github.com/intelKANG/kkMemo.git to ~/Documents/kkMemo (or "$HOME\Documents\kkMemo" on Windows), cd into it, immediately run git remote remove origin (never push back to the public template), run gh repo create kkMemo --private --source=. --remote=origin to create my private repo, and run ./kkmemo install --name "$GH_NAME" --github "$GH_LOGIN/kkMemo" --lang "<CHOSEN_LANG>" --private-readme && ./kkmemo sync --push (using .\kkmemo and ; on Windows PowerShell).
+3. Once finished, follow the onboarding summary printed in the terminal to briefly report my private repository URL, the local AI clients automatically configured, and how everyday natural conversation works. If this is a first-time setup on a new vault, also offer to scan and import my existing local desktop AI sessions right away (./kkmemo harvest --all-local --since-days 365 && ./kkmemo sync --push, or .\kkmemo on Windows), and guide me if I want to migrate memories from old web AI tools or import a ChatGPT .zip export.
 ```
 
 ### 4.2 Option 2: Manual Private Repository Setup
@@ -101,10 +85,16 @@ Please set up or mount my private cross-AI unified memory repository (kkMemo):
 > **Click `Use this template` to create a `Private` repository — NEVER click `Fork`!** GitHub does not allow changing a Fork of a public repository to private, which would expose your personal memories publicly. Click **`Use this template` -> `Create a new repository`** at the top right of this page and set visibility to **`Private`**.
 
 ```bash
-mkdir -p ~/Documents && gh repo clone <YOUR_GITHUB_USER>/kkMemo ~/Documents/kkMemo
-cd ~/Documents/kkMemo
+# macOS / Linux / WSL / Git Bash
+mkdir -p ~/Documents && gh repo clone <YOUR_GITHUB_USER>/kkMemo ~/Documents/kkMemo && cd ~/Documents/kkMemo
 # Specify --lang (e.g. en, zh-CN, zh-TW, ja, ko, es, de, fr); omitting --lang in an interactive terminal opens a language selector
 ./kkmemo install --name "<YOUR_NAME>" --github "<YOUR_GITHUB_USER>/kkMemo" --lang en --private-readme && ./kkmemo sync --push
+```
+
+```powershell
+# Windows (PowerShell)
+New-Item -ItemType Directory -Force "$HOME\Documents" > $null; gh repo clone <YOUR_GITHUB_USER>/kkMemo "$HOME\Documents\kkMemo"; Set-Location "$HOME\Documents\kkMemo"
+.\kkmemo install --name "<YOUR_NAME>" --github "<YOUR_GITHUB_USER>/kkMemo" --lang en --private-readme; .\kkmemo sync --push
 ```
 
 ### 4.3 Importing Existing Memories
@@ -151,7 +141,7 @@ Right after setup, you can combine three quick paths so you don't start with a b
 
 #### Multi-Device & Advanced
 7. **What happens if I use a desktop and a laptop at the same time?**
-   Clone your private repo on the second computer and run `./kkmemo install`. Edits lock safely per window on each machine, merge field by field across computers without Git conflicts, and adapt local folder paths across different OS usernames.
+   Clone your private repo on the second computer and run `./kkmemo install` (or `.\kkmemo install` on Windows). Edits lock safely per window on each machine, merge field by field across computers without Git conflicts, and adapt local folder paths automatically across macOS, Linux, and Windows.
 8. **Can I mix languages (e.g. English code terms with Chinese, Japanese, or Spanish notes)?**
    Yes—pick any default working language during setup, and mixed-language notes alongside English code identifiers remain cleanly organized and fully searchable in the same vault.
 9. **Will upgrading kkMemo overwrite my personal memories?**
@@ -185,7 +175,7 @@ kkMemo/
 ├── 04-inbox/          # Staged workflow drafts & quarantined untrusted external inputs
 ├── 99-system/         # Zero-dependency Python engine, secret scrubber, catalog.jsonl & templates
 ├── docs/              # Deep-dive engineering guides (English in docs/, Chinese in docs/zh-CN/)
-└── kkmemo             # Unified CLI & 12-tool Stdio MCP server entrypoint
+└── kkmemo             # Unified CLI & 12-tool Stdio MCP entrypoint (kkmemo.cmd on Windows)
 ```
 
 | Document | Scope |

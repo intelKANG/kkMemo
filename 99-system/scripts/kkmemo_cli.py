@@ -39,7 +39,7 @@ if str(SCRIPT_DIR) not in sys.path:
 import redact  # noqa: E402
 
 SCHEMA_VERSION = "1.0"
-VERSION = "1.1.1"
+VERSION = "1.2.0"
 MAX_KERNEL_LINES = 90
 MAX_LENS_LINES = 150
 MAX_FOCUSED_LINES = 160
@@ -243,6 +243,63 @@ def _load_repo_config(repo_root: Optional[Path] = None) -> Dict[str, Any]:
     return {}
 
 
+IANA_FALLBACK_OFFSETS_MIN: Dict[str, int] = {
+    "UTC": 0,
+    "Etc/UTC": 0,
+    "GMT": 0,
+    "Asia/Shanghai": 480,
+    "Asia/Chongqing": 480,
+    "Asia/Hong_Kong": 480,
+    "Asia/Taipei": 480,
+    "Asia/Singapore": 480,
+    "Asia/Tokyo": 540,
+    "Asia/Seoul": 540,
+    "Asia/Kolkata": 330,
+    "Asia/Dubai": 240,
+    "Asia/Bangkok": 420,
+    "Asia/Jakarta": 420,
+    "Europe/London": 0,
+    "Europe/Paris": 60,
+    "Europe/Berlin": 60,
+    "Europe/Zurich": 60,
+    "Europe/Amsterdam": 60,
+    "Europe/Madrid": 60,
+    "Europe/Rome": 60,
+    "Europe/Moscow": 180,
+    "America/New_York": -300,
+    "America/Chicago": -360,
+    "America/Denver": -420,
+    "America/Phoenix": -420,
+    "America/Los_Angeles": -480,
+    "America/Anchorage": -540,
+    "Pacific/Honolulu": -600,
+    "America/Toronto": -300,
+    "America/Vancouver": -480,
+    "America/Sao_Paulo": -180,
+    "America/Mexico_City": -360,
+    "Australia/Sydney": 600,
+    "Australia/Melbourne": 600,
+    "Australia/Perth": 480,
+    "Pacific/Auckland": 720,
+}
+
+
+def _resolve_iana_tz(tz_name: str) -> Optional[dt.tzinfo]:
+    """Resolve an IANA timezone via `ZoneInfo`, falling back to fixed-offset stdlib tz when OS tzdata is absent (e.g. Windows Python)."""
+    s = (tz_name or "").strip()
+    if not s:
+        return None
+    if s.upper() == "UTC":
+        return dt.timezone.utc
+    try:
+        return ZoneInfo(s)
+    except Exception:
+        off_min = IANA_FALLBACK_OFFSETS_MIN.get(s)
+        if off_min is not None:
+            return dt.timezone(dt.timedelta(minutes=off_min), name=s)
+        return None
+
+
 def _detect_system_timezone() -> str:
     """Auto-detect valid IANA timezone from env or /etc/localtime, falling back to UTC."""
     for env_key in ("KKMEMO_TZ", "KKAI_TZ", "TZ"):
@@ -251,11 +308,8 @@ def _detect_system_timezone() -> str:
             continue
         if raw_env.upper() == "UTC":
             return "UTC"
-        try:
-            ZoneInfo(raw_env)
+        if _resolve_iana_tz(raw_env) is not None:
             return raw_env
-        except Exception:
-            pass
 
     try:
         real_lt = os.path.realpath("/etc/localtime")
@@ -264,8 +318,7 @@ def _detect_system_timezone() -> str:
             cand = real_lt.split(marker, 1)[1].strip("/")
             if cand.upper() == "UTC":
                 return "UTC"
-            if cand:
-                ZoneInfo(cand)
+            if cand and _resolve_iana_tz(cand) is not None:
                 return cand
     except Exception:
         pass
@@ -430,14 +483,8 @@ def _resolve_owner_tz(repo_root: Optional[Path] = None) -> dt.tzinfo:
     cfg = _load_repo_config(repo_root)
     raw_tz = str(cfg.get("timezone") or "").strip()
     tz_name = _detect_system_timezone() if (not raw_tz or raw_tz.lower() == "auto") else raw_tz
-    if tz_name.upper() == "UTC":
-        return dt.timezone.utc
-    try:
-        return ZoneInfo(tz_name)
-    except Exception:
-        if tz_name == "Asia/Shanghai":
-            return dt.timezone(dt.timedelta(hours=8))
-        return dt.timezone.utc
+    resolved = _resolve_iana_tz(tz_name)
+    return resolved if resolved is not None else dt.timezone.utc
 
 
 def _load_cooling_config(repo_root: Path) -> Dict[str, int]:
@@ -542,6 +589,8 @@ def slugify(text: str, max_len: int = 48) -> str:
 
 def parse_frontmatter(md_text: str) -> Tuple[Dict[str, Any], str]:
     """Lightweight zero-dependency YAML frontmatter parser."""
+    if "\r" in md_text:
+        md_text = md_text.replace("\r\n", "\n")
     if not md_text.startswith("---\n"):
         return {}, md_text
     end_idx = md_text.find("\n---\n", 4)
@@ -589,6 +638,8 @@ def _set_or_insert_yaml_key(fm_block: str, key: str, val_line: str) -> str:
 
 
 def _update_frontmatter_keys(raw_text: str, updates: Dict[str, str]) -> str:
+    if "\r" in raw_text:
+        raw_text = raw_text.replace("\r\n", "\n")
     if not raw_text.startswith("---\n"):
         return raw_text
     end_idx = raw_text.find("\n---\n", 4)
@@ -1204,7 +1255,7 @@ def build_catalog_and_stats(repo_root: Path) -> Dict[str, Any]:
                 continue
             if folder == "04-inbox" and fpath.name.startswith("conflict-"):
                 continue
-            rel_path = str(fpath.relative_to(repo_root))
+            rel_path = fpath.relative_to(repo_root).as_posix()
             seen_paths.add(rel_path)
             layer = classify_layer(rel_path)
             counts_by_layer[layer] = counts_by_layer.get(layer, 0) + 1
@@ -1327,53 +1378,52 @@ def build_catalog_and_stats(repo_root: Path) -> Dict[str, Any]:
     try:
         if tmp_fts.exists():
             tmp_fts.unlink()
-        conn = sqlite3.connect(str(tmp_fts))
-        conn.execute(
-            "CREATE VIRTUAL TABLE docs_fts USING fts5("
-            "path UNINDEXED, layer UNINDEXED, source UNINDEXED, status UNINDEXED, "
-            "recorded_at UNINDEXED, scope UNINDEXED, kind UNINDEXED, "
-            "title_disp UNINDEXED, summary_disp UNINDEXED, related UNINDEXED, stale_refs UNINDEXED, body_raw UNINDEXED, "
-            "title_seg, tags_seg, summary_seg, body_seg, "
-            "tokenize='unicode61'"
-            ")"
-        )
-        rows_to_insert = []
-        for entry in catalog_entries:
-            rel_p = entry["path"]
-            body_txt = body_cache_by_path.get(rel_p, "")
-            tags_str = " ".join(str(t) for t in (entry.get("tags") or []))
-            rel_str = ", ".join(entry.get("related") or [])
-            stale_str = ", ".join(entry.get("stale_refs") or [])
-            rows_to_insert.append(
-                (
-                    rel_p,
-                    entry["layer"],
-                    entry["source"],
-                    entry["status"],
-                    entry.get("recorded_at", ""),
-                    entry.get("scope", "general"),
-                    entry.get("kind", ""),
-                    entry["title"],
-                    entry["summary"],
-                    rel_str,
-                    stale_str,
-                    body_txt,
-                    _cjk_segment(entry["title"]),
-                    _cjk_segment(tags_str),
-                    _cjk_segment(entry["summary"]),
-                    _cjk_segment(body_txt),
-                )
+        with contextlib.closing(sqlite3.connect(str(tmp_fts))) as conn:
+            conn.execute(
+                "CREATE VIRTUAL TABLE docs_fts USING fts5("
+                "path UNINDEXED, layer UNINDEXED, source UNINDEXED, status UNINDEXED, "
+                "recorded_at UNINDEXED, scope UNINDEXED, kind UNINDEXED, "
+                "title_disp UNINDEXED, summary_disp UNINDEXED, related UNINDEXED, stale_refs UNINDEXED, body_raw UNINDEXED, "
+                "title_seg, tags_seg, summary_seg, body_seg, "
+                "tokenize='unicode61'"
+                ")"
             )
-        conn.executemany(
-            "INSERT INTO docs_fts ("
-            "path, layer, source, status, recorded_at, scope, kind, "
-            "title_disp, summary_disp, related, stale_refs, body_raw, "
-            "title_seg, tags_seg, summary_seg, body_seg"
-            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            rows_to_insert,
-        )
-        conn.commit()
-        conn.close()
+            rows_to_insert = []
+            for entry in catalog_entries:
+                rel_p = entry["path"]
+                body_txt = body_cache_by_path.get(rel_p, "")
+                tags_str = " ".join(str(t) for t in (entry.get("tags") or []))
+                rel_str = ", ".join(entry.get("related") or [])
+                stale_str = ", ".join(entry.get("stale_refs") or [])
+                rows_to_insert.append(
+                    (
+                        rel_p,
+                        entry["layer"],
+                        entry["source"],
+                        entry["status"],
+                        entry.get("recorded_at", ""),
+                        entry.get("scope", "general"),
+                        entry.get("kind", ""),
+                        entry["title"],
+                        entry["summary"],
+                        rel_str,
+                        stale_str,
+                        body_txt,
+                        _cjk_segment(entry["title"]),
+                        _cjk_segment(tags_str),
+                        _cjk_segment(entry["summary"]),
+                        _cjk_segment(body_txt),
+                    )
+                )
+            conn.executemany(
+                "INSERT INTO docs_fts ("
+                "path, layer, source, status, recorded_at, scope, kind, "
+                "title_disp, summary_disp, related, stale_refs, body_raw, "
+                "title_seg, tags_seg, summary_seg, body_seg"
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                rows_to_insert,
+            )
+            conn.commit()
         _chmod_private(tmp_fts)
         os.replace(tmp_fts, fts_path)
         _chmod_private(fts_path)
@@ -1946,7 +1996,7 @@ def _render_md_excerpt(
     if not fpath.exists():
         return None
     eff_ui = ui_skeleton or _resolve_repo_language(repo_root)[0]
-    rel_p = str(fpath.relative_to(repo_root))
+    rel_p = fpath.relative_to(repo_root).as_posix()
     raw = fpath.read_text(encoding="utf-8", errors="replace")
     meta, body = parse_frontmatter(raw)
     if str(meta.get("status", "active")).lower() in RETIRED_STATUSES:
@@ -2117,7 +2167,7 @@ def compile_hot_context(
             meta, body = parse_frontmatter(raw)
             if str(meta.get("status", "active")).lower() in RETIRED_STATUSES:
                 continue
-            rel_p = str(p.relative_to(repo_root))
+            rel_p = p.relative_to(repo_root).as_posix()
             ts_str = _extract_sort_ts(p, meta)
             slots = _parse_slots_table(body)
             raw_tags = meta.get("topic_tags") or meta.get("tags") or []
@@ -2169,7 +2219,7 @@ def compile_hot_context(
             meta, body = parse_frontmatter(raw)
             if str(meta.get("status", "active")).lower() in RETIRED_STATUSES:
                 continue
-            rel_p = str(p.relative_to(repo_root))
+            rel_p = p.relative_to(repo_root).as_posix()
             ts_str = _extract_sort_ts(p, meta)
             kind = str(meta.get("kind") or ("adr" if p.name.startswith("adr-") else "sop")).lower()
             raw_tags = meta.get("topic_tags") or meta.get("tags") or []
@@ -3366,6 +3416,32 @@ def _build_advisor_panorama_lines(
 # Dynamic Role-Adaptive Views: `./kkmemo context [--mode interactive|autonomous|cron]`
 # ---------------------------------------------------------------------------
 
+PORTABLE_HOME_PREFIX_RE = re.compile(
+    r"^(?:/Users/[^/]+|/home/[^/]+|[A-Za-z]:/[Uu]sers/[^/]+)(?=/|$)"
+)
+
+
+def _portable_home_path(raw_path: str, home_dir: Optional[Path] = None) -> str:
+    """Normalize macOS (`/Users/<u>/...`), Linux (`/home/<u>/...`), and Windows (`C:\\Users\\<u>\\...` or `D:/Users/<u>/...`) paths to `~/...`."""
+    s = (raw_path or "").strip().strip("`").strip('"').strip("'")
+    if not s:
+        return ""
+    s_slash = s.replace("\\", "/").rstrip("/")
+    if s_slash == "~" or s_slash.startswith("~/"):
+        return s_slash
+    try:
+        h_root = (home_dir or Path.home()).resolve().as_posix().rstrip("/")
+    except OSError:
+        h_root = str(home_dir or Path.home()).replace("\\", "/").rstrip("/")
+    if h_root and (s_slash == h_root or s_slash.startswith(h_root + "/")):
+        return ("~" + s_slash[len(h_root) :]) or "~"
+    if os.name == "nt" and h_root and (
+        s_slash.lower() == h_root.lower() or s_slash.lower().startswith(h_root.lower() + "/")
+    ):
+        return ("~" + s_slash[len(h_root) :]) or "~"
+    return PORTABLE_HOME_PREFIX_RE.sub("~", s_slash)
+
+
 def _match_cwd_to_project_or_entity(
     repo_root: Path, cwd_str: str
 ) -> Tuple[Optional[Path], Optional[Dict[str, Any]], Optional[str]]:
@@ -3374,21 +3450,27 @@ def _match_cwd_to_project_or_entity(
     `01-state/projects/*.md` and `01-state/entities.md`.
     Returns `(matched_project_path, matched_entity_dict, inferred_scope)`.
     """
-    home_prefix_re = re.compile(r"^(?:/Users/[^/]+|/home/[^/]+|[A-Za-z]:[/\\]Users[/\\][^/\\]+)(?=/|$)")
-
-    def _to_tilde(p_str: str) -> str:
-        s = p_str.replace("\\", "/").rstrip("/")
-        if s.startswith(home_str):
-            return ("~" + s[len(home_str) :]) or "~"
-        return home_prefix_re.sub("~", s)
-
-    raw_cwd = Path(cwd_str).expanduser()
-    try:
-        cwd_norm = str(raw_cwd.resolve()) if raw_cwd.exists() else str(raw_cwd)
-    except OSError:
-        cwd_norm = str(raw_cwd)
-    home_str = str(Path.home().resolve())
-    cwd_tilde = _to_tilde(cwd_norm)
+    raw_s = (cwd_str or "").strip()
+    is_win_drive_on_posix = os.name != "nt" and bool(re.match(r"^[A-Za-z]:[/\\]", raw_s))
+    is_posix_abs_on_win = os.name == "nt" and raw_s.startswith("/")
+    if is_win_drive_on_posix or is_posix_abs_on_win:
+        cwd_norm = raw_s.replace("\\", "/").rstrip("/")
+        cwd_tilde = _portable_home_path(raw_s)
+    else:
+        raw_cwd = Path(raw_s).expanduser()
+        try:
+            cwd_norm = (
+                raw_cwd.resolve().as_posix().rstrip("/")
+                if raw_cwd.exists()
+                else str(raw_cwd).replace("\\", "/").rstrip("/")
+            )
+        except OSError:
+            cwd_norm = str(raw_cwd).replace("\\", "/").rstrip("/")
+        cwd_tilde = _portable_home_path(cwd_norm)
+        if not cwd_tilde.startswith("~"):
+            raw_tilde = _portable_home_path(raw_s)
+            if raw_tilde.startswith("~"):
+                cwd_tilde = raw_tilde
 
     path_slot_keys = {"path", "repo", "cwd", "workspace", "dir", "local_path", "工作区"}
 
@@ -3396,21 +3478,48 @@ def _match_cwd_to_project_or_entity(
         val = candidate_val.strip().strip("`").strip('"').strip("'")
         if not val:
             return 0
-        try:
-            p_val = Path(val).expanduser()
-            exp = str(p_val.resolve() if p_val.exists() else p_val) if val.startswith(("~", "/")) else ""
-        except Exception:
-            exp = ""
+        val_slash = val.replace("\\", "/").rstrip("/")
+        val_is_foreign = (
+            (os.name != "nt" and bool(re.match(r"^[A-Za-z]:/", val_slash)))
+            or (os.name == "nt" and val.startswith("/"))
+        )
+        exp = ""
+        if not val_is_foreign and (
+            val.startswith(("~", "/")) or bool(re.match(r"^[A-Za-z]:[/\\]", val))
+        ):
+            try:
+                p_val = Path(val).expanduser()
+                exp = (
+                    p_val.resolve().as_posix().rstrip("/")
+                    if p_val.exists()
+                    else str(p_val).replace("\\", "/").rstrip("/")
+                )
+            except Exception:
+                exp = ""
         for target in (cwd_norm, cwd_tilde):
-            if exp and (target == exp or target.startswith(exp.rstrip("/") + "/")):
+            if not target:
+                continue
+            if exp and (target == exp or target.startswith(exp + "/")):
                 return len(exp) + 100
-            if val == target or target.startswith(val.rstrip("/") + "/"):
-                return len(val) + 50
-        # Cross-machine username normalization (e.g. /Users/alice/Documents/App <-> /Users/bob/Documents/App)
-        val_tilde = _to_tilde(val) if val.startswith(("~", "/")) or ":\\" in val else ""
+            if val_slash and (target == val_slash or target.startswith(val_slash + "/")):
+                return len(val_slash) + 50
+            if os.name == "nt":
+                t_low = target.lower()
+                if exp and (t_low == exp.lower() or t_low.startswith(exp.lower() + "/")):
+                    return len(exp) + 100
+                if val_slash and (t_low == val_slash.lower() or t_low.startswith(val_slash.lower() + "/")):
+                    return len(val_slash) + 50
+        # Cross-OS & cross-username home normalization (macOS /Users/<u> <-> Linux /home/<u> <-> Windows C:\Users\<u>)
+        val_tilde = (
+            _portable_home_path(val)
+            if (val.startswith(("~", "/")) or bool(re.match(r"^[A-Za-z]:[/\\]", val)))
+            else ""
+        )
         if val_tilde and val_tilde != "~" and val_tilde.count("/") >= 1 and cwd_tilde.startswith("~"):
             if cwd_tilde == val_tilde or cwd_tilde.startswith(val_tilde + "/"):
                 return len(val_tilde) + 80
+            if cwd_tilde.lower() == val_tilde.lower() or cwd_tilde.lower().startswith(val_tilde.lower() + "/"):
+                return len(val_tilde) + 75
         return 0
 
     best_proj: Optional[Path] = None
@@ -3429,10 +3538,10 @@ def _match_cwd_to_project_or_entity(
             slots = _parse_slots_table(body)
             score = 0
             for k, v, _, _ in slots:
-                if k.lower() in path_slot_keys or "/" in v:
+                if k.lower() in path_slot_keys or "/" in v or "\\" in v:
                     score = max(score, _path_score(v))
             if score == 0:
-                for cand_m in re.findall(r"(?:~/|/)[A-Za-z0-9_.\-/]+", body):
+                for cand_m in re.findall(r"(?:~/|/|[A-Za-z]:[/\\])[A-Za-z0-9_.\-/\\]+", body):
                     score = max(score, _path_score(cand_m))
             if score > best_proj_score:
                 best_proj_score = score
@@ -3446,10 +3555,10 @@ def _match_cwd_to_project_or_entity(
         for ent in _parse_entities_blocks(ent_path.read_text(encoding="utf-8", errors="replace")):
             score = 0
             for k, v, _, _ in ent["slots"]:
-                if k.lower() in path_slot_keys or "/" in v:
+                if k.lower() in path_slot_keys or "/" in v or "\\" in v:
                     score = max(score, _path_score(v))
             if score == 0:
-                for cand_m in re.findall(r"(?:~/|/)[A-Za-z0-9_.\-/]+", ent["prose"]):
+                for cand_m in re.findall(r"(?:~/|/|[A-Za-z]:[/\\])[A-Za-z0-9_.\-/\\]+", ent["prose"]):
                     score = max(score, _path_score(cand_m))
             if score > best_ent_score:
                 best_ent_score = score
@@ -3673,7 +3782,7 @@ def render_focused_context(
                     continue
                 active_projects.append(
                     {
-                        "path": str(p.relative_to(repo_root)),
+                        "path": p.relative_to(repo_root).as_posix(),
                         "slug": p.stem,
                         "title": str(pm.get("title") or extract_first_heading(pb, p.stem)),
                         "scope": slugify(str(pm.get("scope") or "general")),
@@ -3736,7 +3845,7 @@ def render_focused_context(
         raw_p = matched_proj.read_text(encoding="utf-8", errors="replace")
         p_meta, p_body = parse_frontmatter(raw_p)
         p_title = str(p_meta.get("title") or matched_proj.stem)
-        rel_p = str(matched_proj.relative_to(repo_root))
+        rel_p = matched_proj.relative_to(repo_root).as_posix()
         out_lines.append(
             f"## 🎯 Matched Workspace Project: {p_title} (`{rel_p}`)"
             if is_en
@@ -3944,12 +4053,12 @@ def cmd_inbox_drop(args: argparse.Namespace, repo_root: Path) -> int:
     if dest_path.exists():
         dest_path = expired_dir / f"{today}-{cand_path.name}"
     dest_path.write_text(updated_raw, encoding="utf-8")
-    rel_c = cand_path.relative_to(repo_root)
+    rel_c = cand_path.relative_to(repo_root).as_posix()
     cand_path.unlink()
 
     idx_data = build_catalog_and_stats(repo_root)
     compile_hot_context(repo_root, idx_data, now_override=now)
-    print(f"[kkmemo inbox] Dropped candidate {rel_c} (archived safely to {dest_path.relative_to(repo_root)})")
+    print(f"[kkmemo inbox] Dropped candidate {rel_c} (archived safely to {dest_path.relative_to(repo_root).as_posix()})")
     return 0
 
 
@@ -4039,7 +4148,7 @@ def cmd_inbox_add(args: argparse.Namespace, repo_root: Path) -> int:
                 compile_hot_context(repo_root, idx_data, now_override=now)
                 print(
                     f"[kkmemo inbox] Merged into existing candidate (cooldown <6h, mentions unchanged={cur_mentions}): "
-                    f"{existing_p.relative_to(repo_root)}"
+                    f"{existing_p.relative_to(repo_root).as_posix()}"
                 )
                 return 0
 
@@ -4063,7 +4172,7 @@ def cmd_inbox_add(args: argparse.Namespace, repo_root: Path) -> int:
             compile_hot_context(repo_root, idx_data, now_override=now)
             print(
                 f"[kkmemo inbox] Resonated existing candidate (mentions={mentions}): "
-                f"{existing_p.relative_to(repo_root)}"
+                f"{existing_p.relative_to(repo_root).as_posix()}"
             )
             return 0
 
@@ -4129,7 +4238,7 @@ def cmd_inbox_add(args: argparse.Namespace, repo_root: Path) -> int:
     out_path.write_text(md, encoding="utf-8")
     idx_data = build_catalog_and_stats(repo_root)
     compile_hot_context(repo_root, idx_data, now_override=now)
-    print(f"[kkmemo inbox] Added candidate to: {out_path.relative_to(repo_root)}")
+    print(f"[kkmemo inbox] Added candidate to: {out_path.relative_to(repo_root).as_posix()}")
     return 0
 
 
@@ -4405,13 +4514,12 @@ def _check_related_active_conflict(
         return
     safe_q = " OR ".join(f'"{t}"' for t in q_tokens[:10])
     try:
-        conn = sqlite3.connect(str(fts_path))
-        rows = conn.execute(
-            "SELECT path, title_disp FROM docs_fts "
-            "WHERE layer = ? AND status = 'active' AND docs_fts MATCH ? LIMIT 5",
-            (layer, safe_q),
-        ).fetchall()
-        conn.close()
+        with contextlib.closing(sqlite3.connect(str(fts_path))) as conn:
+            rows = conn.execute(
+                "SELECT path, title_disp FROM docs_fts "
+                "WHERE layer = ? AND status = 'active' AND docs_fts MATCH ? LIMIT 5",
+                (layer, safe_q),
+            ).fetchall()
     except Exception:
         return
 
@@ -4608,7 +4716,7 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
         idx_data = build_catalog_and_stats(repo_root)
         compile_hot_context(repo_root, idx_data, now_override=now)
         print(
-            f"[kkmemo remember] Living State ({args.type}) upserted into {target_path.relative_to(repo_root)} "
+            f"[kkmemo remember] Living State ({args.type}) upserted into {target_path.relative_to(repo_root).as_posix()} "
             "(CONTEXT.md & 00-lenses/ recompiled)"
         )
         return 0
@@ -4664,7 +4772,7 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
     is_upgrade = target_path.exists()
     if not is_upgrade:
         _check_related_active_conflict(
-            repo_root, safe_title, layer, str(target_path.relative_to(repo_root))
+            repo_root, safe_title, layer, target_path.relative_to(repo_root).as_posix()
         )
 
     recorded_at_iso = iso_now
@@ -4829,7 +4937,7 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
     compile_hot_context(repo_root, idx_data, now_override=now)
     action_str = f"Self-upgraded ({mode})" if is_upgrade else "Written"
     print(
-        f"[kkmemo remember] {action_str} {layer}/{kind} (scope={eff_final_scope}): {target_path.relative_to(repo_root)} "
+        f"[kkmemo remember] {action_str} {layer}/{kind} (scope={eff_final_scope}): {target_path.relative_to(repo_root).as_posix()} "
         "(CONTEXT.md & 00-lenses/ recompiled)"
     )
     return 0
@@ -5279,7 +5387,7 @@ def cmd_touch(args: argparse.Namespace, repo_root: Path) -> int:
     doc_path.write_text(updated, encoding="utf-8")
     idx_data = build_catalog_and_stats(repo_root)
     compile_hot_context(repo_root, idx_data, now_override=now)
-    print(f"[kkmemo touch] Refreshed timestamp & cleared STALE_REF for {doc_path.relative_to(repo_root)}")
+    print(f"[kkmemo touch] Refreshed timestamp & cleared STALE_REF for {doc_path.relative_to(repo_root).as_posix()}")
     return 0
 
 
@@ -5349,7 +5457,7 @@ def cmd_promote(args: argparse.Namespace, repo_root: Path) -> int:
     )
     rc = cmd_remember(rem_ns, repo_root)
     if rc == 0:
-        rel_c = candidate_path.relative_to(repo_root)
+        rel_c = candidate_path.relative_to(repo_root).as_posix()
         candidate_path.unlink()
         idx_data = build_catalog_and_stats(repo_root)
         compile_hot_context(repo_root, idx_data)
@@ -5397,7 +5505,7 @@ def cmd_supersede(args: argparse.Namespace, repo_root: Path) -> int:
             updates["superseded_by"] = f"superseded_by: {_yaml_dq(safe_by)}"
         raw_updated = _update_frontmatter_keys(raw, updates)
     else:
-        rel_p = str(doc_path.relative_to(repo_root))
+        rel_p = doc_path.relative_to(repo_root).as_posix()
         layer = classify_layer(rel_p)
         inferred_title = extract_first_heading(raw, doc_path.stem)
         fm_lines = [
@@ -5443,7 +5551,7 @@ def cmd_supersede(args: argparse.Namespace, repo_root: Path) -> int:
     doc_path.write_text(raw_updated, encoding="utf-8")
     idx_data = build_catalog_and_stats(repo_root)
     compile_hot_context(repo_root, idx_data, now_override=now)
-    rel_disp = doc_path.relative_to(repo_root)
+    rel_disp = doc_path.relative_to(repo_root).as_posix()
     print(
         f"[kkmemo supersede] Marked {rel_disp} as status={new_status} "
         "(evicted from CONTEXT.md & 00-lenses/, preserved in search catalog)"
@@ -5861,7 +5969,6 @@ def cmd_search(args: argparse.Namespace, repo_root: Path) -> int:
 
     if fts_path.exists():
         try:
-            conn = sqlite3.connect(str(fts_path))
             fts_clauses = [
                 f'"{tok}"*'
                 if (re.fullmatch(r"[^\W_]{2,}", tok) and not _is_cjk_kana_hangul_char(tok[0]))
@@ -5886,8 +5993,8 @@ def cmd_search(args: argparse.Namespace, repo_root: Path) -> int:
                 "bm25(docs_fts, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 12.0, 6.0, 4.0, 2.0) AS rank "
                 f"FROM docs_fts WHERE {' AND '.join(where_parts)} ORDER BY rank LIMIT 100"
             )
-            rows = conn.execute(sql, tuple(params)).fetchall()
-            conn.close()
+            with contextlib.closing(sqlite3.connect(str(fts_path))) as conn:
+                rows = conn.execute(sql, tuple(params)).fetchall()
             fts_ok = True
 
             for (
@@ -6011,7 +6118,7 @@ def cmd_status(repo_root: Path, now_override: Optional[dt.datetime] = None) -> i
     print(f"  kkMemo v{VERSION} Role-Adaptive 4-Zone Memory — Status & Index")
     print("============================================================")
     print(f"  Repository Root : {repo_root}")
-    print(f"  Global Kernel   : {ctx_path.relative_to(repo_root)} | Lenses: {len(lenses)}")
+    print(f"  Global Kernel   : {ctx_path.relative_to(repo_root).as_posix()} | Lenses: {len(lenses)}")
     print(f"  Catalog Index   : 99-system/catalog.jsonl ({stats['total_documents']} docs)")
     print("------------------------------------------------------------")
     print(f"  01-state/     (Living State)  : {stats['counts_by_layer'].get('STATE', 0)}")
@@ -6614,7 +6721,7 @@ def cmd_log_session(args: argparse.Namespace, repo_root: Path) -> int:
                 pass
         out_path = cand_out
 
-    rel_path = str(out_path.relative_to(repo_root))
+    rel_path = out_path.relative_to(repo_root).as_posix()
 
     created_at_iso = str(getattr(args, "created_at", None) or iso_now)
     is_existing = out_path.exists()
@@ -6981,7 +7088,7 @@ def _harvest_t3_sqlite_threads(
     harvested = 0
     skipped = 0
     seen_provider_sids: set = set()
-    db_uri = f"file:{urllib.parse.quote(str(db_path.resolve()))}?mode=ro"
+    db_uri = f"{db_path.resolve().as_uri()}?mode=ro"
     try:
         conn = sqlite3.connect(db_uri, uri=True, timeout=1.0)
     except sqlite3.Error:
@@ -7507,14 +7614,7 @@ Below is the baseline memory exported from my previous AI. Please read `{onboard
 
 ### 4. Native Stdio MCP Server (12 Tools)
 ```json
-{{
-  "mcpServers": {{
-    "kkmemo": {{
-      "command": "{kkmemo_path}",
-      "args": ["mcp"]
-    }}
-  }}
-}}
+{json.dumps({"mcpServers": {"kkmemo": _build_mcp_server_entry(vault_parent, Path(kkmemo_path))}}, ensure_ascii=False, indent=2)}
 ```
 
 ---
@@ -7621,14 +7721,7 @@ mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Doc
 
 ### 4. MCP Server 配置（12 工具标准库 Stdio 模式）
 ```json
-{{
-  "mcpServers": {{
-    "kkmemo": {{
-      "command": "{kkmemo_path}",
-      "args": ["mcp"]
-    }}
-  }}
-}}
+{json.dumps({"mcpServers": {"kkmemo": _build_mcp_server_entry(vault_parent, Path(kkmemo_path))}}, ensure_ascii=False, indent=2)}
 ```
 
 ---
@@ -7809,7 +7902,33 @@ def _render_cursor_mdc(
     )
 
 
-def _merge_cursor_mcp_config(mcp_json_path: Path, kkmemo_bin: Path) -> None:
+def _build_mcp_server_entry(
+    repo_root: Path, kkmemo_bin: Path, is_windows: Optional[bool] = None
+) -> Dict[str, Any]:
+    """Build OS-native MCP server entry (`python.exe` directly on Windows to avoid WinError 193; `kkmemo` wrapper on POSIX)."""
+    win = (os.name == "nt") if is_windows is None else bool(is_windows)
+    if win:
+        return {
+            "command": sys.executable,
+            "args": [
+                str((repo_root / "99-system" / "scripts" / "kkmemo_cli.py").resolve()),
+                "--repo-root",
+                str(repo_root),
+                "mcp",
+            ],
+        }
+    return {
+        "command": str(kkmemo_bin),
+        "args": ["mcp"],
+    }
+
+
+def _merge_cursor_mcp_config(
+    mcp_json_path: Path,
+    kkmemo_bin: Path,
+    repo_root: Optional[Path] = None,
+    is_windows: Optional[bool] = None,
+) -> None:
     """Non-destructively merge `kkmemo` into `~/.cursor/mcp.json`, preserving existing servers."""
     mcp_json_path.parent.mkdir(parents=True, exist_ok=True)
     data: Dict[str, Any] = {}
@@ -7830,11 +7949,9 @@ def _merge_cursor_mcp_config(mcp_json_path: Path, kkmemo_bin: Path) -> None:
         servers = {}
         data["mcpServers"] = servers
 
+    eff_root = repo_root if repo_root is not None else kkmemo_bin.parent
     servers.pop("kkai-memory", None)
-    servers["kkmemo"] = {
-        "command": str(kkmemo_bin),
-        "args": ["mcp"],
-    }
+    servers["kkmemo"] = _build_mcp_server_entry(eff_root, kkmemo_bin, is_windows=is_windows)
     mcp_json_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
@@ -7931,6 +8048,19 @@ def _upsert_marked_block(file_path: Path, block_body: str) -> None:
     file_path.write_text(updated, encoding="utf-8")
 
 
+def _normalize_lf_script(script_path: Path) -> None:
+    """Normalize a POSIX shell wrapper to LF (`\\n`) bytes and `0o755` mode so `core.autocrlf=true` checkouts never fail with `bash\\r`."""
+    if script_path.is_file() and not script_path.is_symlink():
+        try:
+            raw_b = script_path.read_bytes()
+            lf_b = raw_b.replace(b"\r\n", b"\n")
+            if lf_b != raw_b:
+                script_path.write_bytes(lf_b)
+            script_path.chmod(0o755)
+        except OSError:
+            pass
+
+
 def _install_pre_commit_hook(repo_root: Path) -> Optional[Path]:
     git_dir = repo_root / ".git"
     if not git_dir.is_dir():
@@ -7943,9 +8073,21 @@ def _install_pre_commit_hook(repo_root: Path) -> Optional[Path]:
         "# kkMemo Zero-Secret Pre-Commit Hook (auto-installed by ./kkmemo install)\n"
         "set -euo pipefail\n"
         'REPO_ROOT="$(git rev-parse --show-toplevel)"\n'
+        'CLI_PY="${REPO_ROOT}/99-system/scripts/kkmemo_cli.py"\n'
+        'if [ -f "${CLI_PY}" ]; then\n'
+        '  for py_cand in python3 python; do\n'
+        '    if command -v "$py_cand" >/dev/null 2>&1 && "$py_cand" -c "import sys" >/dev/null 2>&1; then\n'
+        '      exec "$py_cand" "${CLI_PY}" --repo-root "${REPO_ROOT}" redact --check "${REPO_ROOT}"\n'
+        '    fi\n'
+        '  done\n'
+        '  if command -v py >/dev/null 2>&1 && py -3 -c "import sys" >/dev/null 2>&1; then\n'
+        '    exec py -3 "${CLI_PY}" --repo-root "${REPO_ROOT}" redact --check "${REPO_ROOT}"\n'
+        '  fi\n'
+        'fi\n'
         'CLI_BIN="${REPO_ROOT}/kkmemo"\n'
-        '[ -x "${CLI_BIN}" ] || CLI_BIN="${REPO_ROOT}/kkai"\n'
-        'exec "${CLI_BIN}" redact --check "${REPO_ROOT}"\n'
+        '[ -f "${CLI_BIN}" ] || CLI_BIN="${REPO_ROOT}/kkai"\n'
+        '[ -f "${CLI_BIN}" ] || exit 0\n'
+        'exec bash "${CLI_BIN}" redact --check "${REPO_ROOT}"\n'
     )
     if hook_path.exists() and not hook_path.is_symlink():
         try:
@@ -7954,7 +8096,7 @@ def _install_pre_commit_hook(repo_root: Path) -> Optional[Path]:
                 (hooks_dir / "pre-commit.user.bak").write_text(old_h, encoding="utf-8")
         except OSError:
             pass
-    hook_path.write_text(hook_script, encoding="utf-8")
+    hook_path.write_bytes(hook_script.encode("utf-8"))
     hook_path.chmod(0o755)
     return hook_path
 
@@ -7985,10 +8127,11 @@ def cmd_hook_repo(args: argparse.Namespace, repo_root: Path) -> int:
     hooks_dir.mkdir(parents=True, exist_ok=True)
     hook_path = hooks_dir / "post-commit"
 
+    _normalize_lf_script(repo_root / "kkmemo")
     kkmemo_bin = (repo_root / "kkmemo").resolve()
     source_name = getattr(args, "source", None) or "git-hook"
-    q_bin = shlex.quote(str(kkmemo_bin))
-    q_cwd = shlex.quote(str(target_repo))
+    q_bin = shlex.quote(kkmemo_bin.as_posix() if os.name == "nt" else str(kkmemo_bin))
+    q_cwd = shlex.quote(target_repo.as_posix() if os.name == "nt" else str(target_repo))
     q_src = shlex.quote(str(source_name))
     snippet = (
         "# >>> kkMemo Passive Pulse >>>\n"
@@ -8006,7 +8149,7 @@ def cmd_hook_repo(args: argparse.Namespace, repo_root: Path) -> int:
     else:
         updated = "#!/usr/bin/env bash\n" + snippet
 
-    hook_path.write_text(updated, encoding="utf-8")
+    hook_path.write_bytes(updated.replace("\r\n", "\n").encode("utf-8"))
     hook_path.chmod(0o755)
     print(f"[kkmemo hook-repo] Installed non-blocking post-commit pulse hook at: {hook_path}")
     return 0
@@ -8072,12 +8215,33 @@ def _apply_en_vault_templates(
     return copied
 
 
+def _resolve_install_cli_bin(actual_root: Path, is_windows: Optional[bool] = None) -> Path:
+    win = (os.name == "nt") if is_windows is None else bool(is_windows)
+    if win and (actual_root / "kkmemo.cmd").exists():
+        return actual_root / "kkmemo.cmd"
+    kkmemo_bin = actual_root / "kkmemo"
+    if not kkmemo_bin.exists() and (actual_root / "kkai").exists():
+        return actual_root / "kkai"
+    return kkmemo_bin
+
+
+def _resolve_shell_rc_target(home_dir: Path, is_windows: Optional[bool] = None) -> Optional[Path]:
+    win = (os.name == "nt") if is_windows is None else bool(is_windows)
+    if win:
+        if (home_dir / ".bashrc").exists():
+            return home_dir / ".bashrc"
+        return None
+    if sys.platform == "darwin" or (home_dir / ".zshrc").exists():
+        return home_dir / ".zshrc"
+    return home_dir / ".bashrc"
+
+
 def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
     raw_home_arg = getattr(args, "home_dir", None)
     explicit_home = bool(raw_home_arg)
     home_dir = Path(raw_home_arg or Path.home()).expanduser().resolve()
     actual_root = repo_root.resolve()
-    kkmemo_bin = actual_root / "kkmemo"
+    kkmemo_bin = _resolve_install_cli_bin(actual_root)
     context_md = actual_root / "CONTEXT.md"
     agents_md = actual_root / "AGENTS.md"
     steward_md = actual_root / "00-lenses" / "steward.md"
@@ -8148,16 +8312,14 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
     if tz_arg and tz_arg.lower() != "auto":
         if tz_arg.upper() == "UTC":
             cfg["timezone"] = "UTC"
+        elif _resolve_iana_tz(tz_arg) is not None:
+            cfg["timezone"] = tz_arg
         else:
-            try:
-                ZoneInfo(tz_arg)
-                cfg["timezone"] = tz_arg
-            except Exception:
-                print(
-                    f"[kkmemo install] Warning: unrecognized timezone {tz_arg!r}; falling back to auto-detected timezone.",
-                    file=sys.stderr,
-                )
-                cfg["timezone"] = _detect_system_timezone()
+            print(
+                f"[kkmemo install] Warning: unrecognized timezone {tz_arg!r}; falling back to auto-detected timezone.",
+                file=sys.stderr,
+            )
+            cfg["timezone"] = _detect_system_timezone()
     elif (
         str(cfg.get("timezone") or "").strip().lower() in ("", "auto")
         or not had_owner
@@ -8226,6 +8388,8 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
             encoding="utf-8",
         )
 
+    _normalize_lf_script(actual_root / "kkmemo")
+    _normalize_lf_script(actual_root / "kkai")
     hook_path = _install_pre_commit_hook(actual_root)
 
     if (actual_root / ".git").exists():
@@ -8304,29 +8468,29 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         print("  📌 Next: Persist the snippet above into your permanent agent instructions and run `./kkmemo sync --push`.")
         return 0
 
-    shell_rc = (
-        home_dir / ".zshrc"
-        if (sys.platform == "darwin" or (home_dir / ".zshrc").exists())
-        else home_dir / ".bashrc"
-    )
-    if not kkmemo_bin.exists() and (actual_root / "kkai").exists():
-        kkmemo_bin = actual_root / "kkai"
-    q_root = shlex.quote(str(actual_root))
-    q_bin = shlex.quote(str(kkmemo_bin))
-    shell_lines = [
-        f"export KKMEMO_HOME={q_root}",
-        f"alias kkmemo={q_bin}",
-        f'kkmemo-hook-repo() {{ {q_bin} hook-repo "${{1:-.}}"; }}',
-    ]
-    if (actual_root / "kkai").exists():
-        q_legacy = shlex.quote(str((actual_root / "kkai").resolve()))
-        shell_lines.extend([
-            f"export KKAI_HOME={q_root}",
-            f"alias kkai={q_legacy}",
-            f'kkai-hook-repo() {{ {q_legacy} hook-repo "${{1:-.}}"; }}',
-        ])
-    shell_block = "\n".join(shell_lines)
-    _upsert_marked_block(shell_rc, shell_block)
+    shell_rc = _resolve_shell_rc_target(home_dir)
+    kkmemo_bin = _resolve_install_cli_bin(actual_root)
+    if shell_rc is not None:
+        posix_bin = actual_root / "kkmemo"
+        if not posix_bin.exists() and (actual_root / "kkai").exists():
+            posix_bin = actual_root / "kkai"
+        q_root = shlex.quote(actual_root.as_posix() if os.name == "nt" else str(actual_root))
+        q_bin = shlex.quote(posix_bin.as_posix() if os.name == "nt" else str(kkmemo_bin))
+        shell_lines = [
+            f"export KKMEMO_HOME={q_root}",
+            f"alias kkmemo={q_bin}",
+            f'kkmemo-hook-repo() {{ {q_bin} hook-repo "${{1:-.}}"; }}',
+        ]
+        if (actual_root / "kkai").exists():
+            leg_p = (actual_root / "kkai").resolve()
+            q_legacy = shlex.quote(leg_p.as_posix() if os.name == "nt" else str(leg_p))
+            shell_lines.extend([
+                f"export KKAI_HOME={q_root}",
+                f"alias kkai={q_legacy}",
+                f'kkai-hook-repo() {{ {q_legacy} hook-repo "${{1:-.}}"; }}',
+            ])
+        shell_block = "\n".join(shell_lines)
+        _upsert_marked_block(shell_rc, shell_block)
 
     codex_detected = (home_dir / ".codex").exists() or (not explicit_home and bool(shutil.which("codex")))
     claude_detected = (home_dir / ".claude").exists() or (not explicit_home and bool(shutil.which("claude")))
@@ -8369,7 +8533,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
             encoding="utf-8",
         )
         cursor_mcp = home_dir / ".cursor" / "mcp.json"
-        _merge_cursor_mcp_config(cursor_mcp, kkmemo_bin)
+        _merge_cursor_mcp_config(cursor_mcp, kkmemo_bin, repo_root=actual_root)
 
     def _write_agy_plugin_bundle(target_plugin_dir: Path) -> None:
         (target_plugin_dir / "rules").mkdir(parents=True, exist_ok=True)
@@ -8417,10 +8581,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
             json.dumps(
                 {
                     "mcpServers": {
-                        "kkmemo": {
-                            "command": str(kkmemo_bin),
-                            "args": ["mcp"],
-                        }
+                        "kkmemo": _build_mcp_server_entry(actual_root, kkmemo_bin),
                     }
                 },
                 ensure_ascii=False,
@@ -8554,7 +8715,10 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
     print(f"  Active kkMemo Path : {actual_root}")
     print(f"  Owner Language   : {preferred_lang}")
     print(f"  Owner Timezone   : {cfg.get('timezone', DEFAULT_TIMEZONE)}")
-    print(f"  Shell Config     : {shell_rc} (KKMEMO_HOME, alias kkmemo, kkmemo-hook-repo)")
+    if shell_rc is not None:
+        print(f"  Shell Config     : {shell_rc} (KKMEMO_HOME, alias kkmemo, kkmemo-hook-repo)")
+    else:
+        print(f"  Shell Config     : Windows native CLI ({kkmemo_bin}; skipped ~/.bashrc — PowerShell/CMD ready)")
     if codex_agents:
         print(f"  Codex CLI Hook   : {codex_agents}")
     if claude_md:
@@ -8634,14 +8798,14 @@ def cmd_upgrade_engine(args: argparse.Namespace, repo_root: Path) -> int:
     copied: List[str] = []
 
     if target_ui == "en" and (src_root / "99-system" / "templates" / "en").is_dir():
-        for rel in ("kkmemo", ".gitignore"):
+        for rel in ("kkmemo", "kkmemo.cmd", ".gitignore"):
             s_file = src_root / rel
             if s_file.is_file() and not s_file.is_symlink():
                 d_file = repo_root / rel
                 d_file.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(s_file, d_file, follow_symlinks=False)
                 if rel == "kkmemo":
-                    d_file.chmod(0o755)
+                    _normalize_lf_script(d_file)
                 copied.append(rel)
         copied.extend(
             _apply_en_vault_templates(
@@ -8651,6 +8815,7 @@ def cmd_upgrade_engine(args: argparse.Namespace, repo_root: Path) -> int:
     else:
         file_whitelist = [
             "kkmemo",
+            "kkmemo.cmd",
             "99-system/ONBOARDING.md",
             "AGENTS.md",
             "CLAUDE.md",
@@ -8664,7 +8829,7 @@ def cmd_upgrade_engine(args: argparse.Namespace, repo_root: Path) -> int:
                 d_file.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(s_file, d_file, follow_symlinks=False)
                 if rel == "kkmemo":
-                    d_file.chmod(0o755)
+                    _normalize_lf_script(d_file)
                 copied.append(rel)
 
     tpl_src = src_root / "99-system" / "templates"
@@ -8680,13 +8845,15 @@ def cmd_upgrade_engine(args: argparse.Namespace, repo_root: Path) -> int:
                 d_p = tpl_dst / rel_sub / fname
                 d_p.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(s_p, d_p, follow_symlinks=False)
-                copied.append(str(Path("99-system/templates") / rel_sub / fname))
+                copied.append((Path("99-system/templates") / rel_sub / fname).as_posix())
 
     wf_src = src_root / ".github" / "workflows"
     if wf_src.is_dir() and not wf_src.is_symlink():
         wf_dst = repo_root / ".github" / "workflows"
         wf_dst.mkdir(parents=True, exist_ok=True)
         for wf_f in sorted(wf_src.glob("*.yml")):
+            if wf_f.name == "ci.yml":
+                continue
             if wf_f.is_file() and not wf_f.is_symlink():
                 shutil.copy2(wf_f, wf_dst / wf_f.name, follow_symlinks=False)
                 copied.append(f".github/workflows/{wf_f.name}")
@@ -8707,7 +8874,7 @@ def cmd_upgrade_engine(args: argparse.Namespace, repo_root: Path) -> int:
                     d_doc = docs_dst / rel_sub / fname
                     d_doc.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(s_doc, d_doc, follow_symlinks=False)
-                    copied.append(str(Path("docs") / rel_sub / fname))
+                    copied.append((Path("docs") / rel_sub / fname).as_posix())
 
     scripts_src = src_root / "99-system" / "scripts"
     scripts_dst = repo_root / "99-system" / "scripts"
@@ -8724,7 +8891,7 @@ def cmd_upgrade_engine(args: argparse.Namespace, repo_root: Path) -> int:
                 d_p = scripts_dst / rel_sub / fname
                 d_p.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(s_p, d_p, follow_symlinks=False)
-                copied.append(str(Path("99-system/scripts") / rel_sub / fname))
+                copied.append((Path("99-system/scripts") / rel_sub / fname).as_posix())
 
     # Clean legacy workflow & ephemeral cache files when upgrading older KKAI private vaults
     old_wf = repo_root / ".github" / "workflows" / "kkai-auto-compile.yml"
@@ -8743,7 +8910,7 @@ def cmd_upgrade_engine(args: argparse.Namespace, repo_root: Path) -> int:
     legacy_bin = repo_root / "kkai"
     if legacy_bin.exists() and not legacy_bin.is_symlink():
         shutil.copy2(repo_root / "kkmemo", legacy_bin, follow_symlinks=False)
-        legacy_bin.chmod(0o755)
+        _normalize_lf_script(legacy_bin)
         copied.append("kkai (legacy compatibility alias)")
         legacy_py = scripts_dst / "kkai_cli.py"
         if legacy_py.exists() and not legacy_py.is_symlink():
@@ -8800,9 +8967,15 @@ def cmd_upgrade_engine(args: argparse.Namespace, repo_root: Path) -> int:
         except Exception:
             pass
 
-    kkmemo_bin = repo_root / "kkmemo"
-    if kkmemo_bin.exists():
-        subprocess.run([str(kkmemo_bin), "compile"], cwd=repo_root, check=True)
+    upgraded_cli = repo_root / "99-system" / "scripts" / "kkmemo_cli.py"
+    if upgraded_cli.is_file() and not upgraded_cli.is_symlink():
+        subprocess.run(
+            [sys.executable, str(upgraded_cli), "--repo-root", str(repo_root), "compile"],
+            cwd=repo_root,
+            check=True,
+        )
+    elif (repo_root / "kkmemo").exists() and os.name != "nt":
+        subprocess.run([str(repo_root / "kkmemo"), "compile"], cwd=repo_root, check=True)
     else:
         idx_data = build_catalog_and_stats(repo_root)
         compile_hot_context(repo_root, idx_data)
@@ -8825,7 +8998,7 @@ def _git_show_stage(repo_root: Path, stage: int, rel_path: str) -> str:
         capture_output=True,
         check=False,
     )
-    return res.stdout.decode("utf-8", errors="replace") if res.returncode == 0 else ""
+    return res.stdout.decode("utf-8", errors="replace").replace("\r\n", "\n") if res.returncode == 0 else ""
 
 
 def _parse_handoff_parts(text: str) -> Tuple[List[Tuple[str, str]], List[Tuple[str, str]], List[str]]:
@@ -9460,7 +9633,7 @@ def _resolve_rebase_conflicts(repo_root: Path, git_env: Dict[str, str], target_b
             text=True,
             check=False,
         ).stdout.splitlines()
-        conflicted = [f.strip() for f in unmerged if f.strip()]
+        conflicted = [f.strip().replace("\\", "/") for f in unmerged if f.strip()]
 
         if not conflicted:
             cont = subprocess.run(
@@ -9506,7 +9679,7 @@ def _resolve_rebase_conflicts(repo_root: Path, git_env: Dict[str, str], target_b
                     inbox_dir.mkdir(parents=True, exist_ok=True)
                     c_path = inbox_dir / f"conflict-{ts_tag}-handoff.md"
                     c_path.write_text(local_txt, encoding="utf-8")
-                    _git_add_safe(repo_root, [str(c_path.relative_to(repo_root))])
+                    _git_add_safe(repo_root, [c_path.relative_to(repo_root).as_posix()])
             elif rel_p == "01-state/automations.md" and upstream_txt and local_txt:
                 merged_txt, had_conflict = _merge_automations_three_way(base_txt, upstream_txt, local_txt)
                 fpath.parent.mkdir(parents=True, exist_ok=True)
@@ -9516,7 +9689,7 @@ def _resolve_rebase_conflicts(repo_root: Path, git_env: Dict[str, str], target_b
                     inbox_dir.mkdir(parents=True, exist_ok=True)
                     c_path = inbox_dir / f"conflict-{ts_tag}-automations.md"
                     c_path.write_text(local_txt, encoding="utf-8")
-                    _git_add_safe(repo_root, [str(c_path.relative_to(repo_root))])
+                    _git_add_safe(repo_root, [c_path.relative_to(repo_root).as_posix()])
             elif rel_p in ("01-state/profile.md", "01-state/entities.md") and upstream_txt and local_txt:
                 hint = "entity" if rel_p.endswith("entities.md") else "preference"
                 merged_txt, had_conflict = _merge_singleton_three_way(base_txt, upstream_txt, local_txt, hint)
@@ -9527,7 +9700,7 @@ def _resolve_rebase_conflicts(repo_root: Path, git_env: Dict[str, str], target_b
                     inbox_dir.mkdir(parents=True, exist_ok=True)
                     c_path = inbox_dir / f"conflict-{ts_tag}-{Path(rel_p).name}"
                     c_path.write_text(local_txt, encoding="utf-8")
-                    _git_add_safe(repo_root, [str(c_path.relative_to(repo_root))])
+                    _git_add_safe(repo_root, [c_path.relative_to(repo_root).as_posix()])
             elif rel_p.startswith("01-state/projects/") and rel_p.endswith(".md") and upstream_txt and local_txt:
                 merged_txt, had_conflict = _merge_project_three_way(base_txt, upstream_txt, local_txt)
                 fpath.parent.mkdir(parents=True, exist_ok=True)
@@ -9537,7 +9710,7 @@ def _resolve_rebase_conflicts(repo_root: Path, git_env: Dict[str, str], target_b
                     inbox_dir.mkdir(parents=True, exist_ok=True)
                     c_path = inbox_dir / f"conflict-{ts_tag}-{Path(rel_p).name}"
                     c_path.write_text(local_txt, encoding="utf-8")
-                    _git_add_safe(repo_root, [str(c_path.relative_to(repo_root))])
+                    _git_add_safe(repo_root, [c_path.relative_to(repo_root).as_posix()])
             elif rel_p.startswith("03-episodes/") and rel_p.endswith(".md") and upstream_txt and local_txt:
                 u_ep_meta, _ = parse_frontmatter(upstream_txt[:1200])
                 l_ep_meta, _ = parse_frontmatter(local_txt[:1200])
@@ -9553,7 +9726,7 @@ def _resolve_rebase_conflicts(repo_root: Path, git_env: Dict[str, str], target_b
                         alt_h = hashlib.sha256(local_txt.encode("utf-8")).hexdigest()[:6]
                         alt_p = fpath.with_name(f"{fpath.stem}-{alt_h}.md")
                         alt_p.write_text(local_txt, encoding="utf-8")
-                        _git_add_safe(repo_root, [str(alt_p.relative_to(repo_root))])
+                        _git_add_safe(repo_root, [alt_p.relative_to(repo_root).as_posix()])
             else:
                 if upstream_txt:
                     subprocess.run(["git", "checkout", "--ours", "--", rel_p], cwd=repo_root, check=False)
@@ -9564,9 +9737,9 @@ def _resolve_rebase_conflicts(repo_root: Path, git_env: Dict[str, str], target_b
                     inbox_dir.mkdir(parents=True, exist_ok=True)
                     c_path = inbox_dir / f"conflict-{ts_tag}-{Path(rel_p).name}"
                     c_path.write_text(local_txt, encoding="utf-8")
-                    _git_add_safe(repo_root, [str(c_path.relative_to(repo_root))])
+                    _git_add_safe(repo_root, [c_path.relative_to(repo_root).as_posix()])
                     print(
-                        f"[kkmemo sync] Conflict on {rel_p}: preserved upstream & saved local copy to {c_path.relative_to(repo_root)}"
+                        f"[kkmemo sync] Conflict on {rel_p}: preserved upstream & saved local copy to {c_path.relative_to(repo_root).as_posix()}"
                     )
 
         cont2 = subprocess.run(
@@ -10019,7 +10192,7 @@ def _mcp_write_message(out_buf: Any, msg: Dict[str, Any], framing: str) -> None:
 
 
 def _with_repo_lock(repo_root: Path, fn: Any) -> Any:
-    """Acquire re-entrant cross-process POSIX file lock (`99-system/.kkmemo.lock`) for mutating CLI & MCP operations."""
+    """Acquire re-entrant cross-process POSIX/Windows file lock (`99-system/.kkmemo.lock`) for mutating CLI & MCP operations."""
     if os.environ.get("KKMEMO_LOCK_HELD") == str(repo_root):
         return fn()
     lock_file = repo_root / "99-system" / ".kkmemo.lock"
@@ -10053,7 +10226,41 @@ def _with_repo_lock(repo_root: Path, fn: Any) -> Any:
                 if acquired:
                     fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
     except ImportError:
-        return fn()
+        try:
+            import msvcrt
+            import time
+        except ImportError:
+            return fn()
+
+        with open(lock_file, "a+b") as lf:
+            _chmod_private(lock_file)
+            deadline = time.monotonic() + 30.0
+            acquired = False
+            while time.monotonic() < deadline:
+                try:
+                    lf.seek(0)
+                    msvcrt.locking(lf.fileno(), msvcrt.LK_NBLCK, 1)
+                    acquired = True
+                    break
+                except OSError:
+                    time.sleep(0.05)
+            if not acquired:
+                print("[kkmemo lock] Warning: lock wait timed out (30s); proceeding safely.", file=sys.stderr)
+            prev_held = os.environ.get("KKMEMO_LOCK_HELD")
+            os.environ["KKMEMO_LOCK_HELD"] = str(repo_root)
+            try:
+                return fn()
+            finally:
+                if prev_held is None:
+                    os.environ.pop("KKMEMO_LOCK_HELD", None)
+                else:
+                    os.environ["KKMEMO_LOCK_HELD"] = prev_held
+                if acquired:
+                    try:
+                        lf.seek(0)
+                        msvcrt.locking(lf.fileno(), msvcrt.LK_UNLCK, 1)
+                    except OSError:
+                        pass
 
 
 def _mcp_dispatch_tool(name: str, t_args: Dict[str, Any], repo_root: Path) -> Tuple[int, str]:
