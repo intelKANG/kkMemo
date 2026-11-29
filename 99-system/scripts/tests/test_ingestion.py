@@ -2710,7 +2710,11 @@ class TestkkMemoMemoryHub(unittest.TestCase):
         import re
 
         oss_root = Path(__file__).resolve().parents[3]
-        self.assertEqual(kkai_cli.VERSION, "1.4.1")
+        self.assertRegex(kkai_cli.VERSION, r"^\d+\.\d+\.\d+$")
+        self.assertIn(
+            f"release-v{kkai_cli.VERSION}-blue",
+            (oss_root / "README.md").read_text(encoding="utf-8"),
+        )
 
         # 1. Read-only `install --probe` JSON + `_infer_preferred_language` (zh-CN, ja, ko, zh-TW, empty explicit_home -> en)
         ro_probe_vault = self.tmp_dir / "ro_probe_vault"
@@ -2730,7 +2734,7 @@ class TestkkMemoMemoryHub(unittest.TestCase):
         # `--probe` must be 100% read-only: creates ZERO files/folders (no .kkmemo.lock, no 99-system/config.json)
         self.assertEqual(list(ro_probe_vault.iterdir()), [])
         probe_empty = json.loads(probe_buf.getvalue())
-        self.assertEqual(probe_empty["version"], "1.4.1")
+        self.assertEqual(probe_empty["version"], kkai_cli.VERSION)
         self.assertEqual(probe_empty["os_platform"], sys.platform)
         self.assertEqual(probe_empty["detected_clients"], [])
         self.assertEqual(probe_empty["harvestable_clients"], [])

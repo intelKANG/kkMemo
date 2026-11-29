@@ -1,6 +1,6 @@
 # kkMemo — Unified Cross-AI Memory Hub
 
-[![Release](https://img.shields.io/badge/release-v1.4.1-blue)](https://github.com/intelKANG/kkMemo/releases) ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-4A5568) ![Python](https://img.shields.io/badge/python-3.9%2B%20%7C%20zero--deps-3776AB) ![MCP](https://img.shields.io/badge/MCP-12%20native%20tools-00A67E) ![i18n](https://img.shields.io/badge/i18n-EN%20%7C%20%E4%B8%AD%E6%96%87%20%7C%20JA%20%7C%20KO%20%7C%20Any-6F42C1) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
+[![Release](https://img.shields.io/badge/release-v1.4.2-blue)](https://github.com/intelKANG/kkMemo/releases) ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-4A5568) ![Python](https://img.shields.io/badge/python-3.9%2B%20%7C%20zero--deps-3776AB) ![MCP](https://img.shields.io/badge/MCP-12%20native%20tools-00A67E) ![i18n](https://img.shields.io/badge/i18n-EN%20%7C%20%E4%B8%AD%E6%96%87%20%7C%20JA%20%7C%20KO%20%7C%20Any-6F42C1) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
 
 **English** | [简体中文](./README.zh-CN.md)
 
@@ -21,26 +21,28 @@ Context discussed in Chat AI apps (mobile, web & desktop chat apps) gets lost wh
 
 ## 2. Key Features
 
-- **Cross-Tool & Multi-PC Sync** — Shares live state across AI apps and PCs with selective local wiring.
-- **Hot + Cold Tiers Save Tokens** — Loads compact summaries per session while keeping full chats unloaded on disk.
-- **100% Private & Secret-Scrubbed** — Plain Markdown in your private GitHub repo; scrubs 25+ secret types pre-commit.
-- **Automatic Capture & Safe Upgrades** — Saves progress in chat, folds inactive work, and upgrades without touching data.
+- **Cross-Tool & Multi-PC Continuity** — Syncs progress and preferences across Desktop AI, Chat AI apps, and multiple PCs with selective local wiring.
+- **Hot + Cold Tiers Save Tokens** — Loads a compact ~50–180 line summary per session while keeping full chats unloaded on disk until searched.
+- **Self-Growing Topics & Vacation Safety** — Spawns new topic views automatically at 3 entries, turns corrections into guides, and folds idle work without dropping active projects over breaks.
+- **Live State First, Zero Stale Recall** — Updates settings in place and down-ranks retired notes so search prioritizes current configs over outdated chats.
+- **100% Private & Secret-Scrubbed** — Plain Markdown in your private GitHub repo; scrubs 25+ secret types pre-commit and quarantines untrusted external inputs.
 
 | Dimension | **kkMemo** | Manual Markdown | Cloud / Vector DB | Single-Tool Rules |
 | :--- | :--- | :--- | :--- | :--- |
 | **Cost & Ownership** | Free; your private GitHub repo | Free; manual local files | Paid cloud or DB server | Free; locked in one app |
 | **Cross-Tool & Multi-PC Sync** | Safe locking & field-level merge | Multi-PC edits cause Git conflicts | Cloud-only; no local Git undo | No cross-tool or PC sync |
 | **Long-Term Context Cost** | Compact hot summaries; on-demand chats | Files grow and bloat prompts | Pulls in outdated old settings | Full rules reload every chat |
-| **Capture & Recall** | Auto-saves updates & selected chats | Manual paste; closing loses context | Summaries drop exact config values | No project state or search |
+| **Capture & Recall** | Auto-captures updates; ranks live state first | Manual paste; closing loses context | Summaries drop exact config values | No project state or search |
 | **Secret & Input Safety** | Scrubs 25+ secrets; quarantines external | Easy to commit plaintext keys | Rarely scrubs secrets before upload | No secret scrubbing or quarantine |
 
 ## 3. More Capabilities
 
-- **Auto-Focus by Folder** — Opening mapped code repos loads active project settings, linked services, and handoffs.
-- **Dual Chat AI Paths** — Connects via official GitHub connectors or falls back to a two-way Notion bridge.
-- **Optional 24/7 Assistants** — Connects `OpenClaw` or `Muse` while preserving persona files, cron locks, and quiet mode.
-- **Original-Language Import & Search** — Preserves original chat languages with cross-language (`CN <-> EN`) and Simplified/Traditional search.
-- **12-Tool MCP & Undo** — Zero-dependency engine includes Stdio MCP, Git commit hooks, and one-step `undo`.
+- **Role- & Folder-Tailored Views** — Auto-focuses mapped project folders on open and compiles tailored summaries for coding, chat advisors, and cron checks.
+- **Shared Config Change Alerts** — Updating a shared server IP or port automatically flags dependent project files and guides for review.
+- **Subagent Guard & Field-Level Merge** — Keeps parallel subagents read-only so only the main session writes, and merges multi-PC offline edits field by field.
+- **Silent Git Commit Tracking** — Optional lightweight repo hook records project commit progress in the background whenever you run `git commit`.
+- **Chat AI Bridges & Polite 24/7 Bots** — Connects Chat AI via GitHub connectors or Notion bridge; `OpenClaw`/`Muse` keep native personas with a 2-reminder cap.
+- **Safe Upgrades, Cross-Language Search & Undo** — Upgrades never touch personal data; Obsidian-ready Markdown with one-step `undo` and `CN <-> EN` / Simplified-Traditional search.
 
 ## 4. Setup & Everyday Workflow
 
