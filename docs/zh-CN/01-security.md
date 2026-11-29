@@ -2,7 +2,7 @@
 
 [English](../01-security.md) | **简体中文**
 
-← 返回总览：[README.zh-CN.md](../../README.zh-CN.md) · 相关文档：[四分区存储与视图裁剪](./02-architecture.md) · [无损升级与二次开发接口](./05-upgrade-and-dev.md)
+← 返回总览：[README.zh-CN.md](../../README.zh-CN.md) · 相关文档：[四目录存储与视图裁剪](./02-architecture.md) · [无损升级与二次开发接口](./05-upgrade-and-dev.md)
 
 本文说明 `kkMemo` 如何防止明文密钥进入 Git 提交历史、隔离未经核实的外部不可信内容，以及收敛本地文件与云端仓库的读写权限边界。
 
@@ -21,7 +21,7 @@
 
 ## 2. 提交前强制拦截与敏感凭据扫描（`redact.py`）
 
-零外部依赖的脱敏扫描器 [`99-system/scripts/redact.py`](../../99-system/scripts/redact.py)（位于 `99-system/` 引擎与运行时目录内）在写入、本地提交与云端重编三个阶段执行拦截：
+零外部依赖的脱敏扫描器 [`99-system/scripts/redact.py`](../../99-system/scripts/redact.py) 在写入、本地提交与云端重编三个阶段执行拦截：
 
 1. **写入时即时清洗**：保存记忆（`./kkmemo remember`）、更新项目或设备的键值参数（`slot`）、暂存草稿（`inbox add`）及归档历史对话（`log-session`、`harvest`）时，都会自动扫描标题、正文与参数值，将敏感内容替换为 `[REDACTED:<RULE>]` 并在元数据中记录脱敏次数。
 2. **本地 Git `pre-commit` 门禁**：运行 `./kkmemo install` 时自动部署 `.git/hooks/pre-commit`（若已有自定义钩子则备份为 `pre-commit.user.bak`），在每次 `git commit` 前执行 `./kkmemo redact --check`。一旦检出未脱敏凭据，立即返回非零状态码阻断提交。
@@ -66,8 +66,8 @@
 ./kkmemo remember --type insight --title "第三方接口限流说明" --content "..." --untrusted
 ```
 
-- **禁止直写主记忆区**：带 `--untrusted` 的条目不会直接写入 `01-state/`（现行个人画像与项目状态区）或 `02-playbooks/`（可复用任务手册与决策区），而是统一隔离至 `04-inbox/`（待审草稿与安全隔离区），自动标记 `confidence: low` 与 `untrusted-external` 标签（在 `./kkmemo inbox list` 中显示为 `⚠️[UNTRUSTED]`）。
-- **人工确认后方可转正**：AI 无法自行将隔离条目转正。对带有 `untrusted-external` 标签的草稿执行 `./kkmemo promote` 时，必须人工核实内容并显式传入 `--confirmed-by-user`，否则命令直接拒绝。未带 `--confirmed-by-user` 的主观偏好（`preference`）与长期目标（`goal`）草稿同样会先暂存在 `04-inbox/` 待审。
+- **禁止直写主记忆区**：带 `--untrusted` 的条目不会直接写入 `01-state/` 或 `02-playbooks/`，而是统一隔离至 `04-inbox/`，自动标记 `confidence: low` 与 `untrusted-external` 标签（在 `./kkmemo inbox list` 中显示为 `⚠️[UNTRUSTED]`）。
+- **人工确认后方可转正**：AI 无法自行将隔离条目转正。对带有 `untrusted-external` 标签的草稿执行 `./kkmemo promote` 时，必须人工核实并传入 `--confirmed-by-user`。未带 `--confirmed-by-user` 的主观偏好（`preference`）与长期目标（`goal`）草稿同样先暂存在 `04-inbox/` 待审。
 
 ### 提示词注入（Prompt Injection）检测
 
@@ -84,8 +84,8 @@
 
 - **命令路径限制**：所有接收文件路径的写命令都会校验仓库内的真实解析路径，拒绝 `..` 目录穿越、仓外路径、非 `.md` 后缀及任何层级的符号链接：
   - `./kkmemo promote` 与 `./kkmemo inbox drop` 仅允许操作 `04-inbox/` 内的草稿（同时保护 `README.md` 与 `conflict-*` 合并备份文件）；
-  - `./kkmemo supersede`（退役旧文档）与 `./kkmemo touch`（确认上游变更后清除复核提示）仅限操作四个记忆目录（`01-state/`、`02-playbooks/`、`03-episodes/` 历史对话归档区、`04-inbox/`）；标有 `locked: true` 的文档需显式传入 `--force-unlock` 才能退役。
-- **本机运行时文件 `0o600` 权限**：本地全文检索索引（`99-system/.kkmemo_fts.db`）、跨进程并发写锁（`99-system/.kkmemo.lock`）、会话归档进度状态（`99-system/.harvest_state.json`，记录已导入的本地聊天日志进度）及同步新鲜度缓存（`99-system/.kkmemo_local_state.json`）均固定为 `0o600` 权限（仅当前操作系统用户可读写），且不纳入 Git 跟踪。
+  - `./kkmemo supersede` 与 `./kkmemo touch` 仅限操作四个记忆目录（`01-state/`、`02-playbooks/`、`03-episodes/`、`04-inbox/`）；标有 `locked: true` 的文档需传入 `--force-unlock` 才能退役。
+- **本机运行时文件 `0o600` 权限**：`99-system/.kkmemo_fts.db`、`99-system/.kkmemo.lock`、`99-system/.harvest_state.json` 及 `99-system/.kkmemo_local_state.json` 均固定为 `0o600` 权限（仅当前系统用户可读写），且不纳入 Git 跟踪。
 - **仓库级最小 GitHub 授权**：
   - **网页与移动端连接器**：授权 GitHub 连接器时勾选 **`Only select repositories`**，仅开放你的私有 `kkMemo` 仓库，不授予其他代码仓权限。
   - **可选无界面服务器常驻 Agent**：避免使用全账号范围的 Personal Access Token（PAT）。建议生成单仓专用 `ed25519` **SSH Deploy Key**，仅在记忆仓 `Settings -> Deploy keys` 中单独授权，并通过仓库级 `core.sshCommand` 绑定 `IdentitiesOnly=yes`。

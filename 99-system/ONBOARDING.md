@@ -1,15 +1,15 @@
 # kkMemo Vault Initialization, Chat AI Bridges & Autonomous Agent Guide (`99-system/ONBOARDING.md`)
 
-> **On-Demand Reference**: For first-time interactive setup, follow [`./INSTALL.md`](./INSTALL.md). Read this guide ONLY when the user says **"Help me export memory from my old AI"**, performs **first-time memory import**, sets up **selective client wiring (`--clients`) on a machine**, configures **Chat AI app bridges (Official GitHub Connector / Notion Online Notebook Bridge)**, provisions an **SSH Deploy Key for a 24/7 bot**, or runs **`upgrade-engine`**. Skip during routine sessions (everyday usage works through natural conversation in your preferred language without memorizing fixed commands).
+> **On-Demand Reference**: For first-time interactive setup, follow [`./INSTALL.md`](./INSTALL.md). Read this guide ONLY when the user says **"Help me export memory from my old AI"**, runs **first-time memory import**, configures **selective client wiring (`--clients`)**, sets up **Chat AI bridges (GitHub Connector / Notion Bridge)**, provisions an **SSH Deploy Key for a 24/7 bot**, or runs **`upgrade-engine`**.
 
 ---
 
 ## 1. First-Time Memory Import (3 Channels) & 4-Step Ingestion Flow
 
-A newly created vault does not have to start empty. Pick whichever channel(s) match your existing AI history (secrets are scrubbed automatically, reruns deduplicate safely, and **imported transcripts stay intact in their original language** without forced translation; Channels 1 & 3 make past chat transcripts searchable in your own language, while Channel 2 populates your live profile, active projects, and preferences):
-1. **Channel 1 — Selectively Import Desktop AI Chats**: Run `./kkmemo harvest --sources claude,codex --all-time` (or `./kkmemo harvest --all-local --since-days 365`; routine syncs archive recent 14-day sessions from your machine's configured `harvest_sources`, while `--all-time` imports all historical sessions regardless of age) to archive past local sessions from `Claude Code`, `Codex`, `Antigravity`, `T3 Code`, and `DeepSeek Harness` verbatim into `03-episodes/` (searchable chat archive).
-2. **Channel 2 — Extract Memory from Previous Chat AI Apps**: Send the copy-paste prompt in **Section 1.0** below to your previous Chat AI app (`ChatGPT`, `Claude`, etc. on web, mobile, or desktop), then paste its structured output into a `kkMemo`-connected Desktop AI to ingest automatically via **Section 1.1**.
-3. **Channel 3 — Import an Official `ChatGPT` Data Archive**: If you downloaded an official OpenAI `.zip` (or `conversations.json`) export, run `./kkmemo harvest --chatgpt /path/to/export.zip` to import all full transcripts verbatim in their original language, deduplicated by `session_id`.
+Pick whichever channel(s) match your existing AI history — secrets are scrubbed automatically, reruns deduplicate safely, and imported transcripts stay in their original language:
+1. **Channel 1 — Selectively Import Desktop AI Chats**: Run `./kkmemo harvest --sources claude,codex --all-time` (or `./kkmemo harvest --all-local --since-days 365`) to archive past local sessions from `Claude Code`, `Codex`, `Antigravity`, `T3 Code`, and `DeepSeek Harness` verbatim into `03-episodes/` (searchable chat archive).
+2. **Channel 2 — Extract Memory from Previous Chat AI Apps**: Send the prompt in **Section 1.0** below to your previous Chat AI app (`ChatGPT`, `Claude`, etc.), then paste its output into a `kkMemo`-connected Desktop AI to ingest via **Section 1.1**.
+3. **Channel 3 — Import an Official `ChatGPT` Data Archive**: Run `./kkmemo harvest --chatgpt /path/to/export.zip` to import full OpenAI transcripts verbatim in their original language, deduplicated by `session_id`.
 
 ### 1.0 When the user says "Help me export memory from my old AI" (or asks to migrate past AI memory), share this copy-paste prompt:
 ```text
@@ -17,7 +17,7 @@ I am migrating to a personal cross-AI unified memory hub (kkMemo). Please review
 1. [Global Identity & Preferences]: My professional/technical background, hard communication & output formatting rules, and long-term goals;
 2. [Multi-Month Active Projects]: Ongoing projects (exact original project/repo names), domain scope (dev/ops/work/wealth/creator/learning/health/life), tech stack / exact config parameters, and current status;
 3. [Devices & Infrastructure Entities]: Primary workstations, servers, or NAS nodes (exact host/entity names), their roles, and operational redlines (replace any sensitive credentials with placeholders);
-4. [Craft Handbooks & Decisions (Playbooks/ADRs)]: Writing/coding/design standards, recurring troubleshooting root causes, key decisions, and repeatable workflow SOPs.
+4. [Task Guides & Decisions (Playbooks/ADRs)]: Writing/coding/design standards, recurring troubleshooting root causes, key decisions, and repeatable workflow SOPs.
 ```
 
 <details><summary>中文用户可直接复制此版提取提示词（点击展开）</summary>
@@ -33,14 +33,14 @@ I am migrating to a personal cross-AI unified memory hub (kkMemo). Please review
 </details>
 
 ### 1.1 Four-Step Structured Baseline Ingestion (Executed Automatically by Your Connected Desktop AI)
-> **Note for Human Readers**: You do **not** run Steps 1–4 manually—simply paste the exported summary into any `kkMemo`-connected Desktop AI and let it run these steps for you.
+> **Note for Human Readers**: Paste the exported summary into any `kkMemo`-connected Desktop AI and let it run Steps 1–4 for you.
 
 1. **Step 1 (Read & Denoise)**: Strip one-off chatter and trial-and-error noise; never admit plaintext passwords or API keys. Keep exact project slugs, repository names, entity identifiers, and config values in their original spelling while writing prose in the user's preferred language.
-2. **Step 2 (Classify Across 4 Zones & 9 Scopes)**:
-   - **Read Before Write & Namespace Isolation**: Read existing `00-lenses/steward.md` (compiled steward overview; or `CONTEXT.md` if the vault is still empty) and `01-state/entities.md` (device & server records) first so other agents' key-value slots (key-value parameter tables) stay intact; prefix container-local paths or secret refs with `<agent>-internal:`.
-   - **Short-Lived Items (`<30d`)**: Never create `01-state/projects/` cards for one-off tasks under 30 days; log transcripts into `03-episodes/` with `./kkmemo log-session`, set travel/do-not-disturb windows with `./kkmemo task add --away --expires YYYY-MM-DD`, and track dated todos with `./kkmemo task add --expires YYYY-MM-DD`.
-   - **`01-state/` (Active State)**: `profile.md` (preferences & goals), `entities.md` (devices/servers & parameter slots), `projects/<slug>.md` (multi-month projects & parameter slots), `handoff.md` (active workstreams & tasks), `automations.md` (exclusive background timer locks).
-   - **`02-playbooks/` (Craft Handbooks & ADRs)**: Consolidate recurring standards into handbooks (`--type sop|playbook|rule`, soft cap `<=320` lines, updated in-place via `--mode upsert` or `append` and ranked first in summary lenses), architecture decisions (`--type adr`), and troubleshooting notes (`--type insight`).
+2. **Step 2 (Classify Across 4 Folders & 9 Scopes)**:
+   - **Read Before Write & Namespace Isolation**: Read existing `00-lenses/steward.md` (steward summary; or `CONTEXT.md` if empty) and `01-state/entities.md` first so other agents' key-value slots stay intact; prefix container-local paths or secret refs with `<agent>-internal:`.
+   - **Short-Lived Items (`<30d`)**: Do not create `01-state/projects/` cards for one-off tasks under 30 days; log transcripts into `03-episodes/` with `./kkmemo log-session`, set travel/DND windows with `./kkmemo task add --away --expires YYYY-MM-DD`, and track dated todos with `./kkmemo task add --expires YYYY-MM-DD`.
+   - **`01-state/` (Active State)**: `profile.md` (preferences & goals), `entities.md` (devices, servers & shared entities), `projects/<slug>.md` (multi-month projects & key-value slots), `handoff.md` (active workstreams & tasks), `automations.md` (scheduled automation locks).
+   - **`02-playbooks/` (Task Guides, Playbooks & ADRs)**: Consolidate recurring standards into task guides (`--type sop|playbook|rule`, soft cap `<=320` lines, updated in-place via `--mode upsert` or `append` and ranked first in summary lenses), architecture decisions (`--type adr`), and troubleshooting notes (`--type insight`).
    - **`04-inbox/` (Staging & Quarantine Buffer)**: Unconfirmed preference drafts or untrusted external web/email inputs (`--untrusted`).
 3. **Step 3 (Confirm Before Writing Profile)**: Present a concise checklist in the user's language for confirmation before writing `01-state/profile.md`.
 4. **Step 4 (Write & Compile Role Views)**: Run `./kkmemo remember`, `./kkmemo slot`, `./kkmemo consolidate`, and `./kkmemo sync --push` to compile `CONTEXT.md`, `00-lenses/<scope>.md`, `00-lenses/advisor.md`, and `00-lenses/steward.md`.
@@ -51,10 +51,10 @@ I am migrating to a personal cross-AI unified memory hub (kkMemo). Please review
 
 | Scenario | Environment | Recommended Clone & Setup Command |
 | :--- | :--- | :--- |
-| **A. Desktop Workstation** | macOS / Linux / Windows (`interactive`) | `gh repo clone <owner>/<repo> ~/Documents/kkMemo && cd ~/Documents/kkMemo && ./kkmemo install [--clients <claude,codex,cursor,antigravity,t3,dsh\|all\|none>] [--harvest-sources <csv\|same\|all\|none>] [--lang <en\|zh-CN\|ja\|ko\|...>]`<br>Auto-detects preferred language from recent local sessions or OS locale (and offers interactive TTY prompts on first run); selectively wires chosen Desktop AI & coding tools (`Claude Code`, `Codex`, `Cursor`, `Antigravity`, `T3 Code`, `DSH`, plus MCP / `AGENTS.md` tools like `WorkBuddy`, etc.), leaving unselected tools untouched |
-| **B. Cloud Sparse Checkout** | Server Bot / Cloud Sandbox (**never pass `--depth 1`, keeping commit history intact for automatic multi-device merges**) | `git clone --filter=blob:none --sparse git@github.com:<owner>/<repo>.git ~/kkMemo && cd ~/kkMemo && git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system`<br>*(Skips `03-episodes/` transcript files while keeping the full search catalog)* |
+| **A. Desktop Workstation** | macOS / Linux / Windows (`interactive`) | `gh repo clone <owner>/<repo> ~/Documents/kkMemo && cd ~/Documents/kkMemo && ./kkmemo install [--clients <claude,codex,cursor,antigravity,t3,dsh\|all\|none>] [--harvest-sources <csv\|same\|all\|none>] [--lang <en\|zh-CN\|ja\|ko\|...>]`<br>Auto-detects preferred language and selectively wires chosen Desktop AI & coding tools, leaving unselected tools untouched |
+| **B. Cloud Sparse Checkout** | Server Bot / Cloud Sandbox (**never pass `--depth 1`, keeping commit history for automatic multi-device merges**) | `git clone --filter=blob:none --sparse git@github.com:<owner>/<repo>.git ~/kkMemo && cd ~/kkMemo && git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system`<br>*(Skips `03-episodes/` files while keeping the full search catalog)* |
 | **C. 24/7 Steward Bot** | OpenClaw / Muse / Telegram & Slack/Feishu Bots (`autonomous` + `cron`) | See **Section 3: Single-Repo SSH Deploy Key & Dual-Track Coexistence** below. |
-| **D. MCP & Chat AI Apps** | WorkBuddy / Windsurf / Claude Desktop / ChatGPT & Claude (web, mobile & desktop chat apps) | See **Section 4: 12-Tool Stdio MCP, Official GitHub Connector & Notion Bridge** below (full guide in [`docs/04-web-and-agents.md`](../docs/04-web-and-agents.md)). |
+| **D. MCP & Chat AI Apps** | WorkBuddy / Windsurf / Claude Desktop / ChatGPT & Claude | See **Section 4: 12-Tool Stdio MCP, Official GitHub Connector & Notion Bridge** below (full guide in [`docs/04-web-and-agents.md`](../docs/04-web-and-agents.md)). |
 
 ---
 
@@ -84,7 +84,7 @@ git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system
 ### 3.2 Short-Term Memory Coexistence & Multi-Bot Coordination
 - **Dual-Track Memory**: Keep native local working files (`MEMORY.md`, `SOUL.md`, daily logs); run `./kkmemo pull --smart` and read `00-lenses/steward.md` (`<=240` lines) on wake, and `./kkmemo context --mode cron --agent <bot-name>` (`<=50` lines) on scheduled heartbeats.
 - **Zero-Write Green Patrols**: Run `./kkmemo sync --push` only when real state changes; routine healthy checks perform **0 writes, 0 commits, 0 pushes**.
-- **Coordinator-Only Writes (`Single-Scribe`) + Exclusive Lock + Max Two Reminders (`2-Strike`)**: Only the lead bot writes in multi-bot group chats while peer bots stay read-only; claim timers via `./kkmemo automation set --id <id> --runner <team/role> ...`; check `./kkmemo task nudge <id> --source <agent>` before reminding (silence after 2 nudges or during `[AWAY]` travel/do-not-disturb windows).
+- **Coordinator-Only Writes (`Single-Scribe`) + Runner Lock + Max Two Reminders (`2-Strike`)**: Only the lead bot writes in multi-bot group chats while peer bots stay read-only; claim timers via `./kkmemo automation set --id <id> --runner <team/role> ...`; check `./kkmemo task nudge <id> --source <agent>` before reminding (silence after 2 nudges or during `[AWAY]` windows).
 
 ---
 
@@ -92,7 +92,7 @@ git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system
 
 ### 4.1 Zero-Dependency Stdio MCP Server (`./kkmemo mcp`) — Connect `WorkBuddy`, `Windsurf`, `Claude Desktop`, etc.
 Built strictly on the Python 3 standard library, exposing **12 tools** to any MCP-compatible Desktop AI or coding tool:
-`kkmemo_context`, `kkmemo_search`, `kkmemo_remember`, `kkmemo_slot`, `kkmemo_automation`, `kkmemo_task`, `kkmemo_pulse`, `kkmemo_handoff`, `kkmemo_inbox_add` (`action: add|list|drop`), `kkmemo_promote` (`slug` + `mode` handbook merge), `kkmemo_supersede`, `kkmemo_log_session`.
+`kkmemo_context`, `kkmemo_search`, `kkmemo_remember`, `kkmemo_slot`, `kkmemo_automation`, `kkmemo_task`, `kkmemo_pulse`, `kkmemo_handoff`, `kkmemo_inbox_add` (`action: add|list|drop`), `kkmemo_promote` (`slug` + `mode` playbook merge), `kkmemo_supersede`, `kkmemo_log_session`.
 ```json
 {
   "mcpServers": {
@@ -104,7 +104,7 @@ Built strictly on the Python 3 standard library, exposing **12 tools** to any MC
 }
 ```
 
-### 4.2 Path 1 (Recommended): Official GitHub Connector for Chat AI Apps (`ChatGPT` / `Claude` on Web, Mobile & Desktop)
+### 4.2 Path 1 (Recommended): Official GitHub Connector for Chat AI Apps (`ChatGPT` / `Claude`)
 1. **Repository-Scoped Access**: Enable the official GitHub Connector in `ChatGPT` or `Claude` with **`Only select repositories` -> select ONLY your private `kkMemo` repo**.
 2. **`Custom Instructions` Template** (paste into ChatGPT `Personalization -> Custom Instructions` or Claude `Settings -> Profile` / `Project Instructions`):
 ```text
@@ -135,18 +135,18 @@ Please read `00-lenses/advisor.md` (or `CONTEXT.md` if empty), `AGENTS.md`, and 
 ```
 > [!TIP]
 > **GitHub Connector unavailable or restricted on personal ChatGPT plans?**
-> Consumer `ChatGPT` plans restrict built-in GitHub connector reads on private Markdown repos, and several other Chat AI apps do not offer a GitHub integration yet. Use **4.3 Two-Way Online Notebook Bridge (Notion)** below (detailed walkthrough in [`docs/04-web-and-agents.md`](../docs/04-web-and-agents.md)) for reliable read/write across web, mobile, and desktop chat apps.
+> Consumer `ChatGPT` plans restrict built-in GitHub connector reads on private Markdown repos, and several other Chat AI apps lack a GitHub integration. Use **4.3 Two-Way Online Notebook Bridge (Notion)** below (full walkthrough in [`docs/04-web-and-agents.md`](../docs/04-web-and-agents.md)).
 
 ### 4.3 Path 2 (Fallback Bridge): Two-Way Online Notebook Bridge via Notion
 1. **Create Notion Exchange Pages**: Create a private top-level Notion page named **`kkMemo Exchange`** (share with your Chat AI app under Notion `Connections`) containing two child pages:
-   - **`kkMemo Advisor Panorama` (Read-Only Mirror)**: Holds the body of `00-lenses/advisor.md` (without YAML frontmatter) for Chat AI reading;
+   - **`kkMemo Advisor Summary` (Read-Only Mirror)**: Holds the body of `00-lenses/advisor.md` (without YAML frontmatter) for Chat AI reading;
    - **`kkMemo Inbox` (Append-Only Buffer)**: Holds a `## Pending Items` section where Chat AI sessions append new decisions, preference corrections, or todos.
 2. **Paste `Custom Instructions`**:
 ```text
 Notion is connected, and "kkMemo Exchange" is my cross-AI long-term memory bridge:
 1. Reply directly without calling Notion for small talk, translations, or general knowledge unrelated to me.
-2. Whenever a topic involves my personal projects, background, preferences, or "read my memory" (once per session), read "kkMemo Advisor Panorama" under "kkMemo Exchange" first so your answer reflects my latest state.
-3. When I say "Remember this..." or we finalize a decision, preference update, milestone, or todo, append a dated concise bullet (zero passwords, API keys, or card numbers) to "kkMemo Inbox" under "kkMemo Exchange" without overwriting prior entries or editing "kkMemo Advisor Panorama".
+2. Whenever a topic involves my personal projects, background, preferences, or "read my memory" (once per session), read "kkMemo Advisor Summary" under "kkMemo Exchange" first so your answer reflects my latest state.
+3. When I say "Remember this..." or we finalize a decision, preference update, milestone, or todo, append a dated concise bullet (zero passwords, API keys, or card numbers) to "kkMemo Inbox" under "kkMemo Exchange" without overwriting prior entries or editing "kkMemo Advisor Summary".
 ```
 
 <details><summary>中文版 Custom Instructions（点击展开复制）</summary>
@@ -154,24 +154,24 @@ Notion is connected, and "kkMemo Exchange" is my cross-AI long-term memory bridg
 ```text
 我已为你连接 Notion，其中「kkMemo Exchange」（或「kkMemo 交换区」）是我的跨 AI 统一长期记忆中转站：
 1. 纯寒暄、文本翻译或与我个人无关的通用常识直接回复，无需调用 Notion。
-2. 凡涉及与“我”个人相关的事项、需要结合我背景或偏好的讨论，或我说“读下记忆”时（同一会话仅首次读取一次），先去 Notion 读取交换区下的《kkMemo Advisor Panorama》（或《kkMemo 参谋全景》），对齐最新近况、项目与偏好后再用中文回答（保留项目名与技术标识原名）。
-3. 当我说“记一下…”或在对话中确定了新决策、偏好更正、项目进展或待办事项时，将精炼结论（标上当天日期，不含密码、密钥或卡号）追加写入交换区下的《kkMemo Inbox》（或《kkMemo 收件箱》），不要覆盖已有内容，也不要修改参谋全景页。
+2. 凡涉及与“我”个人相关的事项、需要结合我背景或偏好的讨论，或我说“读下记忆”时（同一会话仅首次读取一次），先去 Notion 读取交换区下的《kkMemo Advisor Summary》（或《kkMemo 参谋摘要》），对齐最新近况、项目与偏好后再用中文回答（保留项目名与技术标识原名）。
+3. 当我说“记一下…”或在对话中确定了新决策、偏好更正、项目进展或待办事项时，将精炼结论（标上当天日期，不含密码、密钥或卡号）追加写入交换区下的《kkMemo Inbox》（或《kkMemo 收件箱》），不要覆盖已有内容，也不要修改参谋摘要页。
 ```
 
 </details>
 
-3. **Pick a Sync Mode** *(other API/MCP-capable online notebooks follow the exact same bridge pattern)*:
-   - **Option A (No 24/7 Bot — On-Demand Desktop AI Sync)**: Enable the official Notion MCP server in `Claude Code`, `Codex`, `Cursor`, `WorkBuddy`, etc. and ask naturally (e.g. **"Sync Notion Exchange"**) whenever needed to promote `kkMemo Inbox` entries and refresh `kkMemo Advisor Panorama`.
-   - **Option B (With 24/7 Bot — Automated Daily Sync)**: Claim an exclusive lock via `./kkmemo automation set --id notion-kkmemo-daily-bridge --runner <steward> --status running` to archive `kkMemo Inbox` and refresh `kkMemo Advisor Panorama` daily (0 writes when unchanged).
+3. **Pick a Sync Mode** *(other API/MCP-capable online notebooks follow the same pattern)*:
+   - **Option A (No 24/7 Bot — On-Demand Desktop AI Sync)**: Enable Notion MCP in `Claude Code`, `Codex`, `Cursor`, `WorkBuddy`, etc. and ask **"Sync Notion Exchange"** whenever needed to promote `kkMemo Inbox` entries and refresh `kkMemo Advisor Summary`.
+   - **Option B (With 24/7 Bot — Automated Daily Sync)**: Claim a lock via `./kkmemo automation set --id notion-kkmemo-daily-bridge --runner <steward> --status running` to archive `kkMemo Inbox` and refresh `kkMemo Advisor Summary` daily (0 writes when unchanged).
 
 ---
 
 ## 5. Inbox Triage, Session Harvesting (`harvest`) & Engine Configuration
 
-### 5.1 Triage Staged Rules into Craft Handbooks
+### 5.1 Triage Staged Rules into Playbooks & Task Guides
 Style, formatting, or workflow corrections captured during daily work land in `04-inbox/` (a reminder surfaces in `CONTEXT.md` at `>=3` items or `>=7` days):
-- **On-Demand Triage (Default)**: Ask your Desktop AI naturally to check pending drafts (e.g., **"Review inbox"**, which runs `./kkmemo inbox list`), then reply e.g. "Merge 1 into writing-sop, drop 2" so the agent runs `./kkmemo promote 1 --slug writing-sop --mode append` and `./kkmemo inbox drop 2`.
-- **Weekly Steward Digest**: A 24/7 steward can list pending items weekly and merge approved numbers into handbooks.
+- **On-Demand Triage (Default)**: Ask your Desktop AI **"Review inbox"** (`./kkmemo inbox list`), then reply e.g. "Merge 1 into writing-sop, drop 2" (`./kkmemo promote 1 --slug writing-sop --mode append` + `./kkmemo inbox drop 2`).
+- **Weekly Steward Digest**: A 24/7 steward can list pending items weekly and merge approved numbers into playbooks.
 
 ### 5.2 Selective Session Harvesting (`./kkmemo harvest`) & Git Post-Commit Hook
 ```bash
@@ -206,5 +206,5 @@ Style, formatting, or workflow corrections captured during daily work land in `0
   "custom_scopes": []
 }
 ```
-- **Per-Machine Local State (`99-system/.kkmemo_local_state.json`)**: Gitignored per-computer file storing `connected_clients` and `harvest_sources`, so each machine sharing the same vault can connect and scan its own independent subset of tools.
+- **Per-Machine Local State (`99-system/.kkmemo_local_state.json`)**: Gitignored per-computer file storing `connected_clients` and `harvest_sources`, so each machine sharing the same vault connects and scans its own chosen subset of tools.
 - **Engine Upgrade**: `./kkmemo upgrade-engine --from /path/to/kkMemo` (updates scripts, `docs/`, `INSTALL.md` / `ONBOARDING.md`, workflows, and root charters without touching `01~04` personal memory, `config.json`, or private `README.md`; run `./kkmemo install` afterwards to refresh local hooks).

@@ -2,7 +2,7 @@
 id: "state-automations"
 layer: STATE
 type: automation
-title: "Exclusive Automation Registry"
+title: "Scheduled Automations"
 status: active
 locked: true
 confidence: high
@@ -12,21 +12,21 @@ updated_at: "2026-11-19T00:00:00Z"
 valid_from: "2026-11-19"
 valid_until: null
 topic_tags: ["automations", "cron", "locked"]
-summary: "Cross-agent exclusive lock registry for background cron jobs and daemons to prevent duplicate execution."
+summary: "Shared lock table for scheduled cron jobs and background agents to prevent duplicate runs."
 ---
 
-# Exclusive Automation Registry
+# Scheduled Automations
 
-> **🔒 Exclusive Runner Lock**: Every autonomous agent MUST check this table before creating a Cron / Heartbeat / background poller. If an `id` is already `running` or `transferring` under another `active_runner`, do NOT duplicate it; pass `./kkmemo automation set ... --force-takeover` ONLY when the user explicitly orders a handoff and stop the previous host trigger.
+> **🔒 Runner Lock**: Check this table before creating any cron job or background timer. Never duplicate an ID already `running` or `transferring` under another runner; pass `--force-takeover` only on explicit user handoff and stop the old trigger.
 
-## 1. Registered Automations
+## 1. Scheduled Automations
 
-| ID (`id`) | Automation (`title`) | Schedule (`schedule`) | Host Trigger (`host_trigger`) | Active Runner (`active_runner`) | Status (`status`) | Updated | Notes (`notes`) |
+| ID | Automation | Schedule | Trigger | Runner | Status | Updated | Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| *(No registered background automations)* | - | - | - | - | - | - | - |
+| *(No scheduled automations)* | - | - | - | - | - | - | - |
 
-## Bi-Temporal History
+## Change History
 
 | valid_from | valid_until | Change Summary | Source Agent |
 | :--- | :--- | :--- | :--- |
-| `2026-11-19` | `present` | Initialized exclusive automation lock registry | `system-init` |
+| `2026-11-19` | `present` | Initialized scheduled automations lock table | `system-init` |

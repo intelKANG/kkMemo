@@ -2,7 +2,7 @@
 
 **English** | [简体中文](./zh-CN/01-security.md)
 
-← Back to Overview: [README.md](../README.md) · Related: [Four-Zone Storage & View Budgets](./02-architecture.md) · [Engine Upgrades, CLI Reference & Extension APIs](./05-upgrade-and-dev.md)
+← Back to Overview: [README.md](../README.md) · Related: [4-Folder Storage & View Budgets](./02-architecture.md) · [Engine Upgrades, CLI Reference & Extension APIs](./05-upgrade-and-dev.md)
 
 This guide explains how `kkMemo` prevents plaintext credentials from entering Git history, quarantines untrusted external content before it can alter your memory, and restricts file and repository permissions across devices.
 
@@ -21,7 +21,7 @@ Setting your memory repository to GitHub `Private` blocks public access, **but a
 
 ## 2. Pre-Commit Blocking & Secret Scanning (`redact.py`)
 
-The zero-dependency secret scanner [`99-system/scripts/redact.py`](../99-system/scripts/redact.py) (inside `99-system/`, the engine and runtime folder) intercepts credentials across three stages:
+The zero-dependency secret scanner [`99-system/scripts/redact.py`](../99-system/scripts/redact.py) intercepts credentials across three stages:
 
 1. **Write-time scrubbing**: Every write and import path—saving memories (`./kkmemo remember`), updating key-value project/device parameters (`slot`), staging drafts (`inbox add`), and archiving chat logs (`log-session`, `harvest`)—automatically scrubs titles, bodies, and parameter values, replacing matched secrets with `[REDACTED:<RULE>]` and logging redaction counts in metadata.
 2. **Local Git `pre-commit` gate**: `./kkmemo install` deploys `.git/hooks/pre-commit` (backing up any existing user hook to `pre-commit.user.bak`). Before every `git commit`, it runs `./kkmemo redact --check` and exits non-zero to block commits containing unredacted credentials.
@@ -60,14 +60,14 @@ To avoid corrupting shell snippets, config templates, and engineering notes, the
 
 ### Quarantine Zone (`--untrusted` ➔ `04-inbox/`)
 
-Whenever an AI extracts notes from external web pages, emails, third-party documentation, or forwarded chats, it passes `--untrusted` (or `untrusted: true` over MCP, the Model Context Protocol tool interface):
+Whenever an AI extracts notes from external web pages, emails, third-party documentation, or forwarded chats, it passes `--untrusted` (or `untrusted: true` over MCP):
 
 ```bash
 ./kkmemo remember --type insight --title "Third-party API rate limit notes" --content "..." --untrusted
 ```
 
-- **Isolated from primary memory**: `--untrusted` writes never enter `01-state/` (active profile and project state) or `02-playbooks/` (reusable task handbooks and decisions) directly. Instead, they are routed to `04-inbox/` (the draft staging and quarantine folder) with `confidence: low` and the `untrusted-external` tag, shown as `⚠️[UNTRUSTED]` in `./kkmemo inbox list`.
-- **Human confirmation required before promotion**: Connected AI tools cannot self-promote quarantined items. Running `./kkmemo promote` on an `untrusted-external` entry fails unless a human reviews the text and explicitly passes `--confirmed-by-user`. Unconfirmed subjective `preference` and `goal` drafts are likewise staged in `04-inbox/` first.
+- **Isolated from primary memory**: `--untrusted` writes never enter `01-state/` or `02-playbooks/` directly. Instead, they are routed to `04-inbox/` with `confidence: low` and the `untrusted-external` tag, shown as `⚠️[UNTRUSTED]` in `./kkmemo inbox list`.
+- **Human confirmation required before promotion**: Connected AI tools cannot self-promote quarantined items. Running `./kkmemo promote` on an `untrusted-external` entry fails unless a human reviews the text and passes `--confirmed-by-user`. Unconfirmed `preference` and `goal` drafts are likewise staged in `04-inbox/` first.
 
 ### Prompt Injection Detection
 
@@ -84,8 +84,8 @@ Before saving any memory, parameter update, workstream handoff, background job l
 
 - **Command path confinement**: Every file-accepting write command resolves canonical paths inside the vault, rejecting `..` traversal, external paths, non-`.md` extensions, and symlinks at any path component:
   - `./kkmemo promote` and `./kkmemo inbox drop` are confined to `04-inbox/` (while protecting `README.md` and `conflict-*` merge backups);
-  - `./kkmemo supersede` (retiring outdated docs) and `./kkmemo touch` (clearing upstream-change review alerts) are confined to the four memory folders (`01-state/`, `02-playbooks/`, `03-episodes/` archived session transcripts, and `04-inbox/`); files marked `locked: true` require `--force-unlock` before retirement.
-- **Owner-only (`0o600`) local runtime files**: The local full-text search index (`99-system/.kkmemo_fts.db`), cross-process write lock (`99-system/.kkmemo.lock`), session harvest progress state (`99-system/.harvest_state.json`, tracking already-imported chat logs), and sync freshness cache (`99-system/.kkmemo_local_state.json`) are created and updated with `0o600` permissions (readable/writable only by your OS user) and excluded from Git tracking.
+  - `./kkmemo supersede` and `./kkmemo touch` are confined to the four memory folders (`01-state/`, `02-playbooks/`, `03-episodes/`, `04-inbox/`); files marked `locked: true` require `--force-unlock` before retirement.
+- **Owner-only (`0o600`) local runtime files**: `99-system/.kkmemo_fts.db`, `99-system/.kkmemo.lock`, `99-system/.harvest_state.json`, and `99-system/.kkmemo_local_state.json` are created with `0o600` owner-only permissions and excluded from Git tracking.
 - **Repository-scoped GitHub credentials**:
   - **Web & mobile connectors**: Authorize GitHub access with **`Only select repositories`**, selecting solely your private `kkMemo` repository.
   - **Optional 24/7 headless server agents**: Avoid account-wide Personal Access Tokens (PATs). Generate a dedicated `ed25519` **SSH Deploy Key**, authorize it only under the memory repository's `Settings -> Deploy keys`, and bind it via repository-local `core.sshCommand` with `IdentitiesOnly=yes`.

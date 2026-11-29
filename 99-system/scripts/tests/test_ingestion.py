@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-Comprehensive Adversarial & Architectural Test Suite for kkMemo Self-Metabolizing Memory OS.
-Tests v4.0 production hardening, v5.0 brain-inspired architecture, v5.1 multi-agent sync, AND v5.2 security & UX:
-  1. Zero-Secret Redaction (v5.2 `$` prefix fix, bcrypt/Notion/webhooks, false-positive immunities, idempotency)
-  2. Goldilocks Guardrail, Inbox Triage (`list`/`drop`/`promote --slug`) & Untrusted Confirmation Gate
+Comprehensive Adversarial & Architectural Test Suite for kkMemo Unified Memory Hub.
+Tests production security hardening, 4-folder architecture, multi-agent sync, AND UX invariants:
+  1. Zero-Secret Redaction (`$` prefix fix, bcrypt/Notion/webhooks, false-positive immunities, idempotency)
+  2. Write & Confirmation Rules, Inbox Triage (`list`/`drop`/`promote --slug`) & Untrusted Confirmation Gate
   3. Singleton 12-Item Most-Recent-First (0% Blindness, parentheses-safe) & Collision-Free Tasks
-  4. Zero-Ambiguity 4-Zone Cognitive Structure, Craft Handbook Priority (`sop|adr` > `insight`) & 320-Line Soft Hint
-  5. Derived `00-lenses/<scope>.md` (<=150 lines), `CONTEXT.md` Kernel (<=90 lines) & `--cwd` Focus (<=160 lines)
-  6. Atomic Fact Slots (`--slot` / `slot`, 0% prose loss, 0 row leak) & `[[entity]]` Mutation Cascade (`STALE_REF`)
-  7. Zero-Friction Passive Capture (`./kkmemo pulse`, `./kkmemo hook-repo` `shlex.quote`) with Rule A2 Boundary
+  4. Zero-Ambiguity 4-Folder Structure, Task Guide Priority (`sop|adr` > `insight`) & 320-Line Soft Hint
+  5. Derived `00-lenses/<scope>.md` (<=150 lines), `CONTEXT.md` Global Summary (<=90 lines) & `--cwd` Focus (<=160 lines)
+  6. Key-Value Slots (`--slot` / `slot`, 0% prose loss, 0 row leak) & `[[entity]]` Mutation Cascade (`STALE_REF`)
+  7. Passive Capture (`./kkmemo pulse`, `./kkmemo hook-repo` `shlex.quote`) with Rule A2 Boundary
   8. Vacation-Safe Cooling Curve (45d/90d/60d + Top-3/Top-2 Immunity Floor, TTL=∞ Playbooks) & Inbox Resonance
   9. CJK 2-Gram FTS5 Atomic Rebuild, Path-Confined `promote`/`drop`/`supersede`/`touch` & Stateless Episodes
  10. Multi-Agent Git 3-Way Concurrency (Project + Entity Slots), T3/ACP Harvest & 12-Tool Stdio MCP Server
@@ -50,19 +50,19 @@ def _init_v5_blank_repo(root: Path) -> None:
             dst_f.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src_f, dst_f)
     (root / "01-state" / "profile.md").write_text(
-        '---\nid: "state-profile"\nlayer: STATE\ntype: preference\ntitle: "Global Profile & Collaboration Preferences"\nstatus: active\nlocked: true\nupdated_at: "2026-11-19T00:00:00Z"\n---\n\n# Global Profile & Collaboration Preferences\n\n## 1. Identity & Long-Term Background\n\n- *(Empty — populated after explicit user approval)*\n\n## 2. Global Preferences & Rules\n\n- *(Empty — record durable preferences only)*\n\n## 3. Long-Term Goals\n\n- *(Empty)*\n\n## Bi-Temporal History\n\n| valid_from | valid_until | Change Summary | Source Agent |\n| :--- | :--- | :--- | :--- |\n| `2026-11-19` | `present` | Initialized | `system-init` |\n',
+        '---\nid: "state-profile"\nlayer: STATE\ntype: preference\ntitle: "Core Identity & Global Collaboration Preferences"\nstatus: active\nlocked: true\nupdated_at: "2026-11-19T00:00:00Z"\n---\n\n# Core Identity & Global Collaboration Preferences\n\n## 1. Identity & Background\n\n- *(Empty — populate only after explicit user confirmation)*\n\n## 2. Global Preferences & Rules\n\n- *(Empty — record only cross-project collaboration preferences)*\n\n## 3. Long-Term Goals\n\n- *(Empty)*\n\n## Change History\n\n| valid_from | valid_until | Change Summary | Source Agent |\n| :--- | :--- | :--- | :--- |\n| `2026-11-19` | `present` | Initialized | `system-init` |\n',
         encoding="utf-8",
     )
     (root / "01-state" / "entities.md").write_text(
-        '---\nid: "state-entities"\nlayer: STATE\ntype: entity\ntitle: "Canonical Entity Registry & Atomic Slots"\nstatus: active\nlocked: true\nupdated_at: "2026-11-19T00:00:00Z"\n---\n\n# Canonical Entity Registry & Atomic Slots\n\n## 1. Canonical Entity Registry\n\n- *(Empty — populated during setup or daily work)*\n\n## Bi-Temporal History\n\n| valid_from | valid_until | Change Summary | Source Agent |\n| :--- | :--- | :--- | :--- |\n| `2026-11-19` | `present` | Initialized | `system-init` |\n',
+        '---\nid: "state-entities"\nlayer: STATE\ntype: entity\ntitle: "Devices, Servers & Shared Entities"\nstatus: active\nlocked: true\nupdated_at: "2026-11-19T00:00:00Z"\n---\n\n# Devices, Servers & Shared Entities\n\n## 1. Entities\n\n- *(Empty — populated via `./kkmemo remember --type entity` or `./kkmemo slot`)*\n\n## Change History\n\n| valid_from | valid_until | Change Summary | Source Agent |\n| :--- | :--- | :--- | :--- |\n| `2026-11-19` | `present` | Initialized | `system-init` |\n',
         encoding="utf-8",
     )
     (root / "01-state" / "handoff.md").write_text(
-        '---\nid: "state-handoff-and-tasks"\nlayer: STATE\ntype: handoff\ntitle: "Dynamic Workstream Handoff & Active Tasks"\nstatus: active\nupdated_at: "2026-11-19T00:00:00Z"\n---\n\n# Dynamic Workstream Handoff & Active Tasks\n\n## 1. Active Workstreams\n\n| Workstream (`focus`) | Scope (`scope`) | Last Agent (`last_agent`) | Updated | Completed (`completed`) | Next Steps (`next_steps`) |\n| :--- | :--- | :--- | :--- | :--- | :--- |\n| *(Empty — populated dynamically as work progresses)* | - | - | - | - | - |\n\n## 2. Active Schedule & Tasks Queue\n\n| Task ID | Title (`title`) | Type (`kind`) | Steward (`steward`) | Expires (`expires`) | Nudge State (`nudge_state`) | Details |\n| :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n| *(No active tasks)* | - | - | - | - | - | - |\n\n## Bi-Temporal History\n\n| valid_from | valid_until | Agent | Handoff Summary |\n| :--- | :--- | :--- | :--- |\n| `2026-11-19` | `present` | `system-init` | Initialized |\n',
+        '---\nid: "state-handoff-and-tasks"\nlayer: STATE\ntype: handoff\ntitle: "Active Workstreams & Tasks"\nstatus: active\nupdated_at: "2026-11-19T00:00:00Z"\n---\n\n# Active Workstreams & Tasks\n\n## 1. Active Workstreams\n\n| Workstream | Scope | Last Agent | Updated | Completed | Next Steps |\n| :--- | :--- | :--- | :--- | :--- | :--- |\n| *(Empty — populated dynamically as work progresses)* | - | - | - | - | - |\n\n## 2. Active Schedule & Tasks\n\n| Task ID | Title | Type | Steward | Expires | Reminders | Details |\n| :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n| *(No active tasks)* | - | - | - | - | - | - |\n\n## Change History\n\n| valid_from | valid_until | Agent | Handoff Summary |\n| :--- | :--- | :--- | :--- |\n| `2026-11-19` | `present` | `system-init` | Initialized |\n',
         encoding="utf-8",
     )
     (root / "01-state" / "automations.md").write_text(
-        '---\nid: "state-automations"\nlayer: STATE\ntype: automation\ntitle: "Exclusive Automation Registry"\nstatus: active\nlocked: true\nupdated_at: "2026-11-19T00:00:00Z"\n---\n\n# Exclusive Automation Registry\n\n## 1. Registered Automations\n\n| ID (`id`) | Automation (`title`) | Schedule (`schedule`) | Host Trigger (`host_trigger`) | Active Runner (`active_runner`) | Status (`status`) | Updated | Notes (`notes`) |\n| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n| *(No registered background automations)* | - | - | - | - | - | - | - |\n\n## Bi-Temporal History\n\n| valid_from | valid_until | Change Summary | Source Agent |\n| :--- | :--- | :--- | :--- |\n| `2026-11-19` | `present` | Initialized | `system-init` |\n',
+        '---\nid: "state-automations"\nlayer: STATE\ntype: automation\ntitle: "Scheduled Automations"\nstatus: active\nlocked: true\nupdated_at: "2026-11-19T00:00:00Z"\n---\n\n# Scheduled Automations\n\n## 1. Scheduled Automations\n\n| ID | Automation | Schedule | Trigger | Runner | Status | Updated | Notes |\n| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n| *(No scheduled automations)* | - | - | - | - | - | - | - |\n\n## Change History\n\n| valid_from | valid_until | Change Summary | Source Agent |\n| :--- | :--- | :--- | :--- |\n| `2026-11-19` | `present` | Initialized | `system-init` |\n',
         encoding="utf-8",
     )
 
@@ -89,7 +89,7 @@ def _init_legacy_zh_repo(root: Path) -> None:
     )
 
 
-class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
+class TestkkMemoMemoryHub(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp_dir = Path(tempfile.mkdtemp(prefix="kkai_v5_test_"))
         _init_v5_blank_repo(self.tmp_dir)
@@ -148,7 +148,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
             self.assertEqual(findings, [], f"False positive on {safe!r}")
             self.assertEqual(cleaned, safe)
 
-    def test_02_goldilocks_admission_promotion_and_ambiguity_guard(self) -> None:
+    def test_02_confirmation_rules_promotion_and_ambiguity_guard(self) -> None:
         rc = kkai_cli.main([
             "--repo-root", str(self.tmp_dir),
             "remember", "--type", "preference", "--source", "chatgpt",
@@ -212,8 +212,8 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
             "--title", "Alpha | Beta", "--done",
         ])
         ho_after = (self.tmp_dir / "01-state" / "handoff.md").read_text(encoding="utf-8")
-        self.assertNotIn("Alpha \\| Beta", ho_after.split("## Bi-Temporal History")[0])
-        self.assertIn("Gamma Task", ho_after.split("## Bi-Temporal History")[0])
+        self.assertNotIn("Alpha \\| Beta", ho_after.split("## Change History")[0])
+        self.assertIn("Gamma Task", ho_after.split("## Change History")[0])
 
     def test_04_cognitive_4zone_routing_and_unified_playbooks(self) -> None:
         # All rule/ADR/SOP/insight types route cleanly into 02-playbooks/
@@ -314,7 +314,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
             self.assertTrue(lens_f.exists(), f"Missing lens {sc}.md")
             self.assertLessEqual(len(lens_f.read_text(encoding="utf-8").splitlines()), 150)
 
-        # Dynamic --cwd auto-focus returns Global Kernel + VoiceNotes slots + dev lens (NO ops pollution!)
+        # Dynamic --cwd auto-focus returns Global Summary + VoiceNotes slots + dev lens (NO ops pollution!)
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = kkai_cli.main(["--repo-root", str(self.tmp_dir), "context", "--cwd", str(code_dir)])
@@ -667,7 +667,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
             proc.stdout.close()
             proc.stderr.close()
 
-    def test_11_nine_seed_scopes_synonyms_zero_empty_and_auto_mitosis(self) -> None:
+    def test_11_nine_seed_scopes_synonyms_zero_empty_and_auto_topic_grouping(self) -> None:
         self.assertEqual(
             kkai_cli.CANONICAL_SCOPES,
             ("dev", "ops", "work", "wealth", "creator", "learning", "health", "life", "general"),
@@ -689,7 +689,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         self.assertFalse((self.tmp_dir / "00-lenses" / "general.md").exists())
         self.assertNotIn("| `general` | 0 | 0 | 0 |", (self.tmp_dir / "CONTEXT.md").read_text(encoding="utf-8"))
 
-        # Unknown scope `< 3` items parks in `general` with preserved tag; `>= 3` items triggers Auto-Mitosis!
+        # Unknown scope `< 3` items parks in `general` with preserved tag; `>= 3` items triggers Auto Topic Grouping!
         for idx in (1, 2):
             kkai_cli.main([
                 "--repo-root", str(self.tmp_dir),
@@ -843,10 +843,10 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         self.assertNotEqual(kkai_cli.main(["--repo-root", str(self.tmp_dir), "task", "nudge", "季度账单对账", "--now", "2026-11-22"]), 0)
         self.assertEqual(kkai_cli.main(["--repo-root", str(self.tmp_dir), "task", "nudge", "季度账单对账", "--now", "2026-11-28"]), 0)
 
-        # 4. Auto-Expiry on `2026-11-26` evicts `2026-11-24` task & `2026-11-25` AWAY window into Bi-Temporal History!
+        # 4. Auto-Expiry on `2026-11-26` evicts `2026-11-24` task & `2026-11-25` AWAY window into Change History!
         kkai_cli.main(["--repo-root", str(self.tmp_dir), "consolidate", "--now", "2026-11-26"])
         ho_after = (self.tmp_dir / "01-state" / "handoff.md").read_text(encoding="utf-8")
-        active_part, hist_part = ho_after.split("## Bi-Temporal History", 1)
+        active_part, hist_part = ho_after.split("## Change History", 1)
         self.assertNotIn("更换净水器滤芯", active_part)
         self.assertNotIn("京都休假出行", active_part)
         self.assertIn("季度账单对账", active_part)
@@ -877,7 +877,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         kkai_cli.main(["--repo-root", str(c_b), "task", "nudge", "体检预约", "--source", "openclaw"])
         self.assertEqual(kkai_cli.main(["--repo-root", str(c_b), "sync", "--push", "-m", "nudge"]), 0)
 
-        ho_merged = (c_b / "01-state" / "handoff.md").read_text(encoding="utf-8").split("## Bi-Temporal History")[0]
+        ho_merged = (c_b / "01-state" / "handoff.md").read_text(encoding="utf-8").split("## Change History")[0]
         self.assertIn("| `muted` |", ho_merged)
         self.assertEqual(list((c_b / "04-inbox").glob("conflict-*.md")), [])
 
@@ -887,7 +887,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         kkai_cli.main([
             "--repo-root", str(self.tmp_dir),
             "remember", "--type", "preference", "--confirmed-by-user", "--source", "codex",
-            "--title", "精炼工程化输出", "--content", "代码变更直接落盘原子槽位",
+            "--title", "精炼工程化输出", "--content", "代码变更直接落盘键值参数表",
         ])
         kkai_cli.main([
             "--repo-root", str(self.tmp_dir),
@@ -932,7 +932,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         self.assertIn("gw-health", steward_txt)
         self.assertIn("edge-gateway", steward_txt)
 
-        # Static `00-lenses/advisor.md` <= 180 lines (1-hop zero-cron-noise conversational advisor panorama)
+        # Static `00-lenses/advisor.md` <= 180 lines (1-hop zero-cron-noise advisor summary)
         advisor_path = self.tmp_dir / "00-lenses" / "advisor.md"
         self.assertTrue(advisor_path.exists())
         advisor_txt = advisor_path.read_text(encoding="utf-8")
@@ -1928,7 +1928,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         self.assertIn("Apple Silicon (M2 Ultra)", ent_txt)
         self.assertIn("128GB", ent_txt)
 
-        # 6. Inbox Triage (`list`/`drop`/`promote --slug --mode append`), Craft Handbook Priority & 320-Line Soft Hint
+        # 6. Inbox Triage (`list`/`drop`/`promote --slug --mode append`), Task Guide Priority & 320-Line Soft Hint
         self.assertEqual(
             kkai_cli.main([
                 "--repo-root", str(self.tmp_dir), "remember",
@@ -1943,7 +1943,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
             kkai_cli.main([
                 "--repo-root", str(self.tmp_dir), "remember",
                 "--type", "sop", "--scope", "creator", "--slug", "editing-handbook",
-                "--title", "Video Editing Craft Handbook",
+                "--title", "Video Editing Task Guide",
                 "--content", "1. Cut breath pauses > 0.4s.\n2. Keep subtitle line length <= 16 chars.",
                 "--now", "2026-11-20T12:00:00Z",
             ]),
@@ -1964,11 +1964,11 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         self.assertIn("Inbox Triage Pending", ctx_txt)
         self.assertIn("Review inbox", ctx_txt)
 
-        # Craft Handbook (`editing-handbook`, type=sop) MUST rank ahead of `audio-pop-fix` (type=insight) even though insight is newer!
+        # Task Guide (`editing-handbook`, type=sop) MUST rank ahead of `audio-pop-fix` (type=insight) even though insight is newer!
         creator_lens = (self.tmp_dir / "00-lenses" / "creator.md").read_text(encoding="utf-8")
-        self.assertLess(creator_lens.index("Video Editing Craft Handbook"), creator_lens.index("Audio Pop Troubleshooting"))
+        self.assertLess(creator_lens.index("Video Editing Task Guide"), creator_lens.index("Audio Pop Troubleshooting"))
         advisor_lens = (self.tmp_dir / "00-lenses" / "advisor.md").read_text(encoding="utf-8")
-        self.assertLess(advisor_lens.index("Video Editing Craft Handbook"), advisor_lens.index("Audio Pop Troubleshooting"))
+        self.assertLess(advisor_lens.index("Video Editing Task Guide"), advisor_lens.index("Audio Pop Troubleshooting"))
 
         list_buf = io.StringIO()
         with contextlib.redirect_stdout(list_buf):
@@ -2255,8 +2255,8 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
 
         self.assertEqual(list((en_dev_b / "04-inbox").glob("conflict-*")), [])
         merged_en_proj = (en_dev_b / "01-state" / "projects" / "cloud-api.md").read_text(encoding="utf-8")
-        self.assertIn("## Atomic Fact Slots", merged_en_proj)
-        self.assertIn("## Bi-Temporal History", merged_en_proj)
+        self.assertIn("## Key-Value Slots", merged_en_proj)
+        self.assertIn("## Change History", merged_en_proj)
         self.assertIn("us-east-1", merged_en_proj)
         self.assertIn("5000rps", merged_en_proj)
         self.assertIn("8443", merged_en_proj)
@@ -2399,15 +2399,20 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
                 0,
             )
         zh_ctx = (zh_vault / "CONTEXT.md").read_text(encoding="utf-8")
-        self.assertIn("Global Cognitive Kernel", zh_ctx)
+        self.assertIn("Global Memory Summary", zh_ctx)
         self.assertIn("Preferred Language: Simplified Chinese (zh-CN)", zh_ctx)
         self.assertIn("Scenario A", (zh_vault / "README.md").read_text(encoding="utf-8"))
         self.assertIn("Preferred Language: Simplified Chinese (zh-CN)", (zh_vault / "README.md").read_text(encoding="utf-8"))
 
-        # Explicit Legacy `KKAI` Chinese-skeleton state compatibility (parse, update, compile & 3-way merge with zero data loss!)
+        # Explicit Legacy `KKAI` Chinese-skeleton & pre-v1.4.1 `Bi-Temporal History` state compatibility (parse, update, compile & 3-way merge with zero data loss!)
         leg_kkai = self.tmp_dir / "legacy_kkai_zh"
         leg_kkai.mkdir()
         _init_legacy_zh_repo(leg_kkai)
+        # Seed a legacy project card using pre-v1.4.1 `Atomic Fact Slots` + `Bi-Temporal History`
+        (leg_kkai / "01-state" / "projects" / "legacy-gw.md").write_text(
+            '---\nid: "project-legacy-gw"\nlayer: STATE\nkind: project\nscope: "ops"\ntitle: "Legacy Gateway"\nstatus: active\nupdated_at: "2026-11-19T00:00:00Z"\n---\n\n# Legacy Gateway\n\n## Atomic Fact Slots\n\n| Slot (`slot`) | Value (`value`) | Updated | Source |\n| :--- | :--- | :--- | :--- |\n| `port` | 8443 | `2026-11-19` | `codex` |\n\n## Project Narrative\n\nPreserve legacy narrative.\n\n## Bi-Temporal History\n\n| valid_from | valid_until | Change Summary | Source Agent |\n| :--- | :--- | :--- | :--- |\n| `2026-11-19` | `present` | Initialized | `codex` |\n',
+            encoding="utf-8",
+        )
         self.assertTrue(kkai_cli._is_legacy_zh_vault(leg_kkai))
         self.assertEqual(
             kkai_cli.main([
@@ -2428,6 +2433,21 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         self.assertEqual(
             kkai_cli.main([
                 "--repo-root", str(leg_kkai),
+                "slot", "legacy-gw", "--set", "tls=enabled", "--source", "claude",
+            ]),
+            0,
+        )
+        self.assertEqual(
+            kkai_cli.main([
+                "--repo-root", str(leg_kkai),
+                "automation", "set", "--id", "leg-cron", "--title", "旧仓定时巡检",
+                "--schedule", "0 9 * * *", "--host-trigger", "cron", "--runner", "steward-bot",
+            ]),
+            0,
+        )
+        self.assertEqual(
+            kkai_cli.main([
+                "--repo-root", str(leg_kkai),
                 "handoff", "--source", "claude", "--scope", "dev",
                 "--focus", "升版 SOP 校验", "--completed", "完成旧仓扫描", "--next", "执行无损合并",
             ]),
@@ -2436,7 +2456,13 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         leg_ctx = (leg_kkai / "CONTEXT.md").read_text(encoding="utf-8")
         self.assertIn("既有中文画像偏好", leg_ctx)
         self.assertIn("升版 SOP 校验", leg_ctx)
-        self.assertIn("2222", (leg_kkai / "00-lenses" / "ops.md").read_text(encoding="utf-8"))
+        self.assertIn("leg-cron[steward-bot]", leg_ctx)
+        leg_ops_lens = (leg_kkai / "00-lenses" / "ops.md").read_text(encoding="utf-8")
+        self.assertIn("2222", leg_ops_lens)
+        self.assertIn("8443", leg_ops_lens)
+        self.assertIn("enabled", leg_ops_lens)
+        leg_gw_txt = (leg_kkai / "01-state" / "projects" / "legacy-gw.md").read_text(encoding="utf-8")
+        self.assertIn("Preserve legacy narrative.", leg_gw_txt)
 
         # (d) Prompt-injection attempts inside `--lang` are strictly rejected!
         for bad_lang in (
@@ -2684,7 +2710,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         import re
 
         oss_root = Path(__file__).resolve().parents[3]
-        self.assertEqual(kkai_cli.VERSION, "1.4.0")
+        self.assertEqual(kkai_cli.VERSION, "1.4.1")
 
         # 1. Read-only `install --probe` JSON + `_infer_preferred_language` (zh-CN, ja, ko, zh-TW, empty explicit_home -> en)
         ro_probe_vault = self.tmp_dir / "ro_probe_vault"
@@ -2704,7 +2730,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         # `--probe` must be 100% read-only: creates ZERO files/folders (no .kkmemo.lock, no 99-system/config.json)
         self.assertEqual(list(ro_probe_vault.iterdir()), [])
         probe_empty = json.loads(probe_buf.getvalue())
-        self.assertEqual(probe_empty["version"], "1.4.0")
+        self.assertEqual(probe_empty["version"], "1.4.1")
         self.assertEqual(probe_empty["os_platform"], sys.platform)
         self.assertEqual(probe_empty["detected_clients"], [])
         self.assertEqual(probe_empty["harvestable_clients"], [])

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-kkMemo Unified CLI & MCP Engine (`./kkmemo`) — Role-Adaptive & Multi-Agent Hardened Memory OS
+kkMemo Unified CLI & MCP Engine (`./kkmemo`) — Role-Adaptive & Multi-Agent Memory Hub
 Zero-Dependency Python 3 (Stdlib Only).
 
-Cognitive 4-Zone + Role-Adaptive Multi-View Lenses Layout:
+4-Folder Storage + Role-Adaptive Multi-View Lenses Layout:
   - `00-lenses/`    Derived scope/topic lenses (`<scope>.md`, <=150), `advisor.md` (<=180), `steward.md` (<=240)
   - `01-state/`     Living State: `handoff.md`, `profile.md`, `entities.md`, `automations.md`, `projects/`
-  - `02-playbooks/` Unified Craft Handbooks, Rules, ADRs (`adr-NNN-<slug>.md`) & Insights (`<slug>.md`)
+  - `02-playbooks/` Task Guides, Playbooks, Rules, ADRs (`adr-NNN-<slug>.md`) & Insights (`<slug>.md`)
   - `03-episodes/`  Immutable Episodic History (`<source>/YYYY/MM/` & `expired-inbox/`)
-  - `04-inbox/`     Zero-Friction Capture & Quarantine Buffer (`list|add|drop` + `promote`, 60-day TTL)
+  - `04-inbox/`     Staging & Quarantine Buffer (`list|add|drop` + `promote`, 60-day TTL)
 """
 from __future__ import annotations
 
@@ -57,8 +57,9 @@ _ensure_utf8_stdio()
 import redact  # noqa: E402
 
 SCHEMA_VERSION = "1.0"
-VERSION = "1.4.0"
-MAX_KERNEL_LINES = 90
+VERSION = "1.4.1"
+MAX_SUMMARY_LINES = 90
+MAX_KERNEL_LINES = MAX_SUMMARY_LINES
 MAX_LENS_LINES = 150
 MAX_FOCUSED_LINES = 160
 MAX_ADVISOR_LINES = 180
@@ -76,7 +77,7 @@ DEFAULT_INBOX_TTL_DAYS = 60
 DEFAULT_HANDOFF_IMMUNITY_FLOOR = 3
 DEFAULT_PROJECT_IMMUNITY_FLOOR = 2
 INBOX_RESONANCE_COOLDOWN_SEC = 21600  # 6 hours
-AUTO_MITOSIS_THRESHOLD = 3
+AUTO_TOPIC_THRESHOLD = 3
 
 SCAN_ROOTS = ["01-state", "02-playbooks", "03-episodes", "04-inbox"]
 RETIRED_STATUSES = ("superseded", "archived", "deprecated", "completed")
@@ -971,8 +972,8 @@ def _load_cooling_config(repo_root: Path) -> Dict[str, int]:
     return res
 
 PLACEHOLDER_LINE_RE = re.compile(
-    r"^(?:[-*]\s*\*\((?:空白待建立|Empty|No active)[^)]*\)\*|"
-    r"\|\s*\*\((?:空白待建立|暂无活跃待办|暂无注册的后台自动化任务|Empty|No active|No registered)[^)]*\)\*[^\n]*)$",
+    r"^(?:[-*]\s*\*\((?:空白待建立|Empty|No active|No scheduled)[^)]*\)\*|"
+    r"\|\s*\*\((?:空白待建立|暂无活跃待办|暂无注册的后台自动化任务|Empty|No active|No registered|No scheduled)[^)]*\)\*[^\n]*)$",
     re.IGNORECASE,
 )
 
@@ -1161,9 +1162,17 @@ def _split_md_table_row(line: str) -> List[str]:
     return [c.replace("\\|", "|").strip() for c in re.split(r"(?<!\\)\|", raw)]
 
 
+HISTORY_HEADING_ALT = r"(?:Change History|Bi-Temporal History|历史演进记录|Changelog)"
+HISTORY_SPLIT_RE = re.compile(rf"\n##\s+{HISTORY_HEADING_ALT}")
+HISTORY_CAPTURE_RE = re.compile(rf"(\n##\s+{HISTORY_HEADING_ALT}[\s\S]*)")
+SLOTS_SECTION_STRIP_RE = re.compile(
+    r"##\s+(?:Key-Value Slots|Slots|Atomic Fact Slots|核心事实槽位)[^\n]*\n+(?:\|[^\n]*(?:\n|$))+"
+)
+
+
 def _split_history_table(raw: str) -> Tuple[str, List[str]]:
     """Split a Markdown file into (main_part, history_table_rows)."""
-    hist_match = re.search(r"(\n##\s+(?:历史演进记录|Bi-Temporal History|Changelog)[\s\S]*)", raw)
+    hist_match = HISTORY_CAPTURE_RE.search(raw)
     if not hist_match:
         return raw.rstrip(), []
 
@@ -1182,7 +1191,7 @@ def _split_history_table(raw: str) -> Tuple[str, List[str]]:
 
 
 # ---------------------------------------------------------------------------
-# Atomic Fact Slots & Entity Parsing Helpers
+# Key-Value Slots & Entity Parsing Helpers
 # ---------------------------------------------------------------------------
 
 def _parse_slot_assignments(slot_args: Optional[List[str]]) -> List[Tuple[str, str]]:
@@ -1199,7 +1208,7 @@ def _parse_slot_assignments(slot_args: Optional[List[str]]) -> List[Tuple[str, s
 
 
 def _parse_slots_table(text: str) -> List[Tuple[str, str, str, str]]:
-    """Parse Atomic Fact Slots table rows into [(key, value, date, source)]."""
+    """Parse key-value slots table rows into [(key, value, date, source)]."""
     rows: List[Tuple[str, str, str, str]] = []
     in_table = False
     seen_sep = False
@@ -1233,7 +1242,7 @@ def _parse_slots_table(text: str) -> List[Tuple[str, str, str, str]]:
 def _render_slots_table(slots: List[Tuple[str, str, str, str]], ui_skeleton: str = "en") -> str:
     _ = ui_skeleton
     lines = [
-        "| Slot (`slot`) | Value (`value`) | Updated | Source |",
+        "| Slot | Value | Updated | Source |",
         "| :--- | :--- | :--- | :--- |",
     ]
     for k, v, d, src in slots:
@@ -1251,7 +1260,7 @@ def _apply_slot_mutations(
     entity_label: str = "",
     ui_skeleton: str = "en",
 ) -> Tuple[List[Tuple[str, str, str, str]], List[str]]:
-    """Mutate slots in-place and produce Bi-Temporal change notes without touching other slots."""
+    """Mutate slots in-place and produce change history notes without touching other slots."""
     _ = ui_skeleton
     ordered_keys: List[str] = [k for k, _, _, _ in existing_slots]
     slot_map: Dict[str, Tuple[str, str, str]] = {
@@ -1313,7 +1322,7 @@ def _parse_entities_blocks(raw_entities: str) -> List[Dict[str, Any]]:
 
         # Strip slots table from chunk to isolate narrative prose
         prose = re.sub(
-            r"\|\s*(?:槽位键|Slot\s*\(`slot`\))[^\n]*\n\|\s*:---[^\n]*(?:\n\|[^\n]*)*",
+            r"\|\s*(?:槽位键|Slot\b)[^\n]*\|[^\n]*(?:当前值|Value\b)[^\n]*\n\|\s*:---[^\n]*(?:\n\|[^\n]*)*",
             "",
             chunk,
         ).strip()
@@ -1779,7 +1788,7 @@ def normalize_scope(
     exclude_path: Optional[Path] = None,
 ) -> Tuple[str, Optional[str]]:
     """
-    Normalize a raw scope into one of the 9 Canonical Seed Scopes (or custom/mitosis scopes):
+    Normalize a raw scope into one of the 9 Canonical Seed Scopes (or custom/auto-grouped scopes):
     Returns `(resolved_scope, preserved_tag_or_none)`.
     """
     s = slugify(raw_scope or "general")
@@ -1812,15 +1821,15 @@ def normalize_scope(
     if s in SCOPE_SYNONYMS:
         return SCOPE_SYNONYMS[s], s
 
-    if _count_active_topic_items(repo_root, s, exclude_path=exclude_path) >= AUTO_MITOSIS_THRESHOLD:
+    if _count_active_topic_items(repo_root, s, exclude_path=exclude_path) >= AUTO_TOPIC_THRESHOLD:
         return s, None
 
     return "general", s
 
 
-def _promote_mitosis_scopes(repo_root: Path) -> List[str]:
+def _promote_topic_scopes(repo_root: Path) -> List[str]:
     """
-    Auto-Mitosis: When >= 3 active projects/playbooks share a non-structural topic tag
+    Auto Topic Grouping: When >= 3 active projects/playbooks share a non-structural topic tag
     that was previously parked in `scope: "general"`, promote their `scope` to that topic!
     """
     tag_docs: Dict[str, List[Path]] = {}
@@ -1847,7 +1856,7 @@ def _promote_mitosis_scopes(repo_root: Path) -> List[str]:
 
     promoted_scopes: List[str] = []
     for tp, paths in sorted(tag_docs.items()):
-        if len(paths) >= AUTO_MITOSIS_THRESHOLD:
+        if len(paths) >= AUTO_TOPIC_THRESHOLD:
             changed_any = False
             for p in paths:
                 raw = p.read_text(encoding="utf-8", errors="replace")
@@ -2173,6 +2182,7 @@ def _strip_empty_tables_and_orphans(raw_lines: List[str]) -> List[str]:
             or "*(Empty" in s
             or "*(No active tasks)*" in s
             or "*(No registered background automations)*" in s
+            or "*(No scheduled automations)*" in s
         ):
             continue
         filtered.append(ln)
@@ -2225,8 +2235,11 @@ def _extract_entry_titles(lines: List[str]) -> List[str]:
         "槽位键 (slot)",
         "事项 / 项目 (focus)",
         "Task ID",
+        "ID",
         "ID (id)",
+        "Slot",
         "Slot (slot)",
+        "Workstream",
         "Workstream (focus)",
     }
     for ln in lines:
@@ -2264,18 +2277,18 @@ def _extract_sort_ts(fpath: Path, meta: Dict[str, Any]) -> str:
 
 
 TASKS_SECTION_HEADER_EN = (
-    "## 2. Active Schedule & Tasks Queue\n\n"
-    "| Task ID | Title | Type | Steward (`steward`) | Expires (`expires`) | Nudge State (`nudge_state`) | Details |\n"
+    "## 2. Active Schedule & Tasks\n\n"
+    "| Task ID | Title | Type | Steward | Expires | Reminders | Details |\n"
     "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |"
 )
 TASKS_SECTION_HEADER = TASKS_SECTION_HEADER_EN
 TASKS_EMPTY_ROW_EN = "| *(No active tasks)* | - | - | - | - | - | - |"
 TASKS_EMPTY_ROW = TASKS_EMPTY_ROW_EN
 TASKS_SEC2_RE = re.compile(
-    r"(##\s+2\.\s+(?:跨会话|Active\s+(?:Schedule\s*&\s*)?Tasks)[^\n]*\n+(?:\|[^\n]*\n\|[^\n]*\n))([\s\S]*?)(?=\n##\s+(?!2\.)|\Z)"
+    r"(##\s+2\.\s+(?:跨会话|Active\s+(?:Schedule\s*&\s*)?Tasks|Schedule\s*&\s*Tasks)[^\n]*\n+(?:\|[^\n]*\n\|[^\n]*\n))([\s\S]*?)(?=\n##\s+(?!2\.)|\Z)"
 )
 
-AUTOMATIONS_EMPTY_ROW_EN = "| *(No registered background automations)* | - | - | - | - | - | - | - |"
+AUTOMATIONS_EMPTY_ROW_EN = "| *(No scheduled automations)* | - | - | - | - | - | - | - |"
 AUTOMATIONS_EMPTY_ROW = AUTOMATIONS_EMPTY_ROW_EN
 
 
@@ -2298,12 +2311,12 @@ def _history_section_header(ui_skeleton: str = "en", is_handoff: bool = False) -
     _ = ui_skeleton
     if is_handoff:
         return (
-            "## Bi-Temporal History\n\n"
+            "## Change History\n\n"
             "| valid_from | valid_until | Agent | Handoff Summary |\n"
             "| :--- | :--- | :--- | :--- |"
         )
     return (
-        "## Bi-Temporal History\n\n"
+        "## Change History\n\n"
         "| valid_from | valid_until | Change Summary | Source Agent |\n"
         "| :--- | :--- | :--- | :--- |"
     )
@@ -2443,6 +2456,47 @@ def _evict_expired_handoff_tasks(handoff_path: Path, ref_now: dt.datetime) -> Li
     return [ev["id"] for ev in evicted]
 
 
+def _is_automation_header_or_empty(line: str) -> bool:
+    s = line.strip()
+    if (
+        not s.startswith("|")
+        or ":---" in s
+        or PLACEHOLDER_LINE_RE.match(s)
+        or "暂无注册的后台自动化任务" in s
+        or "No registered background automations" in s
+        or "No scheduled automations" in s
+    ):
+        return True
+    cols = _split_md_table_row(s)
+    if len(cols) >= 6:
+        c0 = re.sub(r"[*`]", "", cols[0]).split("(")[0].strip().lower()
+        c2 = re.sub(r"[*`]", "", cols[2]).split("(")[0].strip().lower()
+        if c0 in ("id", "任务 id") and c2 in ("schedule", "周期/触发"):
+            return True
+    return False
+
+
+def _is_workstream_header_or_empty(line: str) -> bool:
+    s = line.strip()
+    if (
+        not s.startswith("|")
+        or ":---" in s
+        or PLACEHOLDER_LINE_RE.match(s)
+        or "空白待建立" in s
+        or "*(Empty" in s
+    ):
+        return True
+    cols = _split_md_table_row(s)
+    if len(cols) >= 5:
+        c0 = re.sub(r"[*`]", "", cols[0]).split("(")[0].strip().lower()
+        c2 = re.sub(r"[*`]", "", cols[2]).split("(")[0].strip().lower()
+        if c0 in ("workstream", "事项 / 项目") and (
+            c2 in ("last agent", "agent", "最近执勤", "updated", "更新时间")
+        ):
+            return True
+    return False
+
+
 def _ensure_automations_file(
     auto_path: Path, today: str, iso_now: str, ui_skeleton: Optional[str] = None
 ) -> None:
@@ -2457,7 +2511,7 @@ def _ensure_automations_file(
                 'id: "state-automations"',
                 "layer: STATE",
                 "type: automation",
-                'title: "Exclusive Automation Registry"',
+                'title: "Scheduled Automations"',
                 "status: active",
                 "locked: true",
                 "confidence: high",
@@ -2467,24 +2521,24 @@ def _ensure_automations_file(
                 f'valid_from: "{today}"',
                 "valid_until: null",
                 'topic_tags: ["automations", "cron", "locked"]',
-                'summary: "Cross-agent exclusive lock registry for background cron jobs and daemons."',
+                'summary: "Shared lock table for scheduled cron jobs and background agents to prevent duplicate runs."',
                 "---",
                 "",
-                "# Exclusive Automation Registry",
+                "# Scheduled Automations",
                 "",
-                "> **🔒 Exclusive Runner Lock**: Every autonomous agent MUST check this table before creating a Cron / Heartbeat / background poller. If an `id` is already `running` or `transferring` under another `active_runner`, do NOT duplicate it; pass `./kkmemo automation set ... --force-takeover` ONLY when the user explicitly orders a handoff and stop the previous host trigger.",
+                "> **🔒 Runner Lock**: Check this table before creating any cron job or background timer. Never duplicate an ID already `running` or `transferring` under another runner; pass `--force-takeover` only on explicit user handoff and stop the old trigger.",
                 "",
-                "## 1. Registered Automations",
+                "## 1. Scheduled Automations",
                 "",
-                "| ID (`id`) | Automation (`title`) | Schedule (`schedule`) | Host Trigger (`host_trigger`) | Active Runner (`active_runner`) | Status (`status`) | Updated | Notes (`notes`) |",
+                "| ID | Automation | Schedule | Trigger | Runner | Status | Updated | Notes |",
                 "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
                 AUTOMATIONS_EMPTY_ROW_EN,
                 "",
-                "## Bi-Temporal History",
+                "## Change History",
                 "",
                 "| valid_from | valid_until | Change Summary | Source Agent |",
                 "| :--- | :--- | :--- | :--- |",
-                f"| `{today}` | `present` | Initialized exclusive automation lock registry | `system-init` |",
+                f"| `{today}` | `present` | Initialized scheduled automations lock table | `system-init` |",
                 "",
             ]
         ),
@@ -2501,14 +2555,7 @@ def _parse_automations_file(auto_path: Path) -> List[Dict[str, str]]:
     items: List[Dict[str, str]] = []
     for ln in main_part.splitlines():
         s = ln.strip()
-        if (
-            not s.startswith("|")
-            or ":---" in s
-            or "任务 ID" in s
-            or "ID (`id`)" in s
-            or "暂无注册的后台自动化任务" in s
-            or "No registered background automations" in s
-        ):
+        if _is_automation_header_or_empty(s):
             continue
         cols = _split_md_table_row(s)
         if len(cols) >= 7:
@@ -2560,20 +2607,13 @@ def _parse_handoff_workstreams_and_tasks(
     task_rows: List[str] = []
 
     m_sec1 = re.search(
-        r"##\s+1\.[^\n]*\n+([\s\S]*?)(?=\n##\s+2\.|\n##\s+(?:历史演进记录|Bi-Temporal History)|\Z)",
+        rf"##\s+1\.[^\n]*\n+([\s\S]*?)(?=\n##\s+2\.|\n##\s+{HISTORY_HEADING_ALT}|\Z)",
         body,
     )
     if m_sec1:
         for ln in m_sec1.group(1).splitlines():
             s = ln.strip()
-            if (
-                not s.startswith("|")
-                or ":---" in s
-                or "事项 / 项目" in s
-                or "Workstream (`focus`)" in s
-                or "空白待建立" in s
-                or "*(Empty" in s
-            ):
+            if _is_workstream_header_or_empty(s):
                 continue
             cols = _split_md_table_row(s)
             if len(cols) >= 6:
@@ -2655,9 +2695,7 @@ def _render_md_excerpt(
     if str(meta.get("status", "active")).lower() in RETIRED_STATUSES:
         return None
     title = str(meta.get("title") or extract_first_heading(body, fpath.stem))
-    active_body = re.split(
-        r"\n##\s+(?:历史演进记录|Bi-Temporal History|Changelog)", body
-    )[0].strip()
+    active_body = HISTORY_SPLIT_RE.split(body)[0].strip()
     active_body = re.sub(r"^#\s+[^\n]+\n*", "", active_body).strip()
     compact_lines = _strip_empty_tables_and_orphans(active_body.splitlines())
 
@@ -2704,7 +2742,7 @@ def _write_if_changed_ignoring_ts(target_file: Path, content: str) -> None:
 
 def _extract_playbook_bullets(body: str, summary: str) -> List[str]:
     """Extract up to 3 concise, high-signal bullet/prose lines from a playbook body."""
-    main_body = re.split(r"\n##\s+(?:历史演进记录|Bi-Temporal History|Changelog)", body)[0]
+    main_body = HISTORY_SPLIT_RE.split(body)[0]
     bullets: List[str] = []
     sum_norm = (summary or "").strip()
     for raw_ln in main_body.splitlines():
@@ -2731,11 +2769,11 @@ def compile_hot_context(
 ) -> Path:
     """
     Compile Role-Adaptive Multi-View Context:
-      1) Auto-evict expired tasks (`expires < today` in owner timezone) & promote Auto-Mitosis scopes (`>=3` items).
+      1) Auto-evict expired tasks (`expires < today` in owner timezone) & promote auto-grouped topic scopes (`>=3` items).
       2) Derived Static Scope & Topic Lenses (`00-lenses/<scope>.md`, <=150 lines) ONLY for scopes/topics
          with >=1 real item (Zero-Item Auto-Hide + Zero-Blindness Overflow).
-      3) Autonomous Steward Panorama (`00-lenses/steward.md`, <=240 lines) when repo has real state.
-      4) Universal L0 Router (`CONTEXT.md`, <=90 lines) with `[AWAY]` banner, `automations` summary,
+      3) Steward Summary (`00-lenses/steward.md`, <=240 lines) and Advisor Summary (`00-lenses/advisor.md`, <=180 lines) when repo has real state.
+      4) Global Memory Summary (`CONTEXT.md`, <=90 lines) with `[AWAY]` banner, `automations` summary,
          Inbox Resonance Prompt, Profile, Active Workstreams, and Non-Empty Lens Navigation Table.
     """
     owner_tz = _resolve_owner_tz(repo_root)
@@ -2747,9 +2785,9 @@ def compile_hot_context(
 
     handoff_path = repo_root / "01-state" / "handoff.md"
     evicted_tasks = _evict_expired_handoff_tasks(handoff_path, ref_now)
-    promoted_mitosis = _promote_mitosis_scopes(repo_root)
+    promoted_topics = _promote_topic_scopes(repo_root)
 
-    if index_data is None or evicted_tasks or promoted_mitosis:
+    if index_data is None or evicted_tasks or promoted_topics:
         index_data = build_catalog_and_stats(repo_root)
 
     cool_cfg = _load_cooling_config(repo_root)
@@ -2812,11 +2850,9 @@ def compile_hot_context(
             if isinstance(raw_tags, str):
                 raw_tags = [t.strip() for t in raw_tags.split(",") if t.strip()]
             tag_slugs = {slugify(str(t)) for t in raw_tags if str(t).strip()}
-            narrative = re.split(r"\n##\s+(?:历史演进记录|Bi-Temporal History|Changelog)", body)[0].strip()
+            narrative = HISTORY_SPLIT_RE.split(body)[0].strip()
             narrative = re.sub(r"^#\s+[^\n]+\n*", "", narrative).strip()
-            narrative = re.sub(
-                r"##\s+(?:核心事实槽位|Atomic Fact Slots)[^\n]*\n+(?:\|[^\n]*(?:\n|$))+", "", narrative
-            ).strip()
+            narrative = SLOTS_SECTION_STRIP_RE.sub("", narrative).strip()
             narrative = re.sub(
                 r"^##\s+(?:项目背景与活跃正文|Project Narrative)[^\n]*\n*", "", narrative
             ).strip()
@@ -2845,7 +2881,7 @@ def compile_hot_context(
             else:
                 active_projects.append(item)
 
-    # Load active playbooks (Craft Handbooks / SOPs / Rules / ADRs prioritized ahead of one-off Insights)
+    # Load active playbooks (Task Guides / SOPs / Rules / ADRs prioritized ahead of one-off Insights)
     playbooks_dir = repo_root / "02-playbooks"
     active_playbooks: List[Dict[str, Any]] = []
     if playbooks_dir.exists() and not playbooks_dir.is_symlink():
@@ -2895,7 +2931,7 @@ def compile_hot_context(
         reverse=True,
     )
 
-    # 2. Discover non-empty scopes + Auto-Mitosis topic lenses (`>=3` active projects/playbooks)
+    # 2. Discover non-empty scopes + auto-grouped topic lenses (`>=3` active projects/playbooks)
     primary_scopes: Set[str] = set()
     for p in active_projects + dormant_projects:
         primary_scopes.add(p["scope"])
@@ -2909,21 +2945,21 @@ def compile_hot_context(
         for tg in doc_it["tag_slugs"]:
             if tg and tg not in STRUCTURAL_TAGS:
                 topic_counts[tg] = topic_counts.get(tg, 0) + 1
-    mitosis_topics: Set[str] = {
+    derived_topics: Set[str] = {
         tg for tg, cnt in topic_counts.items()
-        if cnt >= AUTO_MITOSIS_THRESHOLD and tg not in primary_scopes and tg not in ("steward", "advisor")
+        if cnt >= AUTO_TOPIC_THRESHOLD and tg not in primary_scopes and tg not in ("steward", "advisor")
     }
 
-    all_domain_lenses = sorted(primary_scopes | mitosis_topics)
+    all_domain_lenses = sorted(primary_scopes | derived_topics)
     lenses_dir = repo_root / "00-lenses"
     lenses_dir.mkdir(parents=True, exist_ok=True)
 
     scope_stats: List[Dict[str, Any]] = []
     for scope in all_domain_lenses:
-        is_mitosis = scope in mitosis_topics and scope not in primary_scopes
+        is_derived_topic = scope in derived_topics and scope not in primary_scopes
         match_doc = (
             (lambda it: it["scope"] == scope or scope in it["tag_slugs"])
-            if is_mitosis
+            if is_derived_topic
             else (lambda it: it["scope"] == scope)
         )
         s_active_ws = [w for w in active_ws if w["scope"] == scope]
@@ -2948,7 +2984,7 @@ def compile_hot_context(
             pb_cap: int,
             ent_cap: int,
         ) -> List[str]:
-            lens_label = f"{scope} [Auto-Derived Topic]" if is_mitosis else scope
+            lens_label = f"{scope} [Auto Topic Summary]" if is_derived_topic else scope
             ll: List[str] = [
                 "---",
                 f'id: "lens-{scope}"',
@@ -2960,7 +2996,7 @@ def compile_hot_context(
                 "",
                 f"# kkMemo Scope Lens — `{lens_label}` (`00-lenses/{scope}.md`)",
                 "",
-                f"> Back to Global Kernel: [`../CONTEXT.md`](../CONTEXT.md) | Focus command: `./kkmemo context --scope {scope}`",
+                f"> Back to Global Summary: [`../CONTEXT.md`](../CONTEXT.md) | Focus command: `./kkmemo context --scope {scope}`",
             ]
             if lang_directive:
                 ll.append(f"- {lang_directive}")
@@ -2968,7 +3004,7 @@ def compile_hot_context(
             if s_active_ws or s_dormant_ws:
                 ll.append("## 1. Active Workstreams (`01-state/handoff.md`)")
                 if s_active_ws:
-                    ll.append("| Workstream (`focus`) | Agent | Updated | Completed | Next Steps |")
+                    ll.append("| Workstream | Agent | Updated | Completed | Next Steps |")
                     ll.append("| :--- | :--- | :--- | :--- | :--- |")
                     for w in s_active_ws[:8]:
                         ll.append(
@@ -2998,7 +3034,7 @@ def compile_hot_context(
                 ll.append("")
 
             if s_active_proj or s_dormant_proj:
-                ll.append("## 3. Active Projects & Atomic Slots (`01-state/projects/`)")
+                ll.append("## 3. Active Projects & Slots (`01-state/projects/`)")
                 shown_proj_total = proj_detail_cap + proj_list_cap
                 for idx_p, proj in enumerate(s_active_proj[:shown_proj_total]):
                     rel_link = f"../{proj['path']}"
@@ -3094,16 +3130,16 @@ def compile_hot_context(
                 "entities": len(s_entities),
                 "workstreams": len(s_active_ws),
                 "stale_cnt": s_stale_cnt,
-                "is_mitosis": is_mitosis,
+                "is_derived_topic": is_derived_topic,
             }
         )
 
-    # 3. Compile Autonomous Steward Panorama (`00-lenses/steward.md`, <=240 lines) when state exists
+    # 3. Compile Steward Summary (`00-lenses/steward.md`, <=240 lines) & Advisor Summary (`00-lenses/advisor.md`, <=180 lines) when state exists
     profile_path = repo_root / "01-state" / "profile.md"
     prof_has_real = False
     if profile_path.exists():
         _, p_body = parse_frontmatter(profile_path.read_text(encoding="utf-8", errors="replace"))
-        p_act = re.split(r"\n##\s+(?:历史演进记录|Bi-Temporal History|Changelog)", p_body)[0]
+        p_act = HISTORY_SPLIT_RE.split(p_body)[0]
         p_act = re.sub(r"^#\s+[^\n]+\n*", "", p_act).strip()
         prof_has_real = bool(_strip_empty_tables_and_orphans(p_act.splitlines()))
 
@@ -3121,7 +3157,7 @@ def compile_hot_context(
     )
 
     if has_any_real_state:
-        steward_lines = _build_steward_panorama_lines(
+        steward_lines = _build_steward_summary_lines(
             repo_root=repo_root,
             now_iso=now_iso,
             today=today,
@@ -3138,7 +3174,7 @@ def compile_hot_context(
         )
         _write_if_changed_ignoring_ts(lenses_dir / "steward.md", "\n".join(steward_lines) + "\n")
 
-        advisor_lines = _build_advisor_panorama_lines(
+        advisor_lines = _build_advisor_summary_lines(
             repo_root=repo_root,
             now_iso=now_iso,
             today=today,
@@ -3161,11 +3197,11 @@ def compile_hot_context(
     if not any(lenses_dir.glob("*.md")):
         (lenses_dir / ".gitkeep").touch()
 
-    # 4. Compile Minimal Global Kernel `CONTEXT.md` (<=90 lines)
+    # 4. Compile Global Memory Summary `CONTEXT.md` (<=90 lines)
     total_active_domain_items = len(active_projects) + len(active_playbooks)
     is_tiny_repo = total_active_domain_items > 0 and total_active_domain_items <= 3
 
-    def _build_kernel_lines(
+    def _build_summary_lines(
         prof_max: int,
         ws_cap: int,
         task_cap: int,
@@ -3185,7 +3221,7 @@ def compile_hot_context(
             )
             lines: List[str] = [
                 "---",
-                'id: "kkmemo-l0-global-kernel"',
+                'id: "kkmemo-l0-global-summary"',
                 "layer: L0",
                 f'schema: "{SCHEMA_VERSION}"',
                 f'compiled_at: "{now_iso}"',
@@ -3193,7 +3229,7 @@ def compile_hot_context(
                 'generator: "./kkmemo compile"',
                 "---",
                 "",
-                "# kkMemo — Global Cognitive Kernel (Global Kernel)",
+                "# kkMemo — Global Memory Summary",
                 "",
                 f"> 🟢 Interactive coding/CLI agents: read this file + [`./AGENTS.md`](./AGENTS.md) and run `./kkmemo context --cwd \"$PWD\"`; autonomous bots: read {steward_ref}; web/mobile advisors (e.g. ChatGPT): read {advisor_ref} (never scan `03-episodes/`).",
             ]
@@ -3255,7 +3291,7 @@ def compile_hot_context(
             lines.append(f"## {sec_num}. Active Workstreams (`01-state/handoff.md`)")
             sec_num += 1
             if active_ws:
-                lines.append("| Workstream (`focus`) | Scope | Agent | Updated | Completed | Next Steps |")
+                lines.append("| Workstream | Scope | Agent | Updated | Completed | Next Steps |")
                 lines.append("| :--- | :--- | :--- | :--- | :--- | :--- |")
                 for w in active_ws[:ws_cap]:
                     lines.append(
@@ -3283,7 +3319,7 @@ def compile_hot_context(
             if scope_stats:
                 lines.append(f"## {sec_num}. Domain Context Lenses (`00-lenses/`)")
                 sec_num += 1
-                lines.append("| Scope (`scope`) | Active Projects | Dormant | Playbooks/ADR | Alerts | On-Demand Lens |")
+                lines.append("| Scope | Active Projects | Dormant | Playbooks/ADR | Alerts | On-Demand Lens |")
                 lines.append("| :--- | :--- | :--- | :--- | :--- | :--- |")
                 for ss in scope_stats[:lens_cap]:
                     warn_s = f"⚠️ {ss['stale_cnt']}" if ss["stale_cnt"] else "-"
@@ -3320,7 +3356,7 @@ def compile_hot_context(
             return lines
         return []
 
-    kernel_tiers = [
+    summary_tiers = [
         (10, 8, 4, 10, 3),
         (8, 6, 3, 9, 2),
         (6, 5, 2, 8, 2),
@@ -3329,15 +3365,15 @@ def compile_hot_context(
         (2, 2, 1, 4, 0),
     ]
     final_lines: List[str] = []
-    for kt in kernel_tiers:
-        candidate = _build_kernel_lines(*kt)
+    for st in summary_tiers:
+        candidate = _build_summary_lines(*st)
         final_lines = candidate
-        if len(candidate) <= MAX_KERNEL_LINES:
+        if len(candidate) <= MAX_SUMMARY_LINES:
             break
 
-    if len(final_lines) > MAX_KERNEL_LINES:
-        final_lines = final_lines[: MAX_KERNEL_LINES - 1] + [
-            "- *(Reached 90-line Kernel cap; read `00-lenses/` or run `./kkmemo context`)*"
+    if len(final_lines) > MAX_SUMMARY_LINES:
+        final_lines = final_lines[: MAX_SUMMARY_LINES - 1] + [
+            "- *(Reached 90-line summary cap; read `00-lenses/` or run `./kkmemo context`)*"
         ]
 
     context_path = repo_root / "CONTEXT.md"
@@ -3345,7 +3381,7 @@ def compile_hot_context(
     return context_path
 
 
-def _build_steward_panorama_lines(
+def _build_steward_summary_lines(
     repo_root: Path,
     now_iso: str,
     today: str,
@@ -3383,7 +3419,7 @@ def _build_steward_panorama_lines(
             'generator: "./kkmemo compile"',
             "---",
             "",
-            "# kkMemo Autonomous Steward Panorama (`00-lenses/steward.md`)",
+            "# kkMemo Steward Summary (`00-lenses/steward.md`)",
             "",
             (
                 f"> 🧭 For 24/7 Autonomous Agents | Local Date: `{today}` | Cron Heartbeat: `./kkmemo context --mode cron"
@@ -3447,12 +3483,12 @@ def _build_steward_panorama_lines(
             sl.extend(prof_lines[1:] if len(prof_lines) > 1 else prof_lines)
             sl.append("")
 
-        # 2. Exclusive Automation Registry
+        # 2. Scheduled Automations
         sl.append(
-            "## 2. Exclusive Automation Registry (`01-state/automations.md` — Check Before Creating Timers)"
+            "## 2. Scheduled Automations (`01-state/automations.md` — Check Before Creating Timers)"
         )
         if automations_list:
-            sl.append("| ID | Title | Schedule | Host Trigger | Active Runner | Status | Notes |")
+            sl.append("| ID | Title | Schedule | Trigger | Runner | Status | Notes |")
             sl.append("| :--- | :--- | :--- | :--- | :--- | :--- | :--- |")
             for a in automations_list[:auto_cap]:
                 sl.append(
@@ -3463,7 +3499,7 @@ def _build_steward_panorama_lines(
                 sl.append(f"- *({len(automations_list) - auto_cap} more in `01-state/automations.md`)*")
         else:
             sl.append(
-                "- *(No registered background automations; claim an exclusive lock via `./kkmemo automation set --id ...`)*"
+                "- *(No scheduled automations; claim a runner lock via `./kkmemo automation set --id ...`)*"
             )
         sl.append("")
 
@@ -3477,7 +3513,7 @@ def _build_steward_panorama_lines(
                     f"- **[{w['scope']}] {w['focus']}** (`{w['agent']}`, `{w['updated']}`): Completed {w['completed'][:42]} → Next {w['next'][:42]}"
                 )
         if parsed_tasks:
-            sl.append("| Task ID | Title | Type | Steward | Expires | Nudge State | Details |")
+            sl.append("| Task ID | Title | Type | Steward | Expires | Reminders | Details |")
             sl.append("| :--- | :--- | :--- | :--- | :--- | :--- | :--- |")
             for t in parsed_tasks[:task_cap]:
                 sl.append(
@@ -3487,12 +3523,12 @@ def _build_steward_panorama_lines(
             sl.append("- *(No active workstreams or tasks)*")
         sl.append("")
 
-        # 4. Core Entities & Server/Device Slots Quick-Ref
+        # 4. Shared Entities & Server/Device Slots Quick-Ref
         ordered_ents = [e for e in entities_list if e["slug"] != "connected-agents"] + [
             e for e in entities_list if e["slug"] == "connected-agents"
         ]
         if ordered_ents:
-            sl.append("## 4. Core Entities & Device/Server Slots (`01-state/entities.md`)")
+            sl.append("## 4. Shared Entities & Device/Server Slots (`01-state/entities.md`)")
             for ent in ordered_ents[:ent_cap]:
                 slot_kv = ", ".join(f"`{k}`={v[:38]}" for k, v, _, _ in ent["slots"][:ent_slot_cap])
                 prose_hint = f" — {ent['prose'].splitlines()[0][:55]}" if (ent["prose"] and not slot_kv) else ""
@@ -3540,7 +3576,7 @@ def _build_steward_panorama_lines(
     return out
 
 
-def _build_advisor_panorama_lines(
+def _build_advisor_summary_lines(
     repo_root: Path,
     now_iso: str,
     today: str,
@@ -3553,8 +3589,8 @@ def _build_advisor_panorama_lines(
     active_playbooks: List[Dict[str, Any]],
 ) -> List[str]:
     """
-    Build `00-lenses/advisor.md` (`<= 180` lines): 1-hop zero-cron-noise full panorama
-    tailored for Conversational Advisor AIs (`ChatGPT / Claude Web & Mobile` via GitHub Plugin).
+    Build `00-lenses/advisor.md` (`<= 180` lines): 1-hop zero-cron-noise summary
+    tailored for Chat AI apps (`ChatGPT / Claude` on web, mobile & desktop).
     Strictly excludes `automations.md` cron polling tables and `Connected Agents` hook paths.
     """
     ui_skeleton, preferred_lang = _resolve_repo_language(repo_root)
@@ -3586,7 +3622,7 @@ def _build_advisor_panorama_lines(
             'generator: "./kkmemo compile"',
             "---",
             "",
-            "# kkMemo Conversational Advisor Panorama (`00-lenses/advisor.md`)",
+            "# kkMemo Advisor Summary (`00-lenses/advisor.md`)",
             "",
             f"> 🌐 For Web/Mobile Conversational AI (ChatGPT / Claude) | Local Date: `{today}` | Rules: [`../AGENTS.md`](../AGENTS.md)",
         ]
@@ -3636,8 +3672,8 @@ def _build_advisor_panorama_lines(
             al.append("- *(No active workstreams or upcoming tasks)*")
         al.append("")
 
-        # 3. Cross-Domain Active Projects Panorama
-        al.append("## 3. Cross-Domain Active Projects (01-state/projects/)")
+        # 3. Cross-Domain Active Projects
+        al.append("## 3. Active Projects (01-state/projects/)")
         if active_projects:
             for p in active_projects[:proj_cap]:
                 clean_slots = [
@@ -3654,8 +3690,8 @@ def _build_advisor_panorama_lines(
             al.append("- *(No active projects recorded)*")
         al.append("")
 
-        # 4. Playbooks, Decision Principles & SOP Essence
-        al.append("## 4. Craft Handbooks, Decision Principles & SOPs (02-playbooks/)")
+        # 4. Task Guides, Playbooks & Decisions
+        al.append("## 4. Task Guides, Playbooks & Decisions (02-playbooks/)")
         if active_playbooks:
             for pb in active_playbooks[:pb_cap]:
                 al.append(
@@ -3960,8 +3996,8 @@ def render_focused_context(
     Assemble Role-Adaptive runtime context:
       - `interactive` (default, <=160 lines): Narrow & deep (`CONTEXT.md` + matched project slots + domain lens,
         omitting autonomous automation lock noise & unrelated life/health clutter when coding).
-      - `autonomous` (<=240 lines): Broad Steward Panorama (`00-lenses/steward.md` + optional `--agent` spotlight).
-      - `advisor` (<=180 lines): 1-hop Conversational Advisor Panorama (`00-lenses/advisor.md`, zero cron noise).
+      - `autonomous` (<=240 lines): Steward Summary (`00-lenses/steward.md` + optional `--agent` spotlight).
+      - `advisor` (<=180 lines): Advisor Summary (`00-lenses/advisor.md`, zero cron noise).
       - `cron` (<=50 lines): Ultra-lean heartbeat slice (`[AWAY]` + owned automations + actionable tasks + ops slots).
     """
     eff_mode = (mode or "interactive").strip().lower()
@@ -3997,7 +4033,7 @@ def render_focused_context(
         ]
         regular_tasks = [t for t in parsed_tasks if t["kind"].upper() != "AWAY"]
         pending_inbox = [e for e in idx_d["entries"] if e["layer"] == "INBOX"]
-        a_lines = _build_advisor_panorama_lines(
+        a_lines = _build_advisor_summary_lines(
             repo_root=repo_root,
             now_iso=idx_d["stats"]["generated_at"],
             today=today,
@@ -4056,7 +4092,7 @@ def render_focused_context(
                 )
         pending_inbox = [e for e in idx_d["entries"] if e["layer"] == "INBOX"]
         stale_by_path = {e["path"]: list(e.get("stale_refs") or []) for e in idx_d["entries"] if e.get("stale_refs")}
-        s_lines = _build_steward_panorama_lines(
+        s_lines = _build_steward_summary_lines(
             repo_root=repo_root,
             now_iso=idx_d["stats"]["generated_at"],
             today=today,
@@ -4112,11 +4148,9 @@ def render_focused_context(
         slots = _parse_slots_table(p_body)
         if slots:
             out_lines.append(_render_slots_table(slots, ui_skeleton=ui_skeleton))
-        narr = re.split(r"\n##\s+(?:历史演进记录|Bi-Temporal History|Changelog)", p_body)[0].strip()
+        narr = HISTORY_SPLIT_RE.split(p_body)[0].strip()
         narr = re.sub(r"^#\s+[^\n]+\n*", "", narr).strip()
-        narr = re.sub(
-            r"##\s+(?:核心事实槽位|Atomic Fact Slots)[^\n]*\n+(?:\|[^\n]*(?:\n|$))+", "", narr
-        ).strip()
+        narr = SLOTS_SECTION_STRIP_RE.sub("", narr).strip()
         narr = re.sub(
             r"^##\s+(?:项目背景与活跃正文|Project Narrative)[^\n]*\n*", "", narr
         ).strip()
@@ -4138,7 +4172,7 @@ def render_focused_context(
             _, lens_body = parse_frontmatter(lens_path.read_text(encoding="utf-8", errors="replace"))
             lens_lines = [
                 ln for ln in lens_body.splitlines()
-                if not ln.strip().startswith(("> Back to Global Kernel", "- 🌐 **Preferred Language:"))
+                if not ln.strip().startswith(("> Back to Global Summary", "> Back to Global Kernel", "- 🌐 **Preferred Language:"))
             ]
             out_lines.append(f"## 🔍 Focused Domain Lens (`00-lenses/{target_scope}.md`)")
             remaining_budget = max(10, MAX_FOCUSED_LINES - len(out_lines) - 2)
@@ -4495,9 +4529,9 @@ def _insert_entry_most_recent_first(main_part: str, new_block: str, item_type: s
     if item_type == "goal":
         anchor_patterns.append(r"(##\s+3\.\s+(?:长期目标|Long-Term Goals)[^\n]*\n+)")
     elif item_type == "preference":
-        anchor_patterns.append(r"(##\s+2\.\s+(?:全局|Global Preferences)[^\n]*\n+)")
+        anchor_patterns.append(r"(##\s+2\.\s+(?:全局|Global Preferences|Preferences)[^\n]*\n+)")
     elif item_type == "entity":
-        anchor_patterns.append(r"(##\s+1\.\s+(?:核心实体台账|Canonical Entity Registry)[^\n]*\n+)")
+        anchor_patterns.append(r"(##\s+1\.\s+(?:Entities|Shared Entities|Devices|核心实体台账|Canonical Entity Registry)[^\n]*\n+)")
 
     for pat in anchor_patterns:
         m = re.search(pat, cleaned)
@@ -4534,7 +4568,7 @@ def _upsert_singleton_state(
     task_kind: str = "TODO",
 ) -> None:
     """
-    Upsert a preference, goal, entity (with Atomic Fact Slots!), or task into
+    Upsert a preference, goal, entity (with key-value slots), or task into
     `01-state/profile.md`, `01-state/entities.md`, or `01-state/handoff.md`.
     """
     if not target_path.exists():
@@ -4544,7 +4578,7 @@ def _upsert_singleton_state(
     doc_ui = _infer_doc_ui_skeleton(raw, fallback=repo_ui)
     is_en = doc_ui == "en"
 
-    # Resolve canonical entity title early so entity_ts_<slug> tracks the canonical entity!
+    # Resolve matched entity title early so entity_ts_<slug> tracks the primary entity!
     old_meta, _ = parse_frontmatter(raw)
     matched_ent: Optional[Dict[str, Any]] = None
     if item_type == "entity":
@@ -4783,11 +4817,11 @@ def _infer_scope_from_wikilinks(repo_root: Path, body: str) -> Optional[str]:
 
 def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
     """
-    Fast-Path Admission, Atomic Fact Slots, Scope Normalization & Security Guard:
+    Fast-Path Admission, Key-Value Slots, Scope Normalization & Security Guard:
     - Blocks suspected prompt-injection payloads before entering `01-state/` or `02-playbooks/`.
     - `--untrusted` quarantines external email/web content into `04-inbox/` (`confidence: low`).
     - Subjective `preference`/`goal` without `--confirmed-by-user` -> routed to `04-inbox/`.
-    - Normalizes scopes into the 9 Canonical Seed Scopes (preserving synonym tags & Auto-Mitosis).
+    - Normalizes scopes into the 9 Seed Scopes (preserving synonym tags & auto topic grouping).
     """
     mem_type = str(getattr(args, "type", "decision") or "decision").lower()
     if mem_type not in VALID_MEMORY_TYPES:
@@ -4893,7 +4927,7 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
         )
         return cmd_inbox_add(inbox_ns, repo_root)
 
-    # Gate 3 Goldilocks Guardrail
+    # Gate 3 Write & Confirmation Rules
     if args.type in ("preference", "goal") and not getattr(args, "confirmed_by_user", False):
         inbox_ns = argparse.Namespace(
             title=safe_title,
@@ -5031,7 +5065,7 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
         if not src_conv and old_meta.get("source_conversation"):
             src_conv = str(old_meta["source_conversation"])
 
-        # Preserve & mutate Atomic Fact Slots independently of narrative!
+        # Preserve & mutate key-value slots independently of narrative!
         old_slots = _parse_slots_table(old_body)
         final_slots, slot_notes = _apply_slot_mutations(
             old_slots, set_slots, del_slots, today=today, source=args.source, ui_skeleton=eff_doc_ui
@@ -5039,13 +5073,9 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
         _echo_slot_diffs(slot_notes)
 
         # Isolate existing narrative cleanly (without slots table or history table)
-        old_active = re.split(
-            r"\n##\s+(?:历史演进记录|Bi-Temporal History|Changelog)", old_body
-        )[0].strip()
+        old_active = HISTORY_SPLIT_RE.split(old_body)[0].strip()
         old_active = re.sub(r"^#\s+[^\n]+\n*", "", old_active).strip()
-        old_active = re.sub(
-            r"##\s+(?:核心事实槽位|Atomic Fact Slots)[^\n]*\n+(?:\|[^\n]*(?:\n|$))+", "", old_active
-        ).strip()
+        old_active = SLOTS_SECTION_STRIP_RE.sub("", old_active).strip()
         old_active = re.sub(
             r"^##\s+(?:项目背景与活跃正文|Project Narrative)[^\n]*\n*", "", old_active
         ).strip()
@@ -5115,7 +5145,7 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
         body_sections.extend(
             [
                 "",
-                "## Atomic Fact Slots",
+                "## Key-Value Slots",
                 "",
                 _render_slots_table(final_slots, ui_skeleton=eff_doc_ui),
             ]
@@ -5141,7 +5171,7 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
             f"[kkmemo hint] Playbook '{target_path.name}' has {rendered_lines} lines (>{PLAYBOOK_SOFT_LINE_WARN}); "
             "consider '--mode upsert' to merge duplicate rules while keeping key examples."
         )
-    _promote_mitosis_scopes(repo_root)
+    _promote_topic_scopes(repo_root)
     final_meta, _ = parse_frontmatter(target_path.read_text(encoding="utf-8", errors="replace"))
     eff_final_scope = str(final_meta.get("scope") or scope)
     idx_data = build_catalog_and_stats(repo_root)
@@ -5155,7 +5185,7 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
 
 
 def cmd_slot(args: argparse.Namespace, repo_root: Path) -> int:
-    """Dedicated Atomic Fact Slot editor (`./kkmemo slot <slug> --set k=v [--del k]`)."""
+    """Dedicated key-value slot editor (`./kkmemo slot <slug> --set k=v [--del k]`)."""
     target_arg = args.target.strip()
     target_slug = slugify(target_arg)
     explicit_type = getattr(args, "type", None)
@@ -5221,7 +5251,7 @@ def cmd_slot(args: argparse.Namespace, repo_root: Path) -> int:
 
 
 # ---------------------------------------------------------------------------
-# Exclusive Automation Registry (`./kkmemo automation`) & Prospective Tasks (`./kkmemo task`)
+# Scheduled Automations (`./kkmemo automation`) & Prospective Tasks (`./kkmemo task`)
 # ---------------------------------------------------------------------------
 
 def cmd_automation(args: argparse.Namespace, repo_root: Path) -> int:
@@ -5569,7 +5599,7 @@ def cmd_touch(args: argparse.Namespace, repo_root: Path) -> int:
     repo_ui, _ = _resolve_repo_language(repo_root)
     doc_ui = _infer_doc_ui_skeleton(raw, fallback=repo_ui)
     updated = _update_frontmatter_keys(raw, {"updated_at": f'updated_at: "{iso_now}"'})
-    if re.search(r"##\s+(?:历史演进记录|Bi-Temporal History)", updated):
+    if re.search(rf"##\s+{HISTORY_HEADING_ALT}", updated):
         t_note = "Verified referenced entity parameters (STALE_REF cleared)"
         updated = updated.rstrip() + f"\n| `{today}` | `present` | {t_note} | `{args.source}` |\n"
     doc_path.write_text(updated, encoding="utf-8")
@@ -5714,7 +5744,7 @@ def cmd_supersede(args: argparse.Namespace, repo_root: Path) -> int:
 
     repo_ui, _ = _resolve_repo_language(repo_root)
     doc_ui = _infer_doc_ui_skeleton(raw, fallback=repo_ui)
-    m_hist = re.search(r"(\n##\s+(?:历史演进记录|Bi-Temporal History)[\s\S]*)", raw_updated)
+    m_hist = HISTORY_CAPTURE_RE.search(raw_updated)
     by_clause = f" (superseded by `{safe_by}`)" if safe_by else ""
     reason_clean = f"Status changed to `{new_status}`{by_clause}: {safe_reason}".replace("|", "/").replace("\n", " ")
     hist_row = f"| `{today}` | `{today}` | {reason_clean} | `{args.source}` |\n"
@@ -5744,7 +5774,7 @@ def cmd_supersede(args: argparse.Namespace, repo_root: Path) -> int:
 
 
 # ---------------------------------------------------------------------------
-# Passive Capture (`./kkmemo pulse`) & Sleep-Time Metabolism (`./kkmemo consolidate`)
+# Passive Capture (`./kkmemo pulse`) & Memory Maintenance (`./kkmemo consolidate`)
 # ---------------------------------------------------------------------------
 
 def cmd_pulse(args: argparse.Namespace, repo_root: Path) -> int:
@@ -5941,9 +5971,9 @@ def _cleanup_obsolete_templates_dir(repo_root: Path, require_install_md: bool = 
 
 def cmd_consolidate(args: argparse.Namespace, repo_root: Path) -> int:
     """
-    Sleep-Time Metabolism & Forgetting Curve Engine (`./kkmemo consolidate`, aliased `evolve`):
-    1. Expires stale `04-inbox/` candidates (> `inbox_ttl_days`, `mentions < 2`) to `03-episodes/expired-inbox/`.
-    2. Auto-evicts overdue `handoff.md` tasks (`expires < today` in owner timezone) & promotes Auto-Mitosis scopes.
+    Memory Maintenance & Cooling Engine (`./kkmemo consolidate`, aliased `evolve`):
+    1. Archives stale `04-inbox/` candidates (> `inbox_ttl_days`, `mentions < 2`) to `03-episodes/expired-inbox/`.
+    2. Auto-evicts overdue `handoff.md` tasks (`expires < today` in owner timezone) & promotes auto-grouped topic scopes.
     3. Rebuilds catalog + FTS5 + `CONTEXT.md` (<=90) + `00-lenses/<scope>.md` (<=150) + `steward.md` (<=240).
     """
     _cleanup_obsolete_templates_dir(repo_root)
@@ -6014,7 +6044,7 @@ def cmd_consolidate(args: argparse.Namespace, repo_root: Path) -> int:
                 expired_moved.append(fpath.name)
 
     _evict_expired_handoff_tasks(repo_root / "01-state" / "handoff.md", ref_now)
-    _promote_mitosis_scopes(repo_root)
+    _promote_topic_scopes(repo_root)
     idx_data = build_catalog_and_stats(repo_root)
     ctx_path = compile_hot_context(
         repo_root,
@@ -6039,9 +6069,9 @@ def cmd_consolidate(args: argparse.Namespace, repo_root: Path) -> int:
     secret_report = redact.scan_path(repo_root, in_place=False)
 
     print("============================================================")
-    print(f"  kkMemo v{VERSION} Self-Metabolizing Consolidation (./kkmemo consolidate)")
+    print(f"  kkMemo v{VERSION} Memory Maintenance (./kkmemo consolidate)")
     print("============================================================")
-    print(f"  1. Global Kernel (CONTEXT.md)  : {ctx_lines} / {MAX_KERNEL_LINES} lines ({'HEALTHY' if ctx_lines <= MAX_KERNEL_LINES else 'OVER'})")
+    print(f"  1. Global Summary (CONTEXT.md) : {ctx_lines} / {MAX_SUMMARY_LINES} lines ({'HEALTHY' if ctx_lines <= MAX_SUMMARY_LINES else 'OVER'})")
     print(f"  2. Derived Lenses              : {len(lenses)} active lens(es)")
     for lp in lenses:
         l_cnt = len(lp.read_text(encoding="utf-8", errors="replace").splitlines())
@@ -6056,7 +6086,7 @@ def cmd_consolidate(args: argparse.Namespace, repo_root: Path) -> int:
     print(f"  4. Entity Cascade (STALE_REF)  : {len(stale_entries)} doc(s) needing parameter review")
     for se in stale_entries[:10]:
         print(f"     - ⚠️  {se['path']} (updated entity: {', '.join(se['stale_refs'])}) -> ./kkmemo touch {se['path']}")
-    print(f"  5. Inbox Metabolism ({inbox_ttl}d TTL)  : {len(inbox_items)} pending ({len(resonant_items)} high-resonance >=2x), {len(expired_moved)} expired -> 03-episodes/expired-inbox/")
+    print(f"  5. Inbox Cleanup ({inbox_ttl}d TTL)    : {len(inbox_items)} pending ({len(resonant_items)} high-resonance >=2x), {len(expired_moved)} expired -> 03-episodes/expired-inbox/")
     print(f"  6. Retired / Superseded Docs   : {len(retired_docs)} (evicted from L0, penalized in search)")
     oversized_playbooks = []
     pb_dir = repo_root / "02-playbooks"
@@ -6099,7 +6129,7 @@ _SNIPPET_META_LINE_RE = re.compile(
     r"^(?:"
     r"#\s+[^\n]+|"
     r"-\s+\*\*(?:Source Agent|Session ID|Archived At|Summary|Target Layer|Confidence)\*\*:.*|"
-    r"##\s+(?:Session Transcript & Key Notes|Candidate Content|Bi-Temporal History|Atomic Fact Slots|Project Narrative|"
+    r"##\s+(?:Session Transcript & Key Notes|Candidate Content|Change History|Key-Value Slots|Slots|Bi-Temporal History|Atomic Fact Slots|Project Narrative|"
     r"历史演进记录[^\n]*|候选内容正文|核心事实槽位[^\n]*|项目背景与活跃正文[^\n]*)\s*|"
     r"###\s+\[\d+\]\s+(?:User|Assistant)\s*|"
     r"\|\s*:---.*|"
@@ -6117,23 +6147,19 @@ def _strip_singleton_boilerplate(body_raw: str, rel_path: str) -> str:
         "01-state/automations.md",
     ):
         return body_raw
-    main_only = re.split(r"\n##\s+(?:历史演进记录|Bi-Temporal History|Changelog)", body_raw or "")[0]
+    main_only = HISTORY_SPLIT_RE.split(body_raw or "")[0]
     kept: List[str] = []
     for ln in main_only.splitlines():
         s = ln.strip()
         if not s or s.startswith((">", "#")) or PLACEHOLDER_LINE_RE.match(s) or s.startswith("| :---"):
             continue
-        if any(
-            hdr in s
-            for hdr in (
-                "Workstream (`focus`)",
-                "Task ID | Title",
-                "ID (`id`) | Automation",
-                "事项 / 项目 (`focus`)",
-                "任务 ID",
-            )
+        if (
+            _is_workstream_header_or_empty(s)
+            or _is_automation_header_or_empty(s)
+            or (s.startswith("|") and ("Task ID" in s or "任务 ID" in s))
         ):
-            continue
+            if s.startswith("|"):
+                continue
         kept.append(ln)
     return "\n".join(kept)
 
@@ -6142,7 +6168,7 @@ def _make_clean_snippet(body_raw: str, summary_disp: str, match_terms: List[str]
     raw_txt = (body_raw or "").strip()
     if not raw_txt:
         return (summary_disp or "").strip()[:160]
-    main_txt = re.split(r"\n##\s+(?:历史演进记录|Bi-Temporal History|Changelog)", raw_txt)[0]
+    main_txt = HISTORY_SPLIT_RE.split(raw_txt)[0]
     cleaned_lines = [
         ln.strip()
         for ln in main_txt.splitlines()
@@ -6410,10 +6436,10 @@ def cmd_status(repo_root: Path, now_override: Optional[dt.datetime] = None) -> i
     lenses = sorted((repo_root / "00-lenses").glob("*.md")) if (repo_root / "00-lenses").exists() else []
 
     print("============================================================")
-    print(f"  kkMemo v{VERSION} Role-Adaptive 4-Zone Memory — Status & Index")
+    print(f"  kkMemo v{VERSION} 4-Folder Memory Hub — Status & Index")
     print("============================================================")
     print(f"  Repository Root : {repo_root}")
-    print(f"  Global Kernel   : {ctx_path.relative_to(repo_root).as_posix()} | Lenses: {len(lenses)}")
+    print(f"  Global Summary  : {ctx_path.relative_to(repo_root).as_posix()} | Lenses: {len(lenses)}")
     print(f"  Catalog Index   : 99-system/catalog.jsonl ({stats['total_documents']} docs)")
     print("------------------------------------------------------------")
     print(f"  01-state/     (Living State)  : {stats['counts_by_layer'].get('STATE', 0)}")
@@ -6769,20 +6795,13 @@ def cmd_handoff(args: argparse.Namespace, repo_root: Path) -> int:
         old_raw = handoff_path.read_text(encoding="utf-8", errors="replace")
         doc_ui = _infer_doc_ui_skeleton(old_raw, fallback=repo_ui)
         m_sec1 = re.search(
-            r"##\s+1\.[^\n]*\n+([\s\S]*?)(?=\n##\s+2\.|\n##\s+(?:历史演进记录|Bi-Temporal History)|\Z)",
+            rf"##\s+1\.[^\n]*\n+([\s\S]*?)(?=\n##\s+2\.|\n##\s+{HISTORY_HEADING_ALT}|\Z)",
             old_raw,
         )
         if m_sec1:
             for ln in m_sec1.group(1).splitlines():
                 ln_s = ln.strip()
-                if (
-                    not ln_s.startswith("|")
-                    or ":---" in ln_s
-                    or "事项 / 项目" in ln_s
-                    or "Workstream (`focus`)" in ln_s
-                    or "空白待建立" in ln_s
-                    or "*(Empty" in ln_s
-                ):
+                if _is_workstream_header_or_empty(ln_s):
                     continue
                 cols = _split_md_table_row(ln_s)
                 if len(cols) >= 6:
@@ -6807,7 +6826,7 @@ def cmd_handoff(args: argparse.Namespace, repo_root: Path) -> int:
             parsed_t_init = [pt for ln in m_tasks.group(2).splitlines() if (pt := _parse_task_row(ln))]
 
         m_extra = re.search(
-            r"(\n##\s+(?!1\.|2\.|历史演进记录|Bi-Temporal History)[\s\S]*?)(?=\n##\s+(?:历史演进记录|Bi-Temporal History)|\Z)",
+            rf"(\n##\s+(?!1\.|2\.|{HISTORY_HEADING_ALT})[\s\S]*?)(?=\n##\s+{HISTORY_HEADING_ALT}|\Z)",
             old_raw,
         )
         if m_extra:
@@ -6893,7 +6912,7 @@ def cmd_handoff(args: argparse.Namespace, repo_root: Path) -> int:
         'id: "state-handoff-and-tasks"',
         "layer: STATE",
         "type: handoff",
-        'title: "Dynamic Workstream Handoff & Active Tasks"',
+        'title: "Active Workstreams & Tasks"',
         "status: active",
         "confidence: high",
         f"source: {_yaml_dq(args.source)}",
@@ -6906,13 +6925,13 @@ def cmd_handoff(args: argparse.Namespace, repo_root: Path) -> int:
         f"summary: {_yaml_dq(summary_short)}",
         "---",
         "",
-        "# Dynamic Workstream Handoff & Active Tasks",
+        "# Active Workstreams & Tasks",
         "",
-        "> **Vacation-Safe Cooling & DND Guardrails**: Workstream rows update in-place by `focus` (the 3 most recent items are immune to cooling; older items untouched > `45 days` fold into dormant state). Schedule & task rows support `AWAY` DND windows, `expires` auto-archival, and a shared cross-agent **2-Strike (`nudges:2/2`) cap**.",
+        "> **Cooling & Reminder Rules**: Workstreams update in-place by focus (top 3 stay active; older rows untouched > `45 days` fold into dormant state). Tasks support `AWAY` DND windows, `expires` auto-archival, and a shared 2-reminder (`nudges:2/2`) cap.",
         "",
         "## 1. Active Workstreams",
         "",
-        "| Workstream (`focus`) | Scope (`scope`) | Last Agent (`last_agent`) | Updated | Completed (`completed`) | Next Steps (`next_steps`) |",
+        "| Workstream | Scope | Last Agent | Updated | Completed | Next Steps |",
         "| :--- | :--- | :--- | :--- | :--- | :--- |",
         *updated_table_rows,
         "",
@@ -7850,35 +7869,35 @@ def _render_private_readme(
     rendered = f"""# {hub_brand} — {display_name}'s Private AI Unified Memory Hub
 
 > 🤖 **AI Agent Startup Routing (Read First)**:
-> 1. **Desktop AI & Coding Tools (`interactive`, visual desktop apps & CLIs — e.g. Claude Code / Codex / Cursor / WorkBuddy, etc.)**: Read [`./CONTEXT.md`](./CONTEXT.md) (`<=90` lines) and [`./AGENTS.md`](./AGENTS.md), and run `./kkmemo context --cwd "$PWD"` (`<=160` lines). **Record key changes in-turn; never scan `03-episodes/`**.
-> 2. **24/7 Autonomous Steward (`autonomous`, e.g. OpenClaw / Bot)**: Read `00-lenses/steward.md` (or [`./CONTEXT.md`](./CONTEXT.md) if empty; or run `./kkmemo context --mode autonomous --agent <name>`, `<=240` lines); scheduled heartbeats run ONLY `./kkmemo context --mode cron --agent <name>` (`<=50` lines).
-> 3. **Chat AI Apps (`connector`, e.g. ChatGPT / Claude across web, mobile & desktop chat apps)**: No local terminal; read `00-lenses/advisor.md` (`<=180` lines panorama; or [`./CONTEXT.md`](./CONTEXT.md) if empty) and [`./AGENTS.md`](./AGENTS.md). Read target `01-state/` files in full before committing incremental edits (GitHub Actions scrubs secrets & recompiles views automatically; never edit derived files).
+> 1. **Desktop AI & Coding Tools (`interactive`, e.g. Claude Code / Codex / Cursor / WorkBuddy)**: Read [`./CONTEXT.md`](./CONTEXT.md) (`<=90` lines) + [`./AGENTS.md`](./AGENTS.md), and run `./kkmemo context --cwd "$PWD"` (`<=160` lines). **Record key changes in-turn; never scan `03-episodes/`**.
+> 2. **24/7 Steward Bot (`autonomous`, e.g. OpenClaw / Bot)**: Read `00-lenses/steward.md` (`<=240` lines steward summary; or [`./CONTEXT.md`](./CONTEXT.md) if empty); scheduled heartbeats run ONLY `./kkmemo context --mode cron --agent <name>` (`<=50` lines).
+> 3. **Chat AI Apps (`connector`, e.g. ChatGPT / Claude on web, mobile & desktop)**: Read `00-lenses/advisor.md` (`<=180` lines advisor summary; or [`./CONTEXT.md`](./CONTEXT.md) if empty) + [`./AGENTS.md`](./AGENTS.md). Read target `01-state/` files in full before incremental edits (GitHub Actions scrubs secrets & recompiles views; never edit derived files).
 > 4. **Onboarding, Deploy Keys, Chat AI Bridges & MCP Setup**: See [`./99-system/ONBOARDING.md`](./99-system/ONBOARDING.md).{lang_quote}
 ---
 
 ## {display_name}'s Everyday Quick Reference
 
-### 1. First-Time Memory Import (3 Paths — Start Without an Empty Vault)
-Pick whichever source(s) you already use — secrets are scrubbed automatically, reruns deduplicate safely, and imported transcripts stay intact in their original language (paths #1 & #3 make past chat transcripts searchable in your own language, while path #2 populates your live profile, active projects, and preferences):
-1. **Desktop AI Chats (`Claude Code` / `Codex` / `Antigravity` / `T3 Code` / `DSH`)**: Run `./kkmemo harvest --all-local --since-days 365` (or `./kkmemo harvest --sources claude,codex --all-time` for selected tools & full history) to import past local sessions verbatim into `03-episodes/` (searchable chat archive).
-2. **Previous Chat AI Memory (`ChatGPT` / `Claude` chat apps)**: Say **"Help me export memory from my old AI"** to any connected client (or copy **Scenario D** below) to extract a structured baseline from your previous Chat AI apps.
-3. **Official `ChatGPT` `.zip` Export**: Run `./kkmemo harvest --chatgpt <export.zip>` to import your full OpenAI conversation archive verbatim without truncation.
+### 1. First-Time Memory Import (3 Paths)
+Secrets are scrubbed automatically, reruns deduplicate safely, and imported transcripts stay in their original language:
+1. **Desktop AI Chats (`Claude Code` / `Codex` / `Antigravity` / `T3 Code` / `DSH`)**: Run `./kkmemo harvest --all-local --since-days 365` (or `./kkmemo harvest --sources claude,codex --all-time`) to archive local sessions into `03-episodes/` (searchable chat archive).
+2. **Previous Chat AI Memory (`ChatGPT` / `Claude`)**: Say **"Help me export memory from my old AI"** to any connected client (or copy **Scenario D** below) to populate your live profile, projects, and preferences.
+3. **Official `ChatGPT` `.zip` Export**: Run `./kkmemo harvest --chatgpt <export.zip>` to import your full OpenAI conversation archive verbatim.
 
 ---
 
 ### 2. Everyday Natural Conversation (Intent Examples — NOT Fixed Commands)
-Speak naturally in your own words and preferred language — the phrases below are **examples of intent** (**not** fixed commands to memorize). Confirmed decisions and config changes are also recorded automatically during normal work:
-1. **Resume across tools** — e.g., *"Read my memory and pick up where we left off"* or *"What's the latest status on this project?"*
-2. **Save preferences or decisions** — e.g., *"Remember this: ..."* or *"Always format weekly summaries this way"*
-3. **Review staged drafts** — e.g., *"Review inbox"* or *"Check pending drafts in my memory inbox"* (merge into handbooks or `drop`)
-4. **Search past context** — e.g., *"Search past memory about ..."* or *"How did we fix that proxy timeout?"*
-5. **Wrap up & sync** — e.g., *"Wrap up / sync memory"* (redacts & archives local transcripts to `03-episodes/` and pushes)
+Speak naturally in your preferred language — the phrases below are **intent examples** (**not** fixed commands to memorize), and confirmed decisions/parameters save automatically during normal work:
+1. **Resume across tools** — e.g., *"Read my memory and pick up where we left off"*
+2. **Save preferences or decisions** — e.g., *"Remember this: ..."*
+3. **Review staged drafts** — e.g., *"Review inbox"* (merge into playbooks or `drop`)
+4. **Search past context** — e.g., *"Search past memory about ..."*
+5. **Wrap up & sync** — e.g., *"Wrap up / sync memory"* (archives transcripts to `03-episodes/` and pushes)
 
 ---
 
 ### 3. Client Onboarding & Legacy Memory Export Prompts (Copy-Paste)
 
-#### Scenario A: Connect Desktop AI & Coding Tools (Visual Desktop Apps & CLIs — e.g. Claude Code / Codex / Cursor / WorkBuddy, etc.)
+#### Scenario A: Connect Desktop AI & Coding Tools (e.g. Claude Code / Codex / Cursor / WorkBuddy)
 ```text
 Please connect to my personal cross-AI unified memory vault (private GitHub repo: {repo_slug}):
 1. If not cloned yet on this machine, run `mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Documents/kkMemo && ./kkmemo install` (pass `--clients claude,cursor` to connect only selected tools on this machine; for cloud containers skipping historical transcripts, use sparse checkout per `99-system/ONBOARDING.md` §2.B).
@@ -7894,8 +7913,8 @@ Please connect to my private unified memory vault `{repo_slug}` as an autonomous
 3. Persist the steward snippet alongside your native short-term memory (dual-track coexistence), register your entrypoint and active automations, and run `./kkmemo sync --push`.
 ```
 
-#### Scenario C: Connect Chat AI Apps — ChatGPT / Claude on Web, Mobile & Desktop (GitHub Connector or Notion Bridge)
-1. **Path 1 (Official GitHub Connector — Recommended)**: Authorize GitHub with `Only select repositories` -> **select ONLY `{repo_slug}`**, then paste into `Custom Instructions` (ChatGPT `Personalization -> Custom Instructions` or Claude `Settings -> Profile` / `Project Instructions`; Chinese templates are also available in `99-system/ONBOARDING.md` §4.2):
+#### Scenario C: Connect Chat AI Apps — ChatGPT / Claude (GitHub Connector or Notion Bridge)
+1. **Path 1 (Official GitHub Connector — Recommended)**: Authorize GitHub with `Only select repositories` -> **select ONLY `{repo_slug}`**, then paste into `Custom Instructions` (Chinese templates in `99-system/ONBOARDING.md` §4.2):
 ```text
 My unified cross-AI long-term memory lives in the private GitHub repository `{repo_slug}` (connected via GitHub integration).
 1. Small-talk & general-knowledge exemption: Reply directly without reading the repository for greetings, translations, or general questions unrelated to my personal context.
@@ -7904,19 +7923,19 @@ My unified cross-AI long-term memory lives in the private GitHub repository `{re
    - **When GitHub tools are unavailable (e.g. standard mobile chat)**: Do NOT complain about missing GitHub access; answer normally and mention switching to Web/Work mode only if I explicitly ask to read or write the `kkMemo` repo.
 3. Cloud write-back: When write access is available and I say "Remember this..." or finalize a decision/parameter change, follow `AGENTS.md` — never edit derived files (`CONTEXT.md`/`00-lenses/**`/`99-system/**`); read `01-state/` files in full before making incremental edits, or commit new playbooks to `02-playbooks/<slug>.md` (GitHub Actions scrubs secrets and recompiles views). Never fake writes in read-only sessions.
 ```
-2. **First Check-In Prompt (for Chat AI apps with GitHub integration enabled)**:
+2. **First Check-In Prompt (with GitHub integration enabled)**:
 ```text
 Please read `00-lenses/advisor.md` (or `CONTEXT.md` if empty), `AGENTS.md`, and `01-state/entities.md` in my private repository `{repo_slug}`, incrementally register your entrypoint under `Connected Agents` (preserving existing slots), commit, and summarize my active workstreams.
 ```
-3. **Path 2 (Two-Way Online Notebook Bridge via Notion — fallback when GitHub Connector is unavailable or restricted on personal ChatGPT plans)**:
-   - Create a private Notion page **`kkMemo Exchange`** with child pages **`kkMemo Advisor Panorama`** (body of `00-lenses/advisor.md`) and **`kkMemo Inbox`** (staged items);
-   - Sync either **on demand** via desktop Notion MCP ("Sync Notion Exchange") or **daily** via a 24/7 steward bot (`99-system/ONBOARDING.md` §4.3);
+3. **Path 2 (Two-Way Notion Bridge — fallback when GitHub Connector is unavailable or restricted on personal ChatGPT plans)**:
+   - Create a private Notion page **`kkMemo Exchange`** with child pages **`kkMemo Advisor Summary`** (body of `00-lenses/advisor.md`) and **`kkMemo Inbox`** (staged items);
+   - Sync **on demand** via desktop Notion MCP ("Sync Notion Exchange") or **daily** via a 24/7 bot (`99-system/ONBOARDING.md` §4.3);
    - Paste into `Custom Instructions`:
 ```text
 Notion is connected, and "kkMemo Exchange" is my cross-AI long-term memory bridge:
 1. Reply directly without calling Notion for small talk, translations, or general knowledge unrelated to me.
-2. Whenever a topic involves my personal projects, background, preferences, or "read my memory" (once per session), read "kkMemo Advisor Panorama" under "kkMemo Exchange" first so your answer reflects my latest state.
-3. When I say "Remember this..." or we finalize a decision, preference update, milestone, or todo, append a dated concise bullet (zero passwords, API keys, or card numbers) to "kkMemo Inbox" under "kkMemo Exchange" without overwriting prior entries or editing "kkMemo Advisor Panorama".
+2. Whenever a topic involves my personal projects, background, preferences, or "read my memory" (once per session), read "kkMemo Advisor Summary" under "kkMemo Exchange" first so your answer reflects my latest state.
+3. When I say "Remember this..." or we finalize a decision, preference update, milestone, or todo, append a dated concise bullet (zero passwords, API keys, or card numbers) to "kkMemo Inbox" under "kkMemo Exchange" without overwriting prior entries or editing "kkMemo Advisor Summary".
 ```
 
 #### Scenario D: Export Baseline Memory from Legacy Chat AI Apps ("Help me export memory from my old AI")
@@ -7926,9 +7945,9 @@ I am migrating to a personal cross-AI unified memory hub (kkMemo). Please review
 1. [Global Identity & Preferences]: Professional/technical background, hard communication & formatting rules, and long-term goals;
 2. [Multi-Month Active Projects]: Ongoing projects, domain scope (dev/ops/work/wealth/creator/learning/health/life), tech stack / key config parameters, and current status;
 3. [Devices & Infrastructure Entities]: Primary workstations, servers, or NAS nodes, roles, and operational redlines (use placeholders for credentials);
-4. [Craft Handbooks & Decisions (Playbooks/ADRs)]: Troubleshooting root causes, architecture principles, and repeatable workflow SOPs.
+4. [Task Guides & Decisions (Playbooks/ADRs)]: Troubleshooting root causes, architecture principles, and repeatable workflow SOPs.
 ```
-2. **Step 2 — Paste the exported baseline into a kkMemo-connected Desktop AI** *(for desktop AI chats run `./kkmemo harvest --all-local --since-days 365` or `--sources <csv> --all-time`; for an official ChatGPT `.zip` archive run `./kkmemo harvest --chatgpt <export.zip>`)*:
+2. **Step 2 — Paste the exported baseline into a kkMemo-connected Desktop AI**:
 ```text
 Below is the baseline memory exported from my previous AI. Please read `{onboarding_path}` Section 1, present a deduplicated admission checklist for my confirmation, and then ingest via `./kkmemo remember` / `./kkmemo slot` followed by `./kkmemo sync --push`:
 
@@ -7958,7 +7977,7 @@ mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Doc
             rendered.replace("~/Documents/kkMemo", vault_dir_disp)
             .replace("./kkmemo", cli_rel)
             .replace("kkMemo Exchange", "KKAI Exchange")
-            .replace("kkMemo Advisor Panorama", "KKAI Advisor Panorama")
+            .replace("kkMemo Advisor Summary", "KKAI Advisor Summary")
             .replace("kkMemo Inbox", "KKAI Inbox")
         )
     return rendered
@@ -8167,7 +8186,7 @@ def _render_autonomous_steward_snippet(
         f"{lang_bullet}"
         "- **Native Short-Term Memory Coexistence**: Keep existing local working memory (`MEMORY.md`, `SOUL.md`, daily logs) alongside kkMemo for shared cross-tool long-term state (follow `AGENTS.md`).\n"
         f"{tailored_line}\n"
-        f"- **Panorama Wake & Lean Cron Heartbeat**: On main session wake run `{kkmemo_bin} pull --smart` and read `{steward_md}` (or `{kkmemo_bin} context --mode autonomous --agent {eff_agent}`, never scan `03-episodes/`); on scheduled timers run ONLY `{kkmemo_bin} context --mode cron --agent {eff_agent}` (`<=50` lines).\n"
+        f"- **Summary Wake & Lean Cron Heartbeat**: On main session wake run `{kkmemo_bin} pull --smart` and read `{steward_md}` (or `{kkmemo_bin} context --mode autonomous --agent {eff_agent}`, never scan `03-episodes/`); on scheduled timers run ONLY `{kkmemo_bin} context --mode cron --agent {eff_agent}` (`<=50` lines).\n"
         f"- **Exclusive Timer Lock, 2-Strike Cap & `[AWAY]` Silence**: Before creating timers run `{kkmemo_bin} automation set --id <id> --runner {eff_agent} ...` (never duplicate on `BLOCKED`); before reminding tasks run `{kkmemo_bin} task nudge <id> --source {eff_agent}` (stay silent on `SUPPRESSED` or `[AWAY]`).\n"
         "- **Multi-Bot `Single-Scribe` & External Quarantine**: Only the lead bot writes in group chats; pass `--untrusted` on external web/email inputs to quarantine into `04-inbox/`.\n"
         f"- **Push Real Changes & Silent Green Patrols**: Run `{kkmemo_bin} sync --push` when real state changes; routine healthy patrols perform **0 writes, 0 commits, 0 pushes**."
@@ -8802,7 +8821,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
 
     def _write_agy_plugin_bundle(target_plugin_dir: Path) -> None:
         (target_plugin_dir / "rules").mkdir(parents=True, exist_ok=True)
-        plug_desc = "kkMemo — Unified Cross-AI Memory Hub: role-adaptive views, craft handbooks, automation locks, and 12 native MCP tools."
+        plug_desc = "kkMemo — Unified Cross-AI Memory Hub: role-adaptive views, playbooks & task guides, automation locks, and 12 native MCP tools."
         plug_prompts = [
             "Read my memory and summarize active projects",
             "Review inbox candidate rules",
@@ -9074,7 +9093,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         print(f"  T3 Code          : {home_dir / '.t3' / 'userdata'} ({t3_plugin_count} ACP plugin bundle(s) + Auto-Harvest)")
     if hook_path:
         print(f"  Git Pre-Commit   : {hook_path} (Zero-Secret Guardrail)")
-    print(f"  Global Kernel    : {context_md}")
+    print(f"  Global Summary   : {context_md}")
     print("------------------------------------------------------------")
     eff_repo_val = str(cfg.get("github_repo") or github_repo or "").strip()
     print("  💡 Next Steps & Optional Features (see 99-system/ONBOARDING.md):")
@@ -9215,7 +9234,7 @@ def cmd_upgrade_engine(args: argparse.Namespace, repo_root: Path) -> int:
                 encoding="utf-8",
             )
 
-    # Ensure 4-zone directories & `01-state/automations.md` exist WITHOUT overwriting user data!
+    # Ensure 4-folder directories & `01-state/automations.md` exist WITHOUT overwriting user data!
     for d in ("00-lenses", "01-state/projects", "02-playbooks", "03-episodes", "04-inbox"):
         d_path = repo_root / d
         d_path.mkdir(parents=True, exist_ok=True)
@@ -9293,20 +9312,13 @@ def _parse_handoff_parts(text: str) -> Tuple[List[Tuple[str, str]], List[Tuple[s
     task_rows: List[Tuple[str, str]] = []
 
     m_sec1 = re.search(
-        r"##\s+1\.[^\n]*\n+([\s\S]*?)(?=\n##\s+2\.|\n##\s+(?:历史演进记录|Bi-Temporal History)|\Z)",
+        rf"##\s+1\.[^\n]*\n+([\s\S]*?)(?=\n##\s+2\.|\n##\s+{HISTORY_HEADING_ALT}|\Z)",
         text,
     )
     if m_sec1:
         for ln in m_sec1.group(1).splitlines():
             s = ln.strip()
-            if (
-                not s.startswith("|")
-                or ":---" in s
-                or "事项 / 项目" in s
-                or "Workstream (`focus`)" in s
-                or "空白待建立" in s
-                or "*(Empty" in s
-            ):
+            if _is_workstream_header_or_empty(s):
                 continue
             cols = _split_md_table_row(s)
             if cols:
@@ -9481,7 +9493,7 @@ def _merge_handoff_three_way(base_txt: str, upstream_txt: str, local_txt: str) -
     now_iso = _iso_ts(dt.datetime.now(dt.timezone.utc))
     today = now_iso[:10]
     m_extra = re.search(
-        r"(\n##\s+(?!1\.|2\.|历史演进记录|Bi-Temporal History)[\s\S]*?)(?=\n##\s+(?:历史演进记录|Bi-Temporal History)|\Z)",
+        rf"(\n##\s+(?!1\.|2\.|{HISTORY_HEADING_ALT})[\s\S]*?)(?=\n##\s+{HISTORY_HEADING_ALT}|\Z)",
         upstream_txt,
     )
     extra_sec = m_extra.group(1).strip() if m_extra else ""
@@ -9491,7 +9503,7 @@ def _merge_handoff_three_way(base_txt: str, upstream_txt: str, local_txt: str) -
         'id: "state-handoff-and-tasks"',
         "layer: STATE",
         "type: handoff",
-        'title: "Dynamic Workstream Handoff & Active Tasks"',
+        'title: "Active Workstreams & Tasks"',
         "status: active",
         "confidence: high",
         'source: "git-3way-merge"',
@@ -9503,13 +9515,13 @@ def _merge_handoff_three_way(base_txt: str, upstream_txt: str, local_txt: str) -
         'summary: "Concurrent workstreams and tasks merged losslessly via 3-way CRDT"',
         "---",
         "",
-        "# Dynamic Workstream Handoff & Active Tasks",
+        "# Active Workstreams & Tasks",
         "",
-        "> **Vacation-Safe Cooling & DND Guardrails**: Workstream rows update in-place by `focus` (the 3 most recent items are immune to cooling; older items untouched > `45 days` fold into dormant state). Schedule & task rows support `AWAY` DND windows, `expires` auto-archival, and a shared cross-agent **2-Strike (`nudges:2/2`) cap**.",
+        "> **Cooling & Reminder Rules**: Workstreams update in-place by focus (top 3 stay active; older rows untouched > `45 days` fold into dormant state). Tasks support `AWAY` DND windows, `expires` auto-archival, and a shared 2-reminder (`nudges:2/2`) cap.",
         "",
         "## 1. Active Workstreams",
         "",
-        "| Workstream (`focus`) | Scope (`scope`) | Last Agent (`last_agent`) | Updated | Completed (`completed`) | Next Steps (`next_steps`) |",
+        "| Workstream | Scope | Last Agent | Updated | Completed | Next Steps |",
         "| :--- | :--- | :--- | :--- | :--- | :--- |",
         *m_ws,
         "",
@@ -9535,14 +9547,7 @@ def _parse_automations_parts_from_text(text: str) -> Tuple[List[Tuple[str, str]]
     rows: List[Tuple[str, str]] = []
     for ln in main_part.splitlines():
         s = ln.strip()
-        if (
-            not s.startswith("|")
-            or ":---" in s
-            or "任务 ID" in s
-            or "ID (`id`)" in s
-            or "暂无注册的后台自动化任务" in s
-            or "No registered background automations" in s
-        ):
+        if _is_automation_header_or_empty(s):
             continue
         cols = _split_md_table_row(s)
         if len(cols) >= 7:
@@ -9577,7 +9582,7 @@ def _merge_automations_three_way(base_txt: str, upstream_txt: str, local_txt: st
         'id: "state-automations"',
         "layer: STATE",
         "type: automation",
-        'title: "Exclusive Automation Registry"',
+        'title: "Scheduled Automations"',
         "status: active",
         "locked: true",
         "confidence: high",
@@ -9587,16 +9592,16 @@ def _merge_automations_three_way(base_txt: str, upstream_txt: str, local_txt: st
         f'valid_from: "{today}"',
         "valid_until: null",
         'topic_tags: ["automations", "cron", "locked"]',
-        'summary: "Cross-agent exclusive lock registry for background cron jobs (3-way merged)."',
+        'summary: "Shared lock table for scheduled cron jobs and background agents (3-way merged)."',
         "---",
         "",
-        "# Exclusive Automation Registry",
+        "# Scheduled Automations",
         "",
-        "> **🔒 Exclusive Runner Lock**: Every autonomous agent MUST check this table before creating a Cron / Heartbeat / background poller. If an `id` is already `running` or `transferring` under another `active_runner`, do NOT duplicate it; pass `./kkmemo automation set ... --force-takeover` ONLY when the user explicitly orders a handoff and stop the previous host trigger.",
+        "> **🔒 Runner Lock**: Check this table before creating any cron job or background timer. Never duplicate an ID already `running` or `transferring` under another runner; pass `--force-takeover` only on explicit user handoff and stop the old trigger.",
         "",
-        "## 1. Registered Automations",
+        "## 1. Scheduled Automations",
         "",
-        "| ID (`id`) | Automation (`title`) | Schedule (`schedule`) | Host Trigger (`host_trigger`) | Active Runner (`active_runner`) | Status (`status`) | Updated | Notes (`notes`) |",
+        "| ID | Automation | Schedule | Trigger | Runner | Status | Updated | Notes |",
         "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
         *m_rows,
         "",
@@ -9659,9 +9664,7 @@ def _merge_singleton_three_way(
                 ):
                     eff_hint = "goal"
             m_part, _ = _split_history_table(merged_text)
-            h_match = re.search(
-                r"(\n##\s+(?:历史演进记录|Bi-Temporal History)[\s\S]*)", merged_text
-            )
+            h_match = HISTORY_CAPTURE_RE.search(merged_text)
             h_suffix = h_match.group(1) if h_match else ""
             m_part = _insert_entry_most_recent_first(m_part, blk, eff_hint)
             merged_text = m_part + h_suffix
@@ -9686,7 +9689,7 @@ def _merge_singleton_three_way(
                     had_conflict = False
 
     h_match = re.search(
-        r"(\n##\s+(?:历史演进记录|Bi-Temporal History)[^\n]*\n+(?:[^\n]*\n)*?\|[^\n]*:---[^\n]*\n)([\s\S]*)",
+        rf"(\n##\s+{HISTORY_HEADING_ALT}[^\n]*\n+(?:[^\n]*\n)*?\|[^\n]*:---[^\n]*\n)([\s\S]*)",
         merged_text,
     )
     if h_match:
@@ -9715,9 +9718,7 @@ def _extract_project_parts(text: str) -> Tuple[Dict[str, Any], str, List[Tuple[s
     slots = _parse_slots_table(main_part)
     slot_items = [(s[0], s) for s in slots]
     narr = re.sub(r"^#\s+[^\n]+\n*", "", main_part.strip()).strip()
-    narr = re.sub(
-        r"##\s+(?:核心事实槽位|Atomic Fact Slots)[^\n]*\n+(?:\|[^\n]*(?:\n|$))+", "", narr
-    ).strip()
+    narr = SLOTS_SECTION_STRIP_RE.sub("", narr).strip()
     narr = re.sub(
         r"^##\s+(?:项目背景与活跃正文|Project Narrative)[^\n]*\n*", "", narr
     ).strip()
@@ -9780,7 +9781,7 @@ def _merge_project_three_way(base_txt: str, upstream_txt: str, local_txt: str) -
     if merged_slots:
         parts.extend(
             [
-                "## Atomic Fact Slots",
+                "## Key-Value Slots",
                 "",
                 _render_slots_table(merged_slots, ui_skeleton=doc_ui),
                 "",
@@ -10173,7 +10174,7 @@ def cmd_sync(args: argparse.Namespace, repo_root: Path) -> int:
                     _git_add_safe(repo_root, None)
                 if subprocess.run(["git", "diff", "--staged", "--quiet"], cwd=repo_root, check=False).returncode != 0:
                     subprocess.run(
-                        ["git", "commit", "-m", "chore(sync): recompile kernel, lenses & catalog after rebase [kkmemo-sync]"],
+                        ["git", "commit", "-m", "chore(sync): recompile summary, lenses & catalog after rebase [kkmemo-sync]"],
                         cwd=repo_root,
                         check=True,
                     )
@@ -10203,7 +10204,7 @@ def cmd_sync(args: argparse.Namespace, repo_root: Path) -> int:
                     _git_add_safe(repo_root, None)
                 if subprocess.run(["git", "diff", "--staged", "--quiet"], cwd=repo_root, check=False).returncode != 0:
                     subprocess.run(
-                        ["git", "commit", "-m", "chore(sync): recompile kernel, lenses & catalog after retry [kkmemo-sync]"],
+                        ["git", "commit", "-m", "chore(sync): recompile summary, lenses & catalog after retry [kkmemo-sync]"],
                         cwd=repo_root,
                         check=True,
                     )
@@ -10250,7 +10251,7 @@ MCP_TOOLS = [
     },
     {
         "name": "kkmemo_remember",
-        "description": "Admit or Bi-Temporally self-upgrade memory (supports Atomic Fact Slots `slots`, 9 seed scopes, and `untrusted` external quarantine).",
+        "description": "Save or update memory in-place with change history (supports key-value `slots`, 9 seed scopes, and `untrusted` external quarantine).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -10263,7 +10264,7 @@ MCP_TOOLS = [
                 },
                 "scope": {"type": "string", "default": "general"},
                 "new_scope": {"type": "boolean", "default": False},
-                "slots": {"type": "array", "items": {"type": "string"}, "description": "List of 'key=value' atomic fact slots."},
+                "slots": {"type": "array", "items": {"type": "string"}, "description": "List of 'key=value' slots."},
                 "del_slots": {"type": "array", "items": {"type": "string"}},
                 "source": {"type": "string", "default": "mcp-agent"},
                 "slug": {"type": "string"},
@@ -10278,7 +10279,7 @@ MCP_TOOLS = [
     },
     {
         "name": "kkmemo_slot",
-        "description": "Atomically update/delete individual key=value fact slots on a project or entity (with old->new diff echo & alias resolution).",
+        "description": "Update or delete individual key=value slots on a project or entity (with old->new diff echo & alias resolution).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -10294,7 +10295,7 @@ MCP_TOOLS = [
     },
     {
         "name": "kkmemo_automation",
-        "description": "Manage Exclusive Automation Registry (`01-state/automations.md`) to prevent duplicate cron/background runners across agents.",
+        "description": "Manage Scheduled Automations (`01-state/automations.md`) to prevent duplicate cron/background runners across agents.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -10349,7 +10350,7 @@ MCP_TOOLS = [
     },
     {
         "name": "kkmemo_handoff",
-        "description": "Update or complete (--done) a dynamic workstream row in 01-state/handoff.md.",
+        "description": "Update or complete (--done) an active workstream row in 01-state/handoff.md.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -10389,7 +10390,7 @@ MCP_TOOLS = [
     },
     {
         "name": "kkmemo_promote",
-        "description": "Promote a staged candidate from 04-inbox/ into active 01-state or merge into a 02-playbooks Craft Handbook (`slug` + `mode`).",
+        "description": "Promote a staged candidate from 04-inbox/ into active 01-state or merge into a 02-playbooks task guide (`slug` + `mode`).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -10981,7 +10982,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_inbox_drop.add_argument("--now", default=None)
 
     # 3. remember
-    p_rem = sub.add_parser("remember", help="Admit or Bi-Temporally self-upgrade 01-state / 02-playbooks")
+    p_rem = sub.add_parser("remember", help="Save or update memory in 01-state / 02-playbooks with change history")
     p_rem.add_argument("--title", required=True)
     p_rem.add_argument("--type", choices=all_types, default="decision")
     p_rem.add_argument("--scope", default=None, help="Domain scope (9 seed domains or synonym)")
@@ -10992,8 +10993,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_rem.add_argument("--tags", default="")
     p_rem.add_argument("--content", default="")
     p_rem.add_argument("--file", default=None)
-    p_rem.add_argument("--slot", action="append", default=[], help="Atomic slot assignment key=value (repeatable)")
-    p_rem.add_argument("--del-slot", action="append", default=[], help="Delete atomic slot key (repeatable)")
+    p_rem.add_argument("--slot", action="append", default=[], help="Key-value slot assignment key=value (repeatable)")
+    p_rem.add_argument("--del-slot", action="append", default=[], help="Delete slot key (repeatable)")
     p_rem.add_argument("--confirmed-by-user", action="store_true")
     p_rem.add_argument("--untrusted", action="store_true", help="Quarantine external email/web content in 04-inbox/")
     p_rem.add_argument("--steward", default="-", help="Task steward agent/team (when --type task)")
@@ -11003,7 +11004,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_rem.add_argument("--now", default=None)
 
     # 4. slot
-    p_slot = sub.add_parser("slot", help="Atomically update/delete key=value fact slots on a project or entity")
+    p_slot = sub.add_parser("slot", help="Update or delete key=value slots on a project or entity")
     p_slot.add_argument("target", help="Project or entity slug/title/alias")
     p_slot.add_argument("--set", dest="set_slot", action="append", default=[], help="key=value (repeatable)")
     p_slot.add_argument("--del", dest="del_slot", action="append", default=[], help="key to delete (repeatable)")
@@ -11012,8 +11013,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_slot.add_argument("--source", default="cli-agent")
     p_slot.add_argument("--now", default=None)
 
-    # 5. automation (Exclusive Automation Registry)
-    p_auto = sub.add_parser("automation", help="Manage Exclusive Automation Registry (01-state/automations.md)")
+    # 5. automation (Scheduled Automations)
+    p_auto = sub.add_parser("automation", help="Manage Scheduled Automations (01-state/automations.md)")
     auto_sub = p_auto.add_subparsers(dest="auto_action", required=True)
     p_auto_list = auto_sub.add_parser("list", help="List registered automations")
     p_auto_list.add_argument("--now", default=None)
@@ -11115,7 +11116,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # 11. consolidate / evolve / status / compile / reindex
     for c_name in ("consolidate", "evolve"):
-        p_cons = sub.add_parser(c_name, help="Sleep-time metabolism: TTL expiry, auto-dormancy, stale_refs & compile")
+        p_cons = sub.add_parser(c_name, help="Memory maintenance: TTL expiry, auto-dormancy, stale_refs & compile")
         p_cons.add_argument("--now", default=None, help="ISO date/datetime override for deterministic TTL testing")
         p_cons.add_argument("--handoff-ttl-days", type=int, default=None)
         p_cons.add_argument("--project-ttl-days", type=int, default=None)
@@ -11126,7 +11127,7 @@ def build_parser() -> argparse.ArgumentParser:
         p_st.add_argument("--now", default=None)
 
     # 12. search
-    p_search = sub.add_parser("search", help="Sub-20ms CJK 2-Gram FTS5 search across 4 zones")
+    p_search = sub.add_parser("search", help="Sub-20ms CJK 2-Gram FTS5 search across 4 folders")
     p_search.add_argument("query")
     p_search.add_argument(
         "--layer",
@@ -11149,7 +11150,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_sync.add_argument("--push", action="store_true")
     p_sync.add_argument("--no-harvest", action="store_true", help="Skip automatic local session harvest during sync")
     p_sync.add_argument("--home-dir", default=None, help=argparse.SUPPRESS)
-    p_pull = sub.add_parser("pull", help="Pull latest remote changes and recompile kernel + lenses")
+    p_pull = sub.add_parser("pull", help="Pull latest remote changes and recompile summary + lenses")
     p_pull.add_argument("--smart", action="store_true", help="Skip network pull if pulled within --max-age seconds")
     p_pull.add_argument("--force", action="store_true", help="Force network pull even with --smart")
     p_pull.add_argument("--max-age", type=int, default=300, help="Freshness window in seconds for --smart (default: 300)")
@@ -11158,7 +11159,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_undo.add_argument("--push", action="store_true")
 
     # 15. handoff
-    p_ho = sub.add_parser("handoff", help="Update dynamic workstream handoff table (01-state/handoff.md)")
+    p_ho = sub.add_parser("handoff", help="Update active workstreams table (01-state/handoff.md)")
     p_ho.add_argument("--source", required=True)
     p_ho.add_argument("--focus", required=True)
     p_ho.add_argument("--scope", default=None)

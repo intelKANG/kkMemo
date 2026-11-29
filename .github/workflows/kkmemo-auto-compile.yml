@@ -132,7 +132,7 @@ jobs:
               ], check=True)
           PYEOF
 
-      - name: Scrub Secrets, Consolidate & Sync Kernel + Lenses
+      - name: Scrub Secrets, Consolidate & Sync Summary + Lenses
         run: |
           CLI="./kkmemo"
           [ -x "$CLI" ] || CLI="./kkai"
@@ -143,7 +143,7 @@ jobs:
             "$CLI" redact --in-place
           fi
           "$CLI" consolidate
-          "$CLI" sync --push --no-harvest -m "chore(cloud-compile): auto-update kernel, lenses & catalog [kkmemo-sync] [skip ci]"
+          "$CLI" sync --push --no-harvest -m "chore(cloud-compile): auto-update summary, lenses & catalog [kkmemo-sync] [skip ci]"
 
       - name: Close Processed Connector Issue
         if: github.event_name == 'issues' && github.event.repository.private == true && github.event.issue.user.login == github.repository_owner
@@ -153,7 +153,7 @@ jobs:
         run: |
           IS_ZH=$(python3 -c 'import json, os; p="99-system/config.json"; l=str((json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}).get("language") or "").strip().lower(); print("1" if (l.startswith("zh") or "中文" in l or "汉语" in l or os.path.exists("./kkai")) else "0")')
           if [ "$IS_ZH" = "1" ]; then
-            MSG='✅ 已由 kkMemo 云端自代谢编译器自动入库并刷新 `CONTEXT.md` 与 `00-lenses/`。'
+            MSG='✅ 已由 kkMemo 云端自动入库并刷新 `CONTEXT.md` 与 `00-lenses/`。'
           else
             MSG='✅ Automatically ingested by kkMemo Cloud Compiler and refreshed `CONTEXT.md` & `00-lenses/`.'
           fi

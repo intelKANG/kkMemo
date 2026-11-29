@@ -1,5 +1,5 @@
 ---
-id: "kkmemo-l0-global-kernel"
+id: "kkmemo-l0-global-summary"
 layer: L0
 schema: "1.0"
 compiled_at: "2026-11-28T06:00:00Z"
@@ -7,7 +7,7 @@ total_indexed_docs: 18
 generator: "./kkmemo compile"
 ---
 
-# kkMemo — Global Cognitive Kernel (Global Kernel)
+# kkMemo — Global Memory Summary
 
 > [English User Example](./CONTEXT.example.md) | **简体中文用户示例 (`Preferred Language: zh-CN`)**
 > 🟢 Interactive coding/CLI agents: read this file + [`../AGENTS.md`](../AGENTS.md) and run `./kkmemo context --cwd "$PWD"`; autonomous bots: read `00-lenses/steward.md`; web/mobile advisors (e.g. ChatGPT): read `00-lenses/advisor.md` (never scan `03-episodes/`).
@@ -22,13 +22,13 @@ generator: "./kkmemo compile"
 ## 1. Global Profile & Redlines (`01-state/profile.md`)
 #### 2. Global Preferences & Rules
 ### [2026-11-19] 精炼工程输出与变更即时记录 (`source: user-confirmed`)
-- 结论先行；修改服务器参数或确定架构方案后，当轮通过 `--slot` / `slot` 更新原子槽位。
+- 结论先行；修改服务器参数或确定架构方案后，当轮通过 `--slot` / `slot` 更新键值参数表。
 #### 3. Long-Term Goals
 ### [2026-11-18] 构建多智能体零冲突协同工作流 (`source: user-confirmed`)
-- 桌面编码工具与 7×24 常驻管家共用单仓 Git 记忆、定时任务独占锁与 MCP 协议。
+- 桌面编码工具与 7×24 常驻管家共用单仓 Git 记忆、定时任务运行锁与 MCP 协议。
 
 ## 2. Active Workstreams (`01-state/handoff.md`)
-| Workstream (`focus`) | Scope | Agent | Updated | Completed | Next Steps |
+| Workstream | Scope | Agent | Updated | Completed | Next Steps |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **VoiceNotes 桌面端** | `dev` | `claude-code` | `2026-11-19` | 完成 Tauri 快捷键与音频缓冲联调 | 补充 Whisper 模型热切换 |
 | **家庭 NAS 智能巡检** | `ops` | `codex` | `2026-11-18` | 迁移 SMART 坏道告警脚本 | 接入日报聚合推送 |
@@ -36,7 +36,7 @@ generator: "./kkmemo compile"
 - **Active Tasks (1)**: `TASK-20261119-a4f1` VoiceNotes 权限弹窗校验(nudges:1/2)
 
 ## 3. Domain Context Lenses (`00-lenses/`)
-| Scope (`scope`) | Active Projects | Dormant | Playbooks/ADR | Alerts | On-Demand Lens |
+| Scope | Active Projects | Dormant | Playbooks/ADR | Alerts | On-Demand Lens |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `dev` | 2 | 0 | 3 | - | `00-lenses/dev.md` |
 | `life` | 1 | 1 | 1 | - | `00-lenses/life.md` |

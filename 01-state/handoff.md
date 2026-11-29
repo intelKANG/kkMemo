@@ -2,7 +2,7 @@
 id: "state-handoff-and-tasks"
 layer: STATE
 type: handoff
-title: "Dynamic Workstream Handoff & Active Tasks"
+title: "Active Workstreams & Tasks"
 status: active
 confidence: high
 source: "system-init"
@@ -11,27 +11,27 @@ updated_at: "2026-11-19T00:00:00Z"
 valid_from: "2026-11-19"
 valid_until: null
 topic_tags: ["handoff", "tasks"]
-summary: "Dynamic per-focus workstream handoffs, [AWAY] travel/DND windows, shared 2-Strike nudge cap, and auto-expiring tasks."
+summary: "Active workstream handoffs, [AWAY] DND windows, 2-strike reminder cap, and expiring tasks."
 ---
 
-# Dynamic Workstream Handoff & Active Tasks
+# Active Workstreams & Tasks
 
-> **Vacation-Safe Cooling & DND Guardrails**: Workstream rows update in-place by `focus` (the 3 most recent items are immune to cooling; older items untouched > `45 days` fold into dormant state). Schedule & task rows support `AWAY` DND windows, `expires` auto-archival, and a shared cross-agent **2-Strike (`nudges:2/2`) cap**.
+> **Cooling & Reminder Rules**: Workstreams update in-place by focus (top 3 stay active; older rows untouched > `45 days` fold into dormant state). Tasks support `AWAY` DND windows, `expires` auto-archival, and a shared 2-reminder (`nudges:2/2`) cap.
 
 ## 1. Active Workstreams
 
-| Workstream (`focus`) | Scope (`scope`) | Last Agent (`last_agent`) | Updated | Completed (`completed`) | Next Steps (`next_steps`) |
+| Workstream | Scope | Last Agent | Updated | Completed | Next Steps |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | *(Empty — populated dynamically as work progresses)* | - | - | - | - | - |
 
-## 2. Active Schedule & Tasks Queue
+## 2. Active Schedule & Tasks
 
-| Task ID | Title | Type | Steward (`steward`) | Expires (`expires`) | Nudge State (`nudge_state`) | Details |
+| Task ID | Title | Type | Steward | Expires | Reminders | Details |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | *(No active tasks)* | - | - | - | - | - | - |
 
-## Bi-Temporal History
+## Change History
 
 | valid_from | valid_until | Agent | Handoff Summary |
 | :--- | :--- | :--- | :--- |
-| `2026-11-19` | `present` | `system-init` | Initialized dynamic workstream handoff & tasks queue |
+| `2026-11-19` | `present` | `system-init` | Initialized workstreams & tasks queue |

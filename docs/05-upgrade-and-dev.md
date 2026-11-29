@@ -62,7 +62,7 @@ cd ~/Documents/kkMemo
 `upgrade-engine` uses an explicit file allowlist so engine updates never overwrite personal memories:
 
 - **Updated engine files**: `./kkmemo` and `kkmemo.cmd` entrypoint wrappers, `99-system/scripts/**` (core engine, secret scanner, and unit tests, skipping symlinks and bytecode caches), vault workflows in `.github/workflows/*.yml` (skipping the public template's `ci.yml`), `docs/**`, `.gitignore`, and unified root/system instruction files (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `99-system/INSTALL.md`, and `99-system/ONBOARDING.md`); removes obsolete legacy multi-template folders when upgrading older vaults, creates an empty `01-state/automations.md` if missing, backfills new default keys in `99-system/config.json` via `setdefault`, and recompiles all summary views (`CONTEXT.md` and `00-lenses/`).
-- **Untouched personal data**: `01-state/` (your profile, device/server entities, ongoing projects, handoffs, and automation locks), `02-playbooks/` (task handbooks and architecture decisions), `03-episodes/` (archived session transcripts), `04-inbox/` (staged drafts and quarantined items), your existing settings in `99-system/config.json` (including `"language"`), per-machine `.kkmemo_local_state.json`, and your private vault `README.md`.
+- **Untouched personal data**: `01-state/` (your profile, shared entities, ongoing projects, handoffs, and automation locks), `02-playbooks/` (task guides and architecture decisions), `03-episodes/` (archived session transcripts), `04-inbox/` (staged drafts and quarantined items), your existing settings in `99-system/config.json` (including `"language"`), per-machine `.kkmemo_local_state.json`, and your private vault `README.md`.
 
 ### 1.3 Automatic Disk Hot-Reload in the Stdio MCP Server (`mtime_ns`)
 
@@ -89,7 +89,7 @@ Before handling each request, `./kkmemo mcp` checks the nanosecond modification 
   ```bash
   ./kkmemo install --name "Alex" --github "alex/kkMemo" --lang en --private-readme
   ```
-- **Unified structural skeleton, original-language preservation & `Preferred Language` directive**: Every vault shares one universal English Markdown structural skeleton across `01-state/*.md`, `AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `99-system/INSTALL.md`, and `99-system/ONBOARDING.md` (with collapsible Chinese prompt and `Custom Instructions` blocks built into `ONBOARDING.md`, and full backward-compatible parsing for legacy Chinese `01-state/*.md` tables). Whenever `"language"` is non-English (including `zh-CN`, `zh-TW`, `ja`, `ko`, `es`, etc.), `kkMemo` injects a top-level **Preferred Language** directive into `CONTEXT.md`, `00-lenses/`, client hooks, and the private `README.md` so every connected AI communicates and writes curated notes in your language while keeping imported chat transcripts and exact identifiers in their original language.
+- **Unified structural skeleton, original-language preservation & `Preferred Language` directive**: Every vault shares one universal English Markdown skeleton across `01-state/*.md`, `AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `99-system/INSTALL.md`, and `99-system/ONBOARDING.md` (with collapsible Chinese blocks built into `ONBOARDING.md`, and backward-compatible parsing for legacy pre-v1.4 Chinese tables). Whenever `"language"` is non-English (`zh-CN`, `zh-TW`, `ja`, `ko`, `es`, etc.), `kkMemo` injects a top-level **Preferred Language** directive into `CONTEXT.md`, `00-lenses/`, client hooks, and the private `README.md` so connected AIs communicate and write curated notes in your language while keeping imported chat transcripts and exact identifiers in their original language.
 
 ---
 
@@ -103,12 +103,12 @@ Global options: `--repo-root <path>` (override repository root), `-V` / `--versi
 | Category | Command & Key Arguments | Description |
 | :--- | :--- | :--- |
 | **Views & Search** | `./kkmemo context [--mode interactive\|autonomous\|advisor\|cron] [--cwd <dir>] [--scope <scope>] [--agent <name>] [--refresh]` | Render a line-capped summary view tailored to the caller's role and working directory. |
-| | `./kkmemo search "<query>" [--layer STATE\|PLAYBOOK\|EPISODE\|INBOX] [--scope <scope>] [--source <src>] [--limit 10]` | Local SQLite FTS5 full-text search with CJK/Kana/Hangul 2-gram indexing, Simplified/Traditional Chinese folding, and bidirectional `CN <-> EN` technical concept matching; active state and handbooks rank above archived transcripts. |
-| **State & Handbook Writes** | `./kkmemo remember --title "..." [--type decision\|adr\|insight\|playbook\|sop\|rule\|preference\|project\|entity\|task\|goal] [--scope <scope>] [--new-scope] [--slug <slug>] [--mode upsert\|append] [--slot k=v] [--del-slot k] [--content "..."] [--file <p>] [--confirmed-by-user] [--untrusted] [--done]` | Create or update `01-state/` and `02-playbooks/` with timestamped change history; pass `--untrusted` for external web/email content to quarantine it in `04-inbox/`. |
+| | `./kkmemo search "<query>" [--layer STATE\|PLAYBOOK\|EPISODE\|INBOX] [--scope <scope>] [--source <src>] [--limit 10]` | Local SQLite FTS5 full-text search with CJK/Kana/Hangul 2-gram indexing, Simplified/Traditional Chinese folding, and bidirectional `CN <-> EN` technical concept matching; active state and task guides rank above archived transcripts. |
+| **State & Guide Writes** | `./kkmemo remember --title "..." [--type decision\|adr\|insight\|playbook\|sop\|rule\|preference\|project\|entity\|task\|goal] [--scope <scope>] [--new-scope] [--slug <slug>] [--mode upsert\|append] [--slot k=v] [--del-slot k] [--content "..."] [--file <p>] [--confirmed-by-user] [--untrusted] [--done]` | Create or update `01-state/` and `02-playbooks/` with timestamped `Change History`; pass `--untrusted` for external web/email content to quarantine it in `04-inbox/`. |
 | | `./kkmemo slot <target> [--type project\|entity] [--set k=v] [--del k] [--scope <scope>] [--source <src>]` | Find a project or entity by name, slug, or alias, update `key=value` parameter slots in place, and print old-vs-new diffs. |
-| **Inbox & Lifecycle** | `./kkmemo inbox list`<br>`./kkmemo inbox add --title "..." --content "..." [--type <type>] [--scope <scope>] [--confidence high\|medium\|low]`<br>`./kkmemo inbox drop <candidate> [--reason "..."]` | List numbered `04-inbox/` drafts, stage candidate preferences (with 6-hour same-title deduplication), or discard unwanted items. |
-| | `./kkmemo promote <candidate> [--type <type>] [--slug <playbook-slug>] [--mode upsert\|append] [--confirmed-by-user]` | Promote an inbox draft to active state or merge it into an existing handbook (`--confirmed-by-user` required for quarantined untrusted items). |
-| | `./kkmemo supersede <path> --reason "..." [--by <new-path>] [--status superseded\|completed\|archived\|deprecated] [--force-unlock]` | Retire obsolete handbooks, ADRs, or completed projects and remove them from active summary views. |
+| **Inbox & Maintenance** | `./kkmemo inbox list`<br>`./kkmemo inbox add --title "..." --content "..." [--type <type>] [--scope <scope>] [--confidence high\|medium\|low]`<br>`./kkmemo inbox drop <candidate> [--reason "..."]` | List numbered `04-inbox/` drafts, stage candidate preferences (with 6-hour same-title deduplication), or discard unwanted items. |
+| | `./kkmemo promote <candidate> [--type <type>] [--slug <playbook-slug>] [--mode upsert\|append] [--confirmed-by-user]` | Promote an inbox draft to active state or merge it into an existing task guide (`--confirmed-by-user` required for quarantined untrusted items). |
+| | `./kkmemo supersede <path> --reason "..." [--by <new-path>] [--status superseded\|completed\|archived\|deprecated] [--force-unlock]` | Retire obsolete task guides, ADRs, or completed projects and remove them from active summary views. |
 | | `./kkmemo touch <path> [--source <src>]` | Refresh a document's review timestamp after checking upstream entity changes, clearing `STALE_REF` alerts. |
 | | `./kkmemo consolidate [--handoff-ttl-days N] [--project-ttl-days N] [--inbox-ttl-days N]` (alias: `evolve`) | Archive expired tasks, fold stale inactive items past cooling TTLs, check upstream entity links, and recompile views. |
 | | `./kkmemo compile` (aliases: `status`, `reindex`) | Rebuild `99-system/catalog.jsonl`, the local SQLite FTS5 index, `CONTEXT.md`, and `00-lenses/`. |
@@ -117,7 +117,7 @@ Global options: `--repo-root <path>` (override repository root), `-V` / `--versi
 | | `./kkmemo automation list\|set\|pause\|remove` (`set` requires `--id <id> --runner <agent>`; takeover requires `--force-takeover`) | Manage exclusive background job locks in `01-state/automations.md`. |
 | **Archival, Pulse & Sync** | `./kkmemo pulse [--cwd <dir>] [--source <src>] [--summary "..."] [--files "..."] [--focus "..."] [--candidate-pref "..."]` | Passively record repo progress; route candidate preference observations safely to `04-inbox/` via `--candidate-pref`. |
 | | `./kkmemo log-session --source <src> --title "..." [--session-id <id>] [--host <host>] [--summary "..."] [--content "..."] [--file <p>]` | Scrub secrets and archive a session transcript under `03-episodes/<source>/YYYY/MM/`, updating matching `session_id` files in place. |
-| | `./kkmemo harvest [--sources <csv\|all\|none>] [--all-time] [--since-days 14] [--all-local] [--codex] [--claude] [--antigravity] [--t3] [--dsh] [--chatgpt <zip>] [--dry-run]` | Selectively or incrementally harvest desktop AI chat logs (via `.harvest_state.json` watermarks; `--all-time` imports full history) or import an official `ChatGPT` `.zip` export. |
+| | `./kkmemo harvest [--sources <csv\|all\|none>] [--all-time] [--since-days 14] [--all-local] [--codex] [--claude] [--antigravity] [--t3] [--dsh] [--chatgpt <zip>] [--dry-run]` | Selectively or incrementally harvest desktop AI chat logs (tracked via `.harvest_state.json`; `--all-time` imports full history) or import an official `ChatGPT` `.zip` export. |
 | | `./kkmemo redact [<path>] [--check] [--in-place]` | Scan for plaintext secrets (`--check` exits non-zero on findings; `--in-place` scrubs secrets in place). |
 | | `./kkmemo sync [-m "..."] [--push] [--no-harvest]`<br>`./kkmemo pull [--smart] [--force] [--max-age 300]`<br>`./kkmemo undo [--push]` | One-step harvest (respecting per-machine `harvest_sources`) + redact + compile + 3-way rebase sync, freshness-checked pull, and single-commit revert. |
 | **Setup & Maintenance** | `./kkmemo install --probe` | Read-only JSON inspection of detected desktop AI clients, harvestable sources, inferred language, and existing vault config. |
@@ -147,15 +147,15 @@ Any MCP-compatible visual desktop app or CLI coding tool (including `Cursor`, `G
 | MCP Tool | Required Args | Key Optional Args | Purpose & Locking Policy |
 | :--- | :--- | :--- | :--- |
 | `kkmemo_context` | None | `mode`, `cwd`, `scope`, `agent`, `refresh` | Read role- and directory-scoped summary views (acquires file lock when refreshing). |
-| `kkmemo_search` | `query` | `layer`, `scope`, `source`, `limit` | Weighted full-text search across all 4 storage zones (lock-free concurrent read). |
-| `kkmemo_remember` | `title` | `content`, `type`, `scope`, `new_scope`, `slots`, `del_slots`, `slug`, `mode`, `tags`, `confirmed_by_user`, `untrusted`, `done`, `source` | Write or update durable state, parameter slots, and handbooks, with `--untrusted` quarantine support. |
+| `kkmemo_search` | `query` | `layer`, `scope`, `source`, `limit` | Weighted full-text search across all 4 memory folders (lock-free concurrent read). |
+| `kkmemo_remember` | `title` | `content`, `type`, `scope`, `new_scope`, `slots`, `del_slots`, `slug`, `mode`, `tags`, `confirmed_by_user`, `untrusted`, `done`, `source` | Write or update durable state, parameter slots, and task guides, with `--untrusted` quarantine support. |
 | `kkmemo_slot` | `target` | `set` (`["k=v"]`), `del` (`["k"]`), `type`, `scope`, `source` | Atomically set or delete `key=value` parameter slots on a project or entity. |
 | `kkmemo_automation` | `action` | `id`, `runner`, `title`, `schedule`, `host_trigger`, `status`, `notes`, `force_takeover`, `source` | List, claim, pause, or remove exclusive background job locks (`list\|set\|pause\|remove`). |
 | `kkmemo_task` | `action` | `target`, `title`, `content`, `steward`, `expires`, `until`, `away`, `source` | Manage tasks, `[AWAY]` quiet windows, and `2-Strike` reminder counters (`list\|add\|nudge\|snooze\|mute\|done`). |
 | `kkmemo_pulse` | None | `cwd`, `source`, `summary`, `files`, `focus`, `scope`, `candidate_pref` | Passively record repo progress or stage candidate preferences. |
 | `kkmemo_handoff` | `source`, `focus`, `completed` | `next`, `scope`, `done`, `done_task` | Update or complete cross-tool workstream handoff entries. |
 | `kkmemo_inbox_add` | None (`title`, `content` when `action=add`) | `action` (`add\|list\|drop`), `candidate`, `reason`, `type`, `scope`, `confidence`, `tags`, `source` | Manage `04-inbox/` drafts (list pending items, add drafts, or drop items). |
-| `kkmemo_promote` | `candidate` | `type`, `slug`, `mode`, `confirmed_by_user`, `source` | Promote a `04-inbox/` draft to active state or merge it into an existing handbook. |
+| `kkmemo_promote` | `candidate` | `type`, `slug`, `mode`, `confirmed_by_user`, `source` | Promote a `04-inbox/` draft to active state or merge it into an existing task guide. |
 | `kkmemo_supersede` | `path`, `reason` | `by`, `status`, `force_unlock`, `source` | Retire obsolete rules, ADRs, or completed projects. |
 | `kkmemo_log_session` | `source`, `title` | `session_id`, `host`, `summary`, `content` | Redact and archive a full conversation transcript under `03-episodes/`. |
 
@@ -195,7 +195,7 @@ Every memory document uses standard YAML frontmatter, GitHub Flavored Markdown t
   jq -c 'select(.status == "active" and (.stale_refs | length > 0)) | {path, stale_refs}' 99-system/catalog.jsonl
   ```
 
-### 4.2 Repository Git `post-commit` Passive Pulse (`hook-repo` / `kkmemo-hook-repo`)
+### 4.2 Repository Git `post-commit` Progress Hook (`hook-repo` / `kkmemo-hook-repo`)
 
 Attach a background commit hook either by running `./kkmemo hook-repo` from the `kkMemo` folder or by calling the `kkmemo-hook-repo` shell helper after running `./kkmemo install` and reloading `~/.zshrc` / `~/.bashrc`:
 

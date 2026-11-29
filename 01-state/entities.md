@@ -2,7 +2,7 @@
 id: "state-entities"
 layer: STATE
 type: entity
-title: "Canonical Entities & Atomic Fact Slots"
+title: "Devices, Servers & Shared Entities"
 status: active
 locked: true
 confidence: high
@@ -12,21 +12,19 @@ updated_at: "2026-11-19T00:00:00Z"
 valid_from: "2026-11-19"
 valid_until: null
 topic_tags: ["entities", "slots", "locked"]
-summary: "Platform-agnostic canonical entity registry and atomic fact slots (with [[entity]] STALE_REF cascade)."
+summary: "Shared registry of devices, servers, workspaces, and key-value slots (with [[entity]] STALE_REF alerts)."
 ---
 
-# Canonical Entities & Atomic Fact Slots
+# Devices, Servers & Shared Entities
 
-## 1. Canonical Entity Registry
+> **Cross-Tool Entity Slots**: Update parameters via `./kkmemo slot <slug> --set k=v`. When an entity referenced via `[[entity-slug]]` in `projects/` or `02-playbooks/` changes, the compiler flags `⚠️ STALE_REF` on dependent docs.
+
+## 1. Entities
 
 - *(Empty — populated via `./kkmemo remember --type entity` or `./kkmemo slot`)*
 
-## 2. Platform-Agnostic Source Policy
-
-> **Zero Lock-In & Cascade Alerts**: Any current or future AI client can read and update this registry. Whenever an entity referenced via `[[entity-slug]]` WikiLink in `projects/` or `02-playbooks/` mutates, the compiler flags `⚠️ STALE_REF` on dependent docs so operational parameters never drift silently.
-
-## Bi-Temporal History
+## Change History
 
 | valid_from | valid_until | Change Summary | Source Agent |
 | :--- | :--- | :--- | :--- |
-| `2026-11-19` | `present` | Initialized canonical entities & atomic fact slots registry | `system-init` |
+| `2026-11-19` | `present` | Initialized shared entities & key-value slots registry | `system-init` |

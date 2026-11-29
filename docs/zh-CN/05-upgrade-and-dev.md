@@ -4,7 +4,7 @@
 
 ← 返回总览：[README.zh-CN.md](../../README.zh-CN.md) · 相关文档：[安全脱敏与权限边界](./01-security.md) · [对话型 AI 接入与常驻 Agent 协同](./04-web-and-agents.md)
 
-本文提供纯手动命令行建仓流程与按需接入/归档参数说明，介绍如何在不触碰个人记忆数据的前提下升级 `kkMemo` 引擎、自动识别多语言工作环境与热重载 MCP（Model Context Protocol）服务，并附完整 CLI 子命令、12 个原生 Stdio MCP 工具速查表及外部工具接入方式。
+本文提供纯手动命令行建仓流程与按需接入/归档参数说明，介绍如何在不触碰个人记忆数据的前提下升级 `kkMemo` 引擎、自动识别多语言工作环境与热重载 MCP 服务，并附完整 CLI 子命令、12 个原生 Stdio MCP 工具速查表及外部工具接入方式。
 
 ---
 
@@ -117,7 +117,7 @@ cd ~/Documents/kkMemo
 | | `./kkmemo automation list\|set\|pause\|remove`（`set` 需 `--id <id> --runner <agent>`，接管需 `--force-takeover`） | 管理 `01-state/automations.md` 中的后台定时任务独占锁。 |
 | **归档、脉冲与同步** | `./kkmemo pulse [--cwd <dir>] [--source <源>] [--summary "..."] [--files "..."] [--focus "..."] [--candidate-pref "..."]` | 被动记录代码仓进展；候选偏好观察通过 `--candidate-pref` 分流至 `04-inbox/`。 |
 | | `./kkmemo log-session --source <源> --title "..." [--session-id <id>] [--host <主机>] [--summary "..."] [--content "..."] [--file <p>]` | 将单场对话脱敏归档至 `03-episodes/<source>/YYYY/MM/`，支持按相同 `session_id` 原地续写。 |
-| | `./kkmemo harvest [--sources <csv\|all\|none>] [--all-time] [--since-days 14] [--all-local] [--codex] [--claude] [--antigravity] [--t3] [--dsh] [--chatgpt <zip>] [--dry-run]` | 按指定软件源或本地进度水位线（`.harvest_state.json`）增量归档桌面端 AI 会话（`--all-time` 导入全部历史），或导入 `ChatGPT` 官方 `.zip` 导出包。 |
+| | `./kkmemo harvest [--sources <csv\|all\|none>] [--all-time] [--since-days 14] [--all-local] [--codex] [--claude] [--antigravity] [--t3] [--dsh] [--chatgpt <zip>] [--dry-run]` | 按指定软件源或本地归档进度记录（`.harvest_state.json`）增量归档桌面端 AI 会话（`--all-time` 导入全部历史），或导入 `ChatGPT` 官方 `.zip` 导出包。 |
 | | `./kkmemo redact [<path>] [--check] [--in-place]` | 扫描仓库明文凭据（`--check` 只读校验并返回状态码，`--in-place` 原地脱敏替换）。 |
 | | `./kkmemo sync [-m "..."] [--push] [--no-harvest]`<br>`./kkmemo pull [--smart] [--force] [--max-age 300]`<br>`./kkmemo undo [--push]` | 一键增量归档（遵循单机 `harvest_sources` 范围）+脱敏+重编+三路变基同步、新鲜度拉取与最近一次提交无损回滚。 |
 | **安装与工程维护** | `./kkmemo install --probe` | 只读输出 JSON，探测本机已安装客户端、可归档源、自动推断的工作语言及现有仓库配置。 |
@@ -147,7 +147,7 @@ cd ~/Documents/kkMemo
 | MCP 工具名 | 必填参数 | 主要可选参数 | 功能说明与锁策略 |
 | :--- | :--- | :--- | :--- |
 | `kkmemo_context` | 无 | `mode`, `cwd`, `scope`, `agent`, `refresh` | 读取按角色与目录裁剪的上下文摘要视图（刷新时获取文件锁）。 |
-| `kkmemo_search` | `query` | `layer`, `scope`, `source`, `limit` | 四分区加权全文检索（只读免锁并发）。 |
+| `kkmemo_search` | `query` | `layer`, `scope`, `source`, `limit` | 四目录加权全文检索（只读免锁并发）。 |
 | `kkmemo_remember` | `title` | `content`, `type`, `scope`, `new_scope`, `slots`, `del_slots`, `slug`, `mode`, `tags`, `confirmed_by_user`, `untrusted`, `done`, `source` | 写入或更新长期状态、参数槽位与任务手册，支持 `--untrusted` 隔离。 |
 | `kkmemo_slot` | `target` | `set` (`["k=v"]`), `del` (`["k"]`), `type`, `scope`, `source` | 原子增删改项目或设备的 `key=value` 参数槽位。 |
 | `kkmemo_automation` | `action` | `id`, `runner`, `title`, `schedule`, `host_trigger`, `status`, `notes`, `force_takeover`, `source` | 查询、申领、暂停或移除后台定时任务独占锁（`list\|set\|pause\|remove`）。 |
@@ -195,7 +195,7 @@ cd ~/Documents/kkMemo
   jq -c 'select(.status == "active" and (.stale_refs | length > 0)) | {path, stale_refs}' 99-system/catalog.jsonl
   ```
 
-### 4.2 代码仓 Git `post-commit` 被动脉冲（`hook-repo` / `kkmemo-hook-repo`）
+### 4.2 代码仓 Git `post-commit` 提交进度钩子（`hook-repo` / `kkmemo-hook-repo`）
 
 可在 `kkMemo` 仓库目录下直接运行 `./kkmemo hook-repo`，或在执行 `./kkmemo install` 并重新加载 `~/.zshrc` / `~/.bashrc` 后在任意目录调用 `kkmemo-hook-repo` 快捷函数：
 

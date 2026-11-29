@@ -1,13 +1,13 @@
 ---
-id: "kkmemo-l0-global-kernel"
+id: "kkmemo-l0-global-summary"
 layer: L0
 schema: "1.0"
-compiled_at: "2026-11-28T15:45:55Z"
+compiled_at: "2026-11-29T11:11:10Z"
 total_indexed_docs: 4
 generator: "./kkmemo compile"
 ---
 
-# kkMemo — Global Cognitive Kernel (Global Kernel)
+# kkMemo — Global Memory Summary
 
 > 🟢 Interactive coding/CLI agents: read this file + [`./AGENTS.md`](./AGENTS.md) and run `./kkmemo context --cwd "$PWD"`; autonomous bots: read `00-lenses/steward.md` (generated after first memory write); web/mobile advisors (e.g. ChatGPT): read `00-lenses/advisor.md` (generated after first memory write) (never scan `03-episodes/`).
 - **Live Counts**: State `4` | Playbooks `0` | Episodes `0` | Inbox `0` | Lenses `0`

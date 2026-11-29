@@ -12,15 +12,12 @@ updated_at: "2026-11-19T00:00:00Z"
 valid_from: "2026-11-19"
 valid_until: null
 topic_tags: ["profile", "preferences", "locked"]
-summary: "Blank identity and collaboration preferences skeleton (protected by Goldilocks confirmation lock)."
+summary: "Identity, collaboration preferences, and long-term goals (protected by confirmation lock)."
 ---
 
 # Core Identity & Global Collaboration Preferences
 
-> **⚖️ Goldilocks Boundary**:
-> - 🟢 **Objective Facts**: Workspace paths, device nodes, repositories, and toolchains admit directly into `entities.md` or `projects/`.
-> - 🟡 **Subjective Preferences & Goals Require Confirmation**: Write to this file ONLY with explicit user confirmation (`--confirmed-by-user` or `promote` from `04-inbox/`); unconfirmed inferences route to `04-inbox/` (with resonance tracking and 60-day TTL archival).
-> - 🔴 **Zero Secrets & Lock Guard**: Never commit plaintext credentials (`redact.py` scrubs automatically); `locked: true` blocks retirement without `--force-unlock`.
+> **Write & Confirmation Rules**: Objective workspace/server facts belong in `entities.md` or `projects/`. Write subjective preferences or goals here ONLY with explicit user confirmation (`--confirmed-by-user` or `promote` from `04-inbox/`); never commit plaintext secrets.
 
 ## 1. Identity & Background
 
@@ -34,8 +31,8 @@ summary: "Blank identity and collaboration preferences skeleton (protected by Go
 
 - *(Empty)*
 
-## Bi-Temporal History
+## Change History
 
 | valid_from | valid_until | Change Summary | Source Agent |
 | :--- | :--- | :--- | :--- |
-| `2026-11-19` | `present` | Initialized profile & preferences skeleton (Goldilocks lock enabled) | `system-init` |
+| `2026-11-19` | `present` | Initialized profile & preferences (confirmation lock enabled) | `system-init` |
