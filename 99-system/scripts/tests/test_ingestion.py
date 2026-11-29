@@ -1207,12 +1207,12 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
 
         # Beginner-friendly AI Relay Summary & full detected desktop agent list
         self.assertIn("[AI 助手汇报指引", inst_out)
-        self.assertIn("Codex CLI / Claude Code / Cursor / Antigravity / DeepSeek Harness", inst_out)
+        self.assertIn("Codex / Claude Code / Cursor / Antigravity / DeepSeek Harness", inst_out)
         self.assertIn("你记住：", inst_out)
 
         # Verify tailored Codex hook
         codex_txt = (tmp_home / ".codex" / "AGENTS.md").read_text(encoding="utf-8")
-        self.assertIn("Codex CLI Integration", codex_txt)
+        self.assertIn("Codex Integration", codex_txt)
         self.assertIn("Cmd+W", codex_txt)
         self.assertIn("harvest --codex", codex_txt)
         self.assertIn("pull --smart", codex_txt)
@@ -2614,7 +2614,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         import re
 
         oss_root = Path(__file__).resolve().parents[3]
-        self.assertEqual(kkai_cli.VERSION, "1.3.0")
+        self.assertEqual(kkai_cli.VERSION, "1.3.1")
 
         # 1. Read-only `install --probe` JSON + `_infer_preferred_language` (zh-CN, ja, ko, zh-TW, empty explicit_home -> en)
         ro_probe_vault = self.tmp_dir / "ro_probe_vault"
@@ -2634,7 +2634,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         # `--probe` must be 100% read-only: creates ZERO files/folders (no .kkmemo.lock, no 99-system/config.json)
         self.assertEqual(list(ro_probe_vault.iterdir()), [])
         probe_empty = json.loads(probe_buf.getvalue())
-        self.assertEqual(probe_empty["version"], "1.3.0")
+        self.assertEqual(probe_empty["version"], "1.3.1")
         self.assertEqual(probe_empty["os_platform"], sys.platform)
         self.assertEqual(probe_empty["detected_clients"], [])
         self.assertEqual(probe_empty["harvestable_clients"], [])

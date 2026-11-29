@@ -68,7 +68,7 @@ Concurrent edits to the task queue in `01-state/handoff.md` across desktop clien
 
 You do not have to start a fresh `kkMemo` vault empty. Right after installation, you can seed both searchable history and active project state through three complementary paths:
 
-1. **Import existing local desktop AI chats (`--all-local`)**: Scan installed desktop clients on your computer (`Claude Code`, `Codex CLI`, `Google Antigravity`, `T3 Code`, `DeepSeek Harness`), automatically scrub secrets, and archive past conversations into `03-episodes/` for immediate full-text search:
+1. **Import existing Desktop AI chats (`--all-local`)**: Scan installed Desktop AI & coding tools on your computer (`Claude Code`, `Codex`, `Google Antigravity`, `T3 Code`, `DeepSeek Harness`), automatically scrub secrets, and archive past conversations into `03-episodes/` for immediate full-text search:
    ```bash
    # Import local desktop AI sessions from the past 90 days (add --dry-run to preview first)
    ./kkmemo harvest --all-local --since-days 90
@@ -90,7 +90,7 @@ After day-one setup, `kkMemo` uses **watermark harvesting**—recording each log
 
 | Source | CLI Flag | Default Path / Input Format | Extraction & Sanitization Rules |
 | :--- | :--- | :--- | :--- |
-| **Codex CLI** | `--codex`<br>(`--codex-dir`) | `~/.codex/sessions/**/*.jsonl` | Extracts `user` / `assistant` messages; strips `<environment_context>`, `<permissions instructions>`, and `# agents.md instructions` headers; skips throwaway chats with `< 2` turns and `< 200` total characters. |
+| **Codex** | `--codex`<br>(`--codex-dir`) | `~/.codex/sessions/**/*.jsonl` | Covers both the Codex visual desktop app and CLI; extracts `user` / `assistant` messages, strips `<environment_context>`, `<permissions instructions>`, and `# agents.md instructions` headers, and skips throwaway chats with `< 2` turns and `< 200` total characters. |
 | **Claude Code** | `--claude`<br>(`--claude-dir`) | `~/.claude/projects/**/*.jsonl` | Extracts custom session titles (`custom-title`) and message text blocks; strips `<system-reminder>` blocks. |
 | **Google Antigravity** | `--antigravity`<br>(`--antigravity-dir`) | `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` | Extracts explicit human prompts (`USER_INPUT` with `source == "USER_EXPLICIT"`) and `PLANNER_RESPONSE` turns, omitting intermediate tool-call traces. |
 | **T3 Code** | `--t3`<br>(`--t3-dir`) | `~/.t3/userdata/statev2.sqlite` & `providers/` logs | Opens SQLite read-only (`?mode=ro`) to read `orchestration_v2_projection_threads` and messages, deduplicating against underlying `codex` / `claude` / `antigravity` logs via `active_provider_thread_id`; strips Agent Client Protocol (`ACP`) wrapper tags (`<t3_code_instructions>`, `<runtime_info>`, `<recommended_plugins>`, `<context_summary>`, `<external_codex_apps>`) and unwraps `<user_request>`. |

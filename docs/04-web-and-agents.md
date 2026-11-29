@@ -4,7 +4,7 @@
 
 ← Back to Overview: [README.md](../README.md) · Related Guides: [Multi-Device Sync & Session Harvesting](./03-sync-and-harvest.md) · [Engine Upgrades, CLI Reference & Extension APIs](./05-upgrade-and-dev.md)
 
-While local AI coding agents (CLI & desktop tools such as `Claude Code`, `Codex`, or `Cursor`) run `./kkmemo` directly on your computer, **Chat AI apps** (web, mobile & desktop chat apps such as `ChatGPT` or `Claude`) do not execute local terminal commands. This guide covers the two cloud integration paths for Chat AI apps—**Path A (Official GitHub Connector + Custom Instructions, recommended)** and **Path B (Two-Way Online Notebook Bridge via Notion)**—along with lightweight sparse-checkout setup, dual-track memory, and coordination rules for optional 24/7 autonomous agents (such as `OpenClaw` and `Muse`). Ready-to-paste `Custom Instructions` templates live in [`99-system/templates/en/ONBOARDING.md`](../99-system/templates/en/ONBOARDING.md) (installed at `99-system/ONBOARDING.md` in English vaults).
+While Desktop AI & coding tools (visual desktop apps & CLIs such as `Claude Code`, `Codex`, or `Cursor`) run `./kkmemo` directly on your computer, **Chat AI apps** (web, mobile & desktop chat apps such as `ChatGPT` or `Claude`) do not execute local terminal commands. This guide covers the two cloud integration paths for Chat AI apps—**Path A (Official GitHub Connector + Custom Instructions, recommended)** and **Path B (Two-Way Online Notebook Bridge via Notion)**—along with lightweight sparse-checkout setup, dual-track memory, and coordination rules for optional 24/7 autonomous agents (such as `OpenClaw` and `Muse`). Ready-to-paste `Custom Instructions` templates live in [`99-system/templates/en/ONBOARDING.md`](../99-system/templates/en/ONBOARDING.md) (installed at `99-system/ONBOARDING.md` in English vaults).
 
 ---
 
@@ -17,7 +17,7 @@ Because Chat AI apps across browsers, phones, and desktop chat clients cannot ru
 | **When to Choose** | **Primary choice** whenever your Chat AI app (`Claude`, enterprise `ChatGPT`, etc.) offers a working GitHub connector with private repo access | **Fallback choice** when a GitHub connector is unavailable, restricts private Markdown repos (common on consumer `ChatGPT`), or feels sluggish |
 | **Least-Privilege Scope** | Authorize `Only select repositories` in GitHub, selecting solely your private `kkMemo` repository | Authorize only the top-level `kkMemo Exchange` page under Notion `Connections` |
 | **Read Entrypoint** | Reads `00-lenses/advisor.md` (`<= 180`-line compiled summary view for Chat AI apps) and `AGENTS.md` (root collaboration rules) | Reads the `kkMemo Advisor Panorama` child page in Notion (a body mirror of `advisor.md`) |
-| **Write-Back & Recompilation** | Commits incremental edits to `01-state/` (active profile & project state) or `02-playbooks/` (reusable task handbooks), or opens a prefixed GitHub Issue; GitHub Actions scrubs secrets and recompiles views | Appends dated notes to the `kkMemo Inbox` child page; synced two ways on demand from a local agent (`Claude Code`, `Codex`, `Cursor`) or daily by an optional steward bot |
+| **Write-Back & Recompilation** | Commits incremental edits to `01-state/` (active profile & project state) or `02-playbooks/` (reusable task handbooks), or opens a prefixed GitHub Issue; GitHub Actions scrubs secrets and recompiles views | Appends dated notes to the `kkMemo Inbox` child page; synced two ways on demand from a Desktop AI (`Claude Code`, `Codex`, `Cursor`) or daily by an optional steward bot |
 
 ### 1.1 Path A: Official GitHub Connector & Issue Triggers (Recommended Primary Path)
 
@@ -51,15 +51,15 @@ Create a top-level Notion page named **`kkMemo Exchange`**, share only that page
 
 Two-way sync works **with or without a 24/7 server**:
 
-1. **Option 1: On-Demand Local Agent Sync (No 24/7 Bot Required)**
-   - Enable the official Notion MCP (Model Context Protocol) server in a local AI coding agent such as `Claude Code`, `Codex`, or `Cursor`;
-   - Whenever you want to pull in notes from your Chat AI apps, tell your local agent: **"Sync Notion Exchange"** (or ask naturally in your own words). Your local agent reads new items from `kkMemo Inbox`, saves them into your vault via `remember` or `inbox add`, recompiles views, refreshes `kkMemo Advisor Panorama` with the latest `00-lenses/advisor.md` body, and runs `./kkmemo sync --push`.
+1. **Option 1: On-Demand Desktop AI Sync (No 24/7 Bot Required)**
+   - Enable the official Notion MCP (Model Context Protocol) server in a Desktop AI or coding tool such as `Claude Code`, `Codex`, or `Cursor`;
+   - Whenever you want to pull in notes from your Chat AI apps, tell your Desktop AI: **"Sync Notion Exchange"** (or ask naturally in your own words). Your Desktop AI reads new items from `kkMemo Inbox`, saves them into your vault via `remember` or `inbox add`, recompiles views, refreshes `kkMemo Advisor Panorama` with the latest `00-lenses/advisor.md` body, and runs `./kkmemo sync --push`.
 2. **Option 2: Automated Daily Sync (With an Optional 24/7 Steward Bot)**
    - The steward bot claims an exclusive timer lock via `./kkmemo automation set --id notion-kkmemo-daily-bridge --runner <steward> --status running`;
    - Once a day, it ingests new `kkMemo Inbox` items and updates the `kkMemo Advisor Panorama` child page in place only when `00-lenses/advisor.md` has changed (never overwriting the parent `kkMemo Exchange` page so child page IDs stay stable, and performing zero writes or pushes when nothing changed).
 
 > [!NOTE]
-> **Using Other Online Notebooks**: While Notion is documented above as a turnkey setup, **any online notebook or cloud doc service with API/connector access in your Chat AI app and MCP/CLI access on your computer** (such as Feishu/Lark Docs, Yuque, or cloud-synced Markdown notebooks) follows the exact same two-page bridge pattern: one read-only mirror of `00-lenses/advisor.md` plus one append-only inbox page synced by your local agent or steward bot.
+> **Using Other Online Notebooks**: While Notion is documented above as a turnkey setup, **any online notebook or cloud doc service with API/connector access in your Chat AI app and MCP/CLI access on your computer** (such as Feishu/Lark Docs, Yuque, or cloud-synced Markdown notebooks) follows the exact same two-page bridge pattern: one read-only mirror of `00-lenses/advisor.md` plus one append-only inbox page synced by your Desktop AI or steward bot.
 
 ---
 

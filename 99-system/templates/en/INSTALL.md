@@ -1,8 +1,8 @@
 # kkMemo Interactive Agent Setup & Onboarding SOP (`99-system/INSTALL.md`)
 
 > **English** | [Chinese (zh-CN)](../../INSTALL.md)
-> **Audience (Agent-Executed SOP)**: This workflow is executed automatically by **local AI coding agents (CLI & desktop — such as `Claude Code`, `Codex`, `Cursor`, `Antigravity`, `T3 Code`, `WorkBuddy`, etc.)** when given the one-click setup prompt.
-> **Note for Human Readers**: You do **not** need to run the commands below manually — copy the 3-line prompt from Section 4.1 of `README.md` into your local AI coding agent, answer its single confirmation message, and let it handle everything end-to-end.
+> **Audience (Agent-Executed SOP)**: This workflow is executed automatically by **Desktop AI & coding tools (visual desktop apps & CLIs — such as `Claude Code`, `Codex`, `Cursor`, `Antigravity`, `T3 Code`, `WorkBuddy`, etc.)** when given the one-click setup prompt.
+> **Note for Human Readers**: You do **not** need to run the commands below manually — copy the 3-line prompt from Section 4.1 of `README.md` into your Desktop AI, answer its single confirmation message, and let it handle everything end-to-end.
 
 ---
 
@@ -16,14 +16,14 @@
      * macOS / Linux / Git Bash: `./kkmemo install --probe`
      * Windows PowerShell / CMD: `.\kkmemo install --probe`
    - If `~/Documents/kkMemo` does not exist yet, either clone a temporary bootstrap copy into `/tmp/kkmemo-bootstrap` (or `$env:TEMP\kkmemo-bootstrap` on Windows) to read this guide and run `--probe`, or inspect home config folders read-only (`~/.claude`, `~/.codex`, `~/.cursor`, `~/.gemini`, `~/.t3`, `~/.dsh`) first (if you already cloned the public template into `~/Documents/kkMemo`, Phase 2.3 Case A below safely replaces it when an existing private vault is found).
-2. **Check for other local AI coding agents (MCP / `AGENTS.md` tools)**:
-   Also check read-only whether other MCP- or `AGENTS.md`-capable local coding agents exist on this computer (such as `WorkBuddy`, `Windsurf`, `Cline`, `Roo Code`, `OpenCode`, etc.) so the user can choose among all installed tools.
+2. **Check for other Desktop AI & coding tools (MCP / `AGENTS.md` tools)**:
+   Also check read-only whether other MCP- or `AGENTS.md`-capable desktop AI or coding tools exist on this computer (such as `WorkBuddy`, `Windsurf`, `Cline`, `Roo Code`, `OpenCode`, etc.) so the user can choose among all installed tools.
 
 ### 1.2 Ask ONE Compact Message Covering All 4 Choices
 In the language the user is currently speaking, ask **in one concise message** with clear defaults (so the user can simply reply "Defaults" or adjust any item):
 
-1. **Which local CLI / desktop agents to connect on this computer**:
-   List the tools detected on this machine (e.g. `Claude Code`, `Codex`, `Cursor`, `Antigravity`, `T3 Code`, `DeepSeek Harness`, `WorkBuddy`, `Windsurf`, etc.). Explicitly note that **unselected tools (such as dedicated project-only agents) will receive zero global rules and zero log scanning**.
+1. **Which Desktop AI & coding tools (visual desktop apps & CLIs) to connect on this computer**:
+   List the tools detected on this machine (e.g. `Claude Code`, `Codex`, `Cursor`, `Antigravity`, `T3 Code`, `DeepSeek Harness`, `WorkBuddy`, `Windsurf`, etc.). Explicitly note that **unselected tools (such as dedicated project-only tools) will receive zero global rules and zero log scanning**.
 2. **Initial local chat archive**:
    Ask which selected apps' local chat logs to archive into `03-episodes/` (searchable chat archive), and pick a time window:
    - **`Last 2 weeks`** (recommended default, `--since-days 14`)
@@ -57,7 +57,7 @@ In the language the user is currently speaking, ask **in one concise message** w
      ```
 
 ### 2.2 Map User Choices to `--clients` & `--harvest-sources`
-- **Canonical client IDs (6 built-in adapters)**: `claude` (Claude Code), `codex` (Codex CLI), `cursor` (Cursor — rule + MCP only, non-harvestable), `antigravity` (Google Antigravity), `t3` (T3 Code), `dsh` (DeepSeek Harness); accepts a comma list (e.g. `claude,cursor`), `all`, or `none`.
+- **Canonical client IDs (6 built-in adapters)**: `claude` (Claude Code desktop & CLI), `codex` (Codex desktop & CLI), `cursor` (Cursor — rule + MCP only, non-harvestable), `antigravity` (Google Antigravity), `t3` (T3 Code), `dsh` (DeepSeek Harness); accepts a comma list (e.g. `claude,cursor`), `all`, or `none`.
 - **Clean unwiring guarantee**: Any of the 6 built-in clients **not** included in `--clients` is skipped and cleanly unwired if previously configured (removing only `kkMemo` blocks/rules/MCP entries while preserving all other MCP servers and user rules), and saved per-machine in gitignored `99-system/.kkmemo_local_state.json`.
 - **Per-machine auto-harvest (`--harvest-sources`)**:
   * Pass `same` (default — tracks the harvestable subset of `--clients`) or an explicit comma list (e.g. `claude,codex`);
@@ -116,14 +116,14 @@ Check `gh repo view "$GH_LOGIN/kkMemo"` to see whether the user already has a pr
     .\kkmemo sync --push --no-harvest
     ```
 
-- **Additional MCP / `AGENTS.md` local coding agents (e.g. `WorkBuddy`, `Windsurf`, `Cline`, `Roo Code`, `OpenCode`, etc.)**:
-  If the user selected any external local AI coding agent beyond the 6 built-in `--clients` adapters, non-destructively wire the 12-tool Stdio MCP server (`./kkmemo mcp` on macOS/Linux or native Python `kkmemo_cli.py --repo-root ... mcp` on Windows — see [`99-system/ONBOARDING.md`](./ONBOARDING.md) §4.1) plus a rule pointing to `CONTEXT.md` and `AGENTS.md` into that agent's config, leaving unselected tools untouched.
+- **Additional MCP / `AGENTS.md` Desktop AI & coding tools (e.g. `WorkBuddy`, `Windsurf`, `Cline`, `Roo Code`, `OpenCode`, etc.)**:
+  If the user selected any external desktop AI or coding tool beyond the 6 built-in `--clients` adapters, non-destructively wire the 12-tool Stdio MCP server (`./kkmemo mcp` on macOS/Linux or native Python `kkmemo_cli.py --repo-root ... mcp` on Windows — see [`99-system/ONBOARDING.md`](./ONBOARDING.md) §4.1) plus a rule pointing to `CONTEXT.md` and `AGENTS.md` into that tool's config, leaving unselected tools untouched.
 
 ---
 
 ## Phase 3 — Run Selected Initial History / Old Chat AI Import
 
-### 3.1 Import Selected Local Coding Agent Chats
+### 3.1 Import Selected Desktop AI Chats
 If the user chose to import local history in Phase 1 (skip if they chose `Skip`):
 - **`Last 2 weeks`**:
   * macOS / Linux: `./kkmemo harvest --sources "<SELECTED_HARVEST_SOURCES>" --since-days 14 && ./kkmemo sync --push --no-harvest`
@@ -143,9 +143,9 @@ If the user requested migrating memories from previous Chat AI apps:
 
 Present a clean, human-friendly summary (without dumping raw CLI flags), and **always include the 2-option guide below for connecting Chat AI apps (web, mobile & desktop chat apps such as `ChatGPT`, `Claude`, etc.)**:
 
-1. **Private Vault & Connected Local Agents**:
+1. **Private Vault & Connected Desktop AI Tools**:
    - Share the private GitHub vault URL (`https://github.com/<GH_LOGIN>/kkMemo`), local path, and active working language;
-   - List the connected local AI coding agents on this computer (confirming unselected agents received zero global changes and zero log scanning) plus the number of archived sessions.
+   - List the connected Desktop AI & coding tools on this computer (confirming unselected tools received zero global changes and zero log scanning) plus the number of archived sessions.
 2. **Everyday Natural Conversation (Intent, Not Fixed Commands)**:
    - Note that confirmed decisions and config updates are captured and redacted automatically during normal work;
    - Everyday phrases like *"Read my memory and pick up where we left off"*, *"Remember this: ..."*, *"Search past memory about ..."*, or *"Review inbox"* are natural examples rather than rigid commands.

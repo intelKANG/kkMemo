@@ -1,6 +1,6 @@
 # kkMemo — Unified Cross-AI Memory Hub
 
-[![Release](https://img.shields.io/badge/release-v1.3.0-blue)](https://github.com/intelKANG/kkMemo/releases)
+[![Release](https://img.shields.io/badge/release-v1.3.1-blue)](https://github.com/intelKANG/kkMemo/releases)
 ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-4A5568)
 ![Python](https://img.shields.io/badge/python-3.9%2B%20%7C%20zero--deps-3776AB)
 ![MCP](https://img.shields.io/badge/MCP-12%20native%20tools-00A67E)
@@ -17,11 +17,11 @@
 
 ## 1. Overview
 
-Decisions, project details, and personal working preferences discussed in Chat AI apps (web, mobile & desktop chat apps such as `ChatGPT` or `Claude`) rarely carry over when you switch back to local AI coding agents (CLI & desktop tools such as `Claude Code`, `Codex`, or `Cursor`). Useful workflows, past bug fixes, and collaboration habits end up scattered across separate chat histories—forcing you to repeat context every time you open a new tool or window.
+Decisions, project details, and personal working preferences discussed in Chat AI apps (web, mobile & desktop chat apps such as `ChatGPT` or `Claude`) rarely carry over when you switch back to Desktop AI & coding tools (such as `Claude Code`, `Codex`, or `Cursor`). Useful workflows, past bug fixes, and collaboration habits end up scattered across separate chat histories—forcing you to repeat context every time you open a new tool or window.
 
-**kkMemo** gives your AI tools one shared, plain-text Markdown memory synced through your own private GitHub repository—keeping your personal profile, project progress, reusable task guides, and conversation history aligned across local AI coding agents, Chat AI apps, and optional 24/7 assistants, while letting you choose which local tools connect on each computer. You never have to start from scratch: on first setup, you can selectively import existing local agent sessions, migrate a structured summary from your old Chat AI apps, or import an official `ChatGPT` `.zip` export. Built solely on the Python 3.9+ standard library and Git, it requires no external database, no paid cloud service, and zero third-party servers.
+**kkMemo** gives your AI tools one shared, plain-text Markdown memory synced through your own private GitHub repository—keeping your personal profile, project progress, reusable task guides, and conversation history aligned across Desktop AI & coding tools, Chat AI apps, and optional 24/7 assistants, while letting you choose which tools connect on each computer. You never have to start from scratch: on first setup, you can selectively import existing desktop AI sessions, migrate a structured summary from your old Chat AI apps, or import an official `ChatGPT` `.zip` export. Built solely on the Python 3.9+ standard library and Git, it requires no external database, no paid cloud service, and zero third-party servers.
 
-<p align="center"><img src="./assets/demo-en.svg" width="100%" alt="kkMemo — Cross-AI Memory Capture, Secret Scrubbing & Instant Handoff" /></p>
+<p align="center"><img src="./assets/demo-en.svg" width="100%" alt="kkMemo — Cross-AI Memory Auto-Capture, Secret Scrubbing & Private GitHub Markdown Vault" /></p>
 
 ---
 
@@ -29,7 +29,7 @@ Decisions, project details, and personal working preferences discussed in Chat A
 
 1. **Stays Fast & Cheap Over Years of Use** — Instead of loading months of raw notes into every prompt, kkMemo compiles compact, role-tailored summaries for each session while keeping full chat transcripts unloaded on disk for on-demand search only. Your AI gets the context it needs without slowing down or wasting tokens *(see [`docs/02-architecture.md`](./docs/02-architecture.md))*.
 2. **Works in Any Language Automatically** — Automatically detects your preferred working language (`English`, `简体中文`, `繁體中文`, `日本語`, `한국어`, `Español`, `Deutsch`, `Français`, or any language) from existing local chat history or system locale—with easy override anytime—so every connected AI reads, saves memories, and replies in that language. Built-in local search handles mixed English code terms alongside Chinese, Japanese, Korean, and European scripts *(see [`docs/02-architecture.md`](./docs/02-architecture.md) and [`docs/05-upgrade-and-dev.md`](./docs/05-upgrade-and-dev.md))*.
-3. **Selective Capture & Reusable Task Guides** — Project updates, decisions, and next steps are recorded automatically during normal conversation, and full chat transcripts from your chosen local agents are incrementally archived on sync. Everyday style or workflow feedback stages in a review inbox until you fold it into reusable task guides *(see [`docs/03-sync-and-harvest.md`](./docs/03-sync-and-harvest.md))*.
+3. **Selective Capture & Reusable Task Guides** — Project updates, decisions, and next steps are recorded automatically during normal conversation, and full chat transcripts from your chosen desktop AI tools are incrementally archived on sync. Everyday style or workflow feedback stages in a review inbox until you fold it into reusable task guides *(see [`docs/03-sync-and-harvest.md`](./docs/03-sync-and-harvest.md))*.
 4. **Pre-Commit Secret Scrubbing & External Input Safety** — Before any note is saved or committed to Git, kkMemo automatically scrubs 25+ credential types—including API keys, passwords, cloud tokens, private keys, database URLs, and webhooks. Untrusted external text from web pages or emails is quarantined with prompt-injection checks and never enters active memory without your approval *(see [`docs/01-security.md`](./docs/01-security.md))*.
 5. **Auto-Folds Inactive Work & Upgrades Safely** — Dormant tasks and older projects automatically fold out of active summaries to cut clutter, while keeping your most recent workstreams warm across vacations or breaks. Running `./kkmemo upgrade-engine` updates only system scripts and docs—never touching your personal memories or settings *(see [`docs/05-upgrade-and-dev.md`](./docs/05-upgrade-and-dev.md))*.
 6. **Conflict-Free Sync Across Computers & Windows** — Multiple AI windows on the same computer coordinate safely without overwriting each other, offline edits made on a desktop and a laptop merge automatically field by field, and each computer remembers its own connected local tools. Local project paths also adapt seamlessly across different OS usernames *(see [`docs/03-sync-and-harvest.md`](./docs/03-sync-and-harvest.md))*.
@@ -50,7 +50,7 @@ Decisions, project details, and personal working preferences discussed in Chat A
 ### Cross-Tool Continuity & Task Guides
 - **Automatic Project Focus by Folder**: Keep your code repositories right where they are. Opening `Claude Code`, `Codex`, or `Cursor` inside a mapped project folder automatically loads that project's current settings, linked infrastructure details (flagging guides for review if shared server settings change), and your latest handoff notes.
 - **Organized Topics & Priority Guides**: Includes 9 built-in domains (`dev`, `ops`, `work`, `creator`, `learning`, `wealth`, `health`, `life`, `general`) and automatically generates a dedicated topic summary once any custom topic reaches 3 entries. Curated task guides and architecture decisions always rank ahead of one-off troubleshooting notes.
-- **Status-Aware Search Across Connected Tools**: Searches across local agent chat logs and imported `ChatGPT` archives locally on your machine, ranking active project state and current task guides above older session transcripts and retired notes.
+- **Status-Aware Search Across Connected Tools**: Searches across connected desktop AI chat logs and imported `ChatGPT` archives locally on your machine, ranking active project state and current task guides above older session transcripts and retired notes.
 
 ### Multi-Computer Sync, Chat AI Apps & Optional 24/7 Agents
 - **Two Ways to Connect Chat AI Apps**: Connect Chat AI apps (web, mobile & desktop chat apps such as `ChatGPT` or `Claude`) directly to a compact advisor summary via official GitHub connectors, or use a two-way online notebook bridge such as Notion when personal plans restrict private GitHub access *(see [`docs/04-web-and-agents.md`](./docs/04-web-and-agents.md))*.
@@ -65,13 +65,13 @@ Decisions, project details, and personal working preferences discussed in Chat A
 
 ## 4. Setup & Everyday Workflow
 
-Get up and running in four quick steps: **① Paste the setup prompt into a local agent** → **② Confirm your tools & history import in chat** → **③ Optionally connect Chat AI apps or extra devices** → **④ Use natural conversation every day**.
+Get up and running in four quick steps: **① Paste the setup prompt into your Desktop AI** → **② Confirm your tools & history import in chat** → **③ Optionally connect Chat AI apps or extra devices** → **④ Use natural conversation every day**.
 
 > Note: Follow Step 1 below to create a **Private** repository automatically—never click `Fork` at the top right (for manual CLI setup via `Use this template` and advanced flags, see [`docs/05-upgrade-and-dev.md`](./docs/05-upgrade-and-dev.md)).
 
-### 4.1 Step 1: Paste the Setup Prompt into a Local Agent
+### 4.1 Step 1: Paste the Setup Prompt into Your Desktop AI
 
-Open any terminal-capable local AI coding agent (CLI or desktop tools such as `Claude Code`, `Codex`, or `Cursor`) and send the prompt below using the top-right Copy button (works for both first-time setup and adding a second computer):
+Open any Desktop AI or coding tool you use (such as `Claude Code`, `Codex`, or `Cursor` — visual desktop app or CLI) and send the prompt below using the top-right Copy button (works for both first-time setup and adding a second computer):
 
 ```text
 Please set up or connect my personal cross-AI memory hub (kkMemo):
@@ -81,15 +81,15 @@ then strictly follow its interactive workflow—confirming my preferences first 
 
 ### 4.2 Step 2: Confirm Clients & History Import in Chat
 
-After reading the setup guide, your agent inspects your local environment and walks you through three quick choices right in chat:
+After reading the setup guide, your Desktop AI inspects your local environment and walks you through three quick choices right in chat:
 
-1. **Choose which local tools to connect**: Select from the local CLI and desktop agents installed on your computer (`Claude Code`, `Codex`, `Cursor`, `Antigravity`, `T3 Code`, `DeepSeek Harness`, `WorkBuddy`, etc.)—any agent you keep exclusively for isolated standalone projects can simply be skipped, receiving zero global rules and zero chat scanning.
+1. **Choose which local tools to connect**: Select from the Desktop AI & coding tools installed on your computer (`Claude Code`, `Codex`, `Cursor`, `Antigravity`, `T3 Code`, `DeepSeek Harness`, `WorkBuddy`, etc. — visual desktop apps & CLIs)—any tool you keep exclusively for isolated standalone projects can simply be skipped, receiving zero global rules and zero chat scanning.
 2. **Choose chat history archiving & working language**: Pick which local apps' past conversations to import and select **Last 2 weeks**, **All history**, or **Skip for now**; your memory working language is detected automatically from existing records or your current environment (no manual choice needed, though you can specify another language anytime).
-3. **Migrate old Chat AI memories (optional)**: If you have personal preferences and active project context in Chat AI apps such as `ChatGPT` or `Claude`, ask the agent to generate an extraction prompt so you can paste back a structured summary, or hand it an official `.zip` data export directly.
+3. **Migrate old Chat AI memories (optional)**: If you have personal preferences and active project context in Chat AI apps such as `ChatGPT` or `Claude`, ask your Desktop AI to generate an extraction prompt so you can paste back a structured summary, or hand it an official `.zip` data export directly.
 
 ### 4.3 Step 3: Connect Chat AI Apps & Extra Devices
 
-1. **Connect Chat AI apps (web, mobile & desktop chat apps such as `ChatGPT` or `Claude`)**: At the end of setup, your agent proactively gives you tailored setup instructions—the **recommended approach** is turning on the **official GitHub connector** in your app and pasting the generated Custom Instructions; if a GitHub connector is unavailable, unsupported on personal plans (common on consumer `ChatGPT`), or inconvenient, follow the prompt's fallback guide to use a **two-way online notebook bridge such as Notion** *(see [`docs/04-web-and-agents.md`](./docs/04-web-and-agents.md))*.
+1. **Connect Chat AI apps (web, mobile & desktop chat apps such as `ChatGPT` or `Claude`)**: At the end of setup, your Desktop AI proactively gives you tailored setup instructions—the **recommended approach** is turning on the **official GitHub connector** in your app and pasting the generated Custom Instructions; if a GitHub connector is unavailable, unsupported on personal plans (common on consumer `ChatGPT`), or inconvenient, follow the prompt's fallback guide to use a **two-way online notebook bridge such as Notion** *(see [`docs/04-web-and-agents.md`](./docs/04-web-and-agents.md))*.
 2. **Connect a second computer or 24/7 assistant**: On another computer, open `Claude Code` or `Codex` and send the exact same prompt from `4.1` to mount the same private repository (choosing whichever local tools should connect on that computer); always-on 24/7 assistants such as `OpenClaw` or `Muse` can also connect via the in-repo guide.
 
 ### 4.4 Step 4: Everyday Usage — No Fixed Commands
@@ -124,7 +124,7 @@ After reading the setup guide, your agent inspects your local environment and wa
 5. **Can I view, edit, or roll back memories directly in Obsidian or any text editor?**
    Yes—every file is standard Markdown that opens directly in Obsidian or any text editor (run `./kkmemo sync --push` after manual edits to refresh summaries), and `./kkmemo undo` reverts the last change in one step.
 6. **Do I need a cloud server or a 24/7 bot to use it?**
-   No—a personal computer plus a free private GitHub repository covers the entire core workflow across local AI coding agents and Chat AI apps. Always-on 24/7 bots and the Notion sync bridge are completely optional.
+   No—a personal computer plus a free private GitHub repository covers the entire core workflow across Desktop AI & coding tools and Chat AI apps. Always-on 24/7 bots and the Notion sync bridge are completely optional.
 
 #### Multi-Device & Advanced
 7. **What happens if I use a desktop and a laptop at the same time?**
@@ -136,17 +136,17 @@ After reading the setup guide, your agent inspects your local environment and wa
 
 ### 5.2 Supported Clients
 
-During setup, kkMemo detects local CLI and desktop tools on your computer (`Claude Code`, `Codex`, `Cursor`, `Antigravity`, `T3 Code`, `DeepSeek Harness`, `WorkBuddy`, etc.) and lets you selectively connect only the ones you want (uninstalled or unselected tools receive zero extra files):
+During setup, kkMemo detects Desktop AI & coding tools on your computer (`Claude Code`, `Codex`, `Cursor`, `Antigravity`, `T3 Code`, `DeepSeek Harness`, `WorkBuddy`, etc. — visual desktop apps & CLIs) and lets you selectively connect only the ones you want (uninstalled or unselected tools receive zero extra files):
 
 | Client | Integration Target | How It Connects |
 | :--- | :--- | :--- |
-| **Claude Code** | `~/.claude/CLAUDE.md` | Keeps spawned subagents read-only so only the main session writes updates; archives `~/.claude/projects` chats |
-| **Codex CLI** | `~/.codex/AGENTS.md` | Saves key project updates before final replies; archives `~/.codex/sessions` chat transcripts |
+| **Claude Code** | `~/.claude/CLAUDE.md` | Covers both the visual desktop/IDE app and CLI; keeps subagents read-only so only the main session writes updates, and archives `~/.claude/projects` chats |
+| **Codex** | `~/.codex/AGENTS.md` | Covers both the Codex visual desktop app and CLI via `~/.codex/`; saves key updates before final replies and archives `~/.codex/sessions` chats |
 | **Cursor** | `~/.cursor/rules/kkmemo.mdc` + `~/.cursor/mcp.json` | Installs global rules and non-destructively adds the 12-tool Stdio MCP server alongside existing MCP servers |
 | **Google Antigravity** | `~/.gemini/config/plugins/kkmemo` | Deploys native plugin + 12-tool MCP server, keeps subagents read-only, and archives local session logs |
 | **T3 Code** | `~/.t3/userdata/providers` | Enables the `kkmemo` plugin automatically and archives main-session chats from local logs |
 | **DeepSeek Harness** | `~/.dsh/AGENTS.md` | Keeps advisor/debater roles read-only while the coordinator writes updates; archives `~/.dsh/sessions` logs |
-| **WorkBuddy / Windsurf / Other MCP Agents** | `AGENTS.md` + `./kkmemo mcp` | Any desktop or CLI coding agent supporting `AGENTS.md` rules or standard Stdio MCP can connect on demand |
+| **WorkBuddy / Windsurf / Other Desktop AI** | `AGENTS.md` + `./kkmemo mcp` | Any visual desktop app or CLI coding tool supporting `AGENTS.md` rules or standard Stdio MCP can connect on demand |
 | **ChatGPT / Claude & Chat AI Apps** | `Custom Instructions` -> `00-lenses/advisor.md` | Web, mobile & desktop chat apps read `00-lenses/advisor.md` via official GitHub connectors or a Notion/notebook bridge; imports `.zip` exports |
 | **Muse / OpenClaw / 24/7 Bots** | `./kkmemo install --mode autonomous --agent <name>` | Preserves native persona files (`SOUL.md` / `MEMORY.md`), supports lightweight server checkout, and caps reminders at 2 |
 

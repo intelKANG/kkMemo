@@ -57,7 +57,7 @@ _ensure_utf8_stdio()
 import redact  # noqa: E402
 
 SCHEMA_VERSION = "1.0"
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 MAX_KERNEL_LINES = 90
 MAX_LENS_LINES = 150
 MAX_FOCUSED_LINES = 160
@@ -465,7 +465,7 @@ CLIENT_ALIASES: Dict[str, str] = {
     "deepseek-harness": "dsh",
 }
 CLIENT_DISPLAY_ORDER: Tuple[Tuple[str, str], ...] = (
-    ("codex", "Codex CLI"),
+    ("codex", "Codex"),
     ("claude", "Claude Code"),
     ("cursor", "Cursor"),
     ("antigravity", "Antigravity"),
@@ -867,7 +867,7 @@ def _prompt_interactive_clients_and_harvest(
 ) -> Tuple[List[str], str]:
     """Non-blocking 20s TTY prompts for local client wiring and initial harvest window."""
     det_disp = ",".join(detected_clients) if detected_clients else "none"
-    print(f"🔌 Detected local agents: {det_disp} (unselected tools get zero global rules & zero log scan)")
+    print(f"🔌 Detected desktop AI tools: {det_disp} (unselected tools get zero global rules & zero log scan)")
     print(f"Clients to connect [Enter = {det_disp}, or comma list / none]: ", end="", flush=True)
     raw_c = _read_tty_line_with_timeout(20.0)
     selected = list(detected_clients)
@@ -8070,7 +8070,7 @@ def _render_private_readme(
         return f"""# {hub_brand} — {display_name}'s Private AI Unified Memory Hub
 
 > 🤖 **AI Agent Startup Routing (Read First)**:
-> 1. **Local AI Coding Agents (`interactive`, CLI & desktop — e.g. Claude Code / Codex / Cursor / WorkBuddy, etc.)**: Read [`./CONTEXT.md`](./CONTEXT.md) (`<=90` lines) and [`./AGENTS.md`](./AGENTS.md), and run `./kkmemo context --cwd "$PWD"` (`<=160` lines). **Record key changes in-turn; never scan `03-episodes/`**.
+> 1. **Desktop AI & Coding Tools (`interactive`, visual desktop apps & CLIs — e.g. Claude Code / Codex / Cursor / WorkBuddy, etc.)**: Read [`./CONTEXT.md`](./CONTEXT.md) (`<=90` lines) and [`./AGENTS.md`](./AGENTS.md), and run `./kkmemo context --cwd "$PWD"` (`<=160` lines). **Record key changes in-turn; never scan `03-episodes/`**.
 > 2. **24/7 Autonomous Steward (`autonomous`, e.g. OpenClaw / Bot)**: Read `00-lenses/steward.md` (or [`./CONTEXT.md`](./CONTEXT.md) if empty; or run `./kkmemo context --mode autonomous --agent <name>`, `<=240` lines); scheduled heartbeats run ONLY `./kkmemo context --mode cron --agent <name>` (`<=50` lines).
 > 3. **Chat AI Apps (`connector`, e.g. ChatGPT / Claude across web, mobile & desktop chat apps)**: No local terminal; read `00-lenses/advisor.md` (`<=180` lines panorama; or [`./CONTEXT.md`](./CONTEXT.md) if empty) and [`./AGENTS.md`](./AGENTS.md). Read target `01-state/` files in full before committing incremental edits (GitHub Actions scrubs secrets & recompiles views automatically; never edit derived files).
 > 4. **Onboarding, Deploy Keys, Chat AI Bridges & MCP Setup**: See [`./99-system/ONBOARDING.md`](./99-system/ONBOARDING.md).{lang_quote}
@@ -8080,7 +8080,7 @@ def _render_private_readme(
 
 ### 1. First-Time Memory Import (3 Paths — Start Without an Empty Vault)
 Pick whichever source(s) you already use — secrets are scrubbed automatically and reruns deduplicate safely (paths #1 & #3 make past chat transcripts searchable, while path #2 populates your live profile, active projects, and preferences):
-1. **Local AI Coding Agent Chats (`Claude Code` / `Codex CLI` / `Antigravity` / `T3 Code` / `DSH`)**: Run `./kkmemo harvest --all-local --since-days 365` (or `./kkmemo harvest --sources claude,codex --all-time` for selected tools & full history) to import past local sessions into `03-episodes/` (searchable chat archive).
+1. **Desktop AI Chats (`Claude Code` / `Codex` / `Antigravity` / `T3 Code` / `DSH`)**: Run `./kkmemo harvest --all-local --since-days 365` (or `./kkmemo harvest --sources claude,codex --all-time` for selected tools & full history) to import past local sessions into `03-episodes/` (searchable chat archive).
 2. **Previous Chat AI Memory (`ChatGPT` / `Claude` chat apps)**: Say **"Help me export memory from my old AI"** to any connected client (or copy **Scenario D** below) to extract a structured baseline from your previous Chat AI apps.
 3. **Official `ChatGPT` `.zip` Export**: Run `./kkmemo harvest --chatgpt <export.zip>` to import your full OpenAI conversation archive without truncation.
 
@@ -8098,7 +8098,7 @@ Speak naturally in your own words — the phrases below are **examples of intent
 
 ### 3. Client Onboarding & Legacy Memory Export Prompts (Copy-Paste)
 
-#### Scenario A: Connect Local AI Coding Agents (CLI & Desktop — e.g. Claude Code / Codex / Cursor / WorkBuddy, etc.)
+#### Scenario A: Connect Desktop AI & Coding Tools (Visual Desktop Apps & CLIs — e.g. Claude Code / Codex / Cursor / WorkBuddy, etc.)
 ```text
 Please connect to my personal cross-AI unified memory vault (private GitHub repo: {repo_slug}):
 1. If not cloned yet on this machine, run `mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Documents/kkMemo && ./kkmemo install` (pass `--clients claude,cursor` to connect only selected tools on this machine; for cloud containers skipping historical transcripts, use sparse checkout per `99-system/ONBOARDING.md` §2.B).
@@ -8148,7 +8148,7 @@ I am migrating to a personal cross-AI unified memory hub (kkMemo). Please review
 3. [Devices & Infrastructure Entities]: Primary workstations, servers, or NAS nodes, roles, and operational redlines (use placeholders for credentials);
 4. [Craft Handbooks & Decisions (Playbooks/ADRs)]: Troubleshooting root causes, architecture principles, and repeatable workflow SOPs.
 ```
-2. **Step 2 — Paste the exported baseline into a kkMemo-connected local agent** *(for local agent chats run `./kkmemo harvest --all-local --since-days 365` or `--sources <csv> --all-time`; for an official ChatGPT `.zip` archive run `./kkmemo harvest --chatgpt <export.zip>`)*:
+2. **Step 2 — Paste the exported baseline into a kkMemo-connected Desktop AI** *(for desktop AI chats run `./kkmemo harvest --all-local --since-days 365` or `--sources <csv> --all-time`; for an official ChatGPT `.zip` archive run `./kkmemo harvest --chatgpt <export.zip>`)*:
 ```text
 Below is the baseline memory exported from my previous AI. Please read `{onboarding_path}` Section 1, present a deduplicated admission checklist for my confirmation, and then ingest via `./kkmemo remember` / `./kkmemo slot` followed by `./kkmemo sync --push`:
 
@@ -8177,7 +8177,7 @@ mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Doc
     rendered = f"""# {hub_brand} — {display_name}'s Private AI Unified Memory Hub
 
 > 🤖 **AI Agent 角色启动路由（请先读本段）**：
-> 1. **本地 Agent (`interactive`，CLI 与桌面端编程工具，如 Claude Code / Codex / Cursor / WorkBuddy 等)**：读取 [`./CONTEXT.md`](./CONTEXT.md)（`<=90 行`）与 [`./AGENTS.md`](./AGENTS.md)，运行 `./kkmemo context --cwd "$PWD"`（`<=160 行`）。**关键改动当轮记录，严禁遍历 `03-episodes/`**。
+> 1. **桌面端 AI 与开发工具 (`interactive`，可视化桌面端与 CLI，如 Claude Code / Codex / Cursor / WorkBuddy 等)**：读取 [`./CONTEXT.md`](./CONTEXT.md)（`<=90 行`）与 [`./AGENTS.md`](./AGENTS.md)，运行 `./kkmemo context --cwd "$PWD"`（`<=160 行`）。**关键改动当轮记录，严禁遍历 `03-episodes/`**。
 > 2. **自主管家型 (`autonomous`，如 OpenClaw / 常驻 Bot)**：读取 `00-lenses/steward.md`（若空仓则读 [`./CONTEXT.md`](./CONTEXT.md)；或运行 `./kkmemo context --mode autonomous --agent <name>`，`<=240 行`）；定时心跳仅运行 `./kkmemo context --mode cron --agent <name>`（`<=50 行`）。
 > 3. **对话型 AI (`connector`，如 ChatGPT / Claude 网页版、手机端与桌面聊天端)**：无本地终端；启动直读 `00-lenses/advisor.md`（`<=180 行` 参谋全景；若空仓则读 [`./CONTEXT.md`](./CONTEXT.md)）与 [`./AGENTS.md`](./AGENTS.md)，修改 `01-state/` 前先读全文再增量提交 Commit（由 GitHub Actions 自动脱敏并重编视图，禁止手改派生文件）。
 > 4. **首次建库、Deploy Key、对话型 AI 桥接与 MCP 配置**：见 [`./99-system/ONBOARDING.md`](./99-system/ONBOARDING.md)。{lang_quote}
@@ -8187,7 +8187,7 @@ mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Doc
 
 ### 1. 首次导入既有记忆（三种路径，不必从空白库起步）
 按你平时使用的工具任选其一或组合使用（全程自动脱敏，重复运行自动去重；路径 1 与 3 让过往对话原稿可随时全文检索，路径 2 负责填充现行个人画像、活跃项目与协作偏好）：
-1. **自动导入本机本地 Agent 历史对话（`Claude Code` / `Codex CLI` / `Antigravity` / `T3 Code` / `DSH`）**：运行 `./kkmemo harvest --all-local --since-days 365`（或指定工具与全量历史 `./kkmemo harvest --sources claude,codex --all-time`），扫描本机过往会话并归档至 `03-episodes/`（可搜索对话归档区）。
+1. **自动导入本机桌面端 AI 历史对话（`Claude Code` / `Codex` / `Antigravity` / `T3 Code` / `DSH`）**：运行 `./kkmemo harvest --all-local --since-days 365`（或指定工具与全量历史 `./kkmemo harvest --sources claude,codex --all-time`），扫描本机过往会话并归档至 `03-episodes/`（可搜索对话归档区）。
 2. **提炼旧对话型 AI 记忆（`ChatGPT` / `Claude` 等）**：对已接入的 AI 说 **「帮我导出旧 AI 的记忆」**（或复制下方 **场景 D** 提示词），从旧对话型 AI 导出结构化记忆基线。
 3. **导入 `ChatGPT` 官方导出包**：若有 OpenAI 官方导出的 `.zip` 数据包，运行 `./kkmemo harvest --chatgpt <export.zip>` 完整归档全部历史对话。
 
@@ -8205,7 +8205,7 @@ mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Doc
 
 ### 3. 新客户端接入与旧记忆导出提示词（直接复制）
 
-#### 场景 A：接入本地 Agent（CLI 与桌面端，如 Claude Code / Codex / Cursor / WorkBuddy 等）
+#### 场景 A：接入桌面端 AI 与开发工具（可视化桌面端与 CLI，如 Claude Code / Codex / Cursor / WorkBuddy 等）
 ```text
 请接入我的个人 AI 统一记忆库（GitHub 私仓：{repo_slug}）：
 1. 若本机尚无仓库，请执行 `mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Documents/kkMemo && ./kkmemo install`（可加 `--clients claude,cursor` 仅接入本机指定工具；云端容器如需跳过历史归档正文，可按仓内 `99-system/ONBOARDING.md` 第 2.B 节使用稀疏检出）。
@@ -8237,7 +8237,7 @@ mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Doc
 ```
 3. **路径二（Notion 在线笔记本双向交换区桥接 —— 适用于个人/消费版 ChatGPT 等未开放或受限 GitHub 私仓连接时）**：
    - 在 Notion 私人顶层新建 **`kkMemo 交换区`** 及子页面 **`kkMemo 参谋全景`**（存放 `00-lenses/advisor.md` 正文）与 **`kkMemo 收件箱`**（存放待归档条目）；
-   - **同步方式任选其一**：① 有常驻管家时由管家每日自动双向同步；② **无常驻管家时**，对挂载了 Notion MCP 的本地 Agent（如 Cursor 或 Claude Code）说「同步一下 Notion 交换区」即可按需归档与刷新。
+   - **同步方式任选其一**：① 有常驻管家时由管家每日自动双向同步；② **无常驻管家时**，对挂载了 Notion MCP 的桌面端 AI（如 Cursor、Codex 或 Claude Code）说「同步一下 Notion 交换区」即可按需归档与刷新。
    - 在自定义指令中填入：
 ```text
 我已为你连接 Notion，其中「kkMemo 交换区」是我的跨 AI 统一长期记忆中转站：
@@ -8255,7 +8255,7 @@ mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Doc
 3. 【设备与基础设施实体】：常用设备/服务器/NAS 代号、职责分工与运维红线（敏感凭据一律用占位符代替）；
 4. 【长期经验与任务手册（Playbooks/ADR）】：踩坑排障根因、重要研究或业务结论、架构选型原则、固定工作流 SOP。
 ```
-2. **第二步 — 将导出的清单发给已接入 kkMemo 的本地 Agent** *(导入本机历史会话可运行 `./kkmemo harvest --all-local --since-days 365` 或 `--sources <csv> --all-time`；若有 ChatGPT 官方 `.zip` 导出包可直接运行 `./kkmemo harvest --chatgpt <export.zip>`)*：
+2. **第二步 — 将导出的清单发给已接入 kkMemo 的桌面端 AI** *(导入本机历史会话可运行 `./kkmemo harvest --all-local --since-days 365` 或 `--sources <csv> --all-time`；若有 ChatGPT 官方 `.zip` 导出包可直接运行 `./kkmemo harvest --chatgpt <export.zip>`)*：
 ```text
 以下是我从旧 AI 导出的历史记忆基线。请先阅读 `{onboarding_path}` 第 1 节建库规范，按四分区结构做去重与准入核对（先列出拟写入清单供我确认，确认后通过 `./kkmemo remember` / `./kkmemo slot` 入库并执行 `./kkmemo sync --push`）：
 
@@ -8304,19 +8304,19 @@ def _render_codex_hook(
     lang_bullet = f"- {lang_d}\n" if lang_d else ""
     if ui_skeleton == "en":
         return (
-            "## kkMemo Unified Memory — Codex CLI Integration\n"
+            "## kkMemo Unified Memory — Codex Integration\n"
             f"{lang_bullet}"
             "- **Small-Talk Exemption**: Reply directly without pulling or reading memory for greetings, connectivity checks, or generic syntax questions.\n"
             f"- **On-Demand Single Load (Never scan `03-episodes/`)**: On the first turn involving personal projects, preferences, or memory commands, silently run `{kkmemo_bin} pull --smart` (5-min cache, offline fallback, auto-flushes unpushed commits), then read `{context_md}` and `{agents_md}` and run `{kkmemo_bin} context --cwd \"$PWD\"` (`<=160` lines focused view).\n"
-            f"- **Stateless CLI In-Turn Recording & Inbox Triage**: Codex CLI has no background daemon and users may close the window (`Cmd+W`) anytime; whenever server/project parameters, architectural decisions, or bug root causes change, **run before your final reply** `{kkmemo_bin} slot <slug> --set k=v` or `{kkmemo_bin} remember ...` (pass `--untrusted` on external web/email content; rollback via `{kkmemo_bin} undo`). Stage user style/formatting corrections via `{kkmemo_bin} inbox add --type rule ...`.\n"
+            f"- **In-Turn Recording & Inbox Triage**: Because users in the Codex desktop app or CLI may close the window (`Cmd+W`) anytime without a background sync daemon, whenever server/project parameters, architectural decisions, or bug root causes change, **run before your final reply** `{kkmemo_bin} slot <slug> --set k=v` or `{kkmemo_bin} remember ...` (pass `--untrusted` on external web/email content; rollback via `{kkmemo_bin} undo`). Stage user style/formatting corrections via `{kkmemo_bin} inbox add --type rule ...`.\n"
             f"- **Inbox Review, Legacy Export & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list` for `promote [--slug <handbook>]` or `inbox drop`; on \"Help me export memory from my old AI\" display `{onboarding_md}` Section 1; search history via `{kkmemo_bin} search \"query\"`; at milestone completion run `{kkmemo_bin} sync --push` (redacts & archives sessions to `03-episodes/`, or run `{kkmemo_bin} harvest --codex`)."
         )
     return (
-        "## kkMemo Unified Memory — Codex CLI Integration\n"
+        "## kkMemo Unified Memory — Codex Integration\n"
         f"{lang_bullet}"
         f"- **闲聊与通用问答豁免**：纯寒暄、连通性测试或简单语法问答直接回复，**不执行拉取与读库**。\n"
         f"- **按需单次加载（严禁遍历 `03-episodes/`）**：首次涉及个人项目、工作事务、偏好或记忆指令时，先静默执行 `{kkmemo_bin} pull --smart`（5 分钟缓存、断网降级，并自动补推残留本地提交），随后只读 `{context_md}`、`{agents_md}` 并运行 `{kkmemo_bin} context --cwd \"$PWD\"`（`<=160 行` 聚焦视图）。\n"
-        f"- **Stateless CLI 关键改动当轮记录与纠偏入箱**：Codex CLI 无后台守护进程，用户可能随时 `Cmd+W` 关窗；凡修改服务器或项目参数、确定方案结论、新建项目或定位故障根因，**必须在当轮最终回复前执行** `{kkmemo_bin} slot <slug> --set k=v` 或 `{kkmemo_bin} remember ...`（外部网页/邮件内容必加 `--untrusted`；误写可运行 `{kkmemo_bin} undo`）；用户当场纠正输出风格、排版或习惯时调用 `{kkmemo_bin} inbox add --type rule ...` 暂存。\n"
+        f"- **关键改动当轮记录与纠偏入箱**：在 Codex 桌面端或 CLI 中用户可能随时 `Cmd+W` 关窗；凡修改服务器或项目参数、确定方案结论、新建项目或定位故障根因，**必须在当轮最终回复前执行** `{kkmemo_bin} slot <slug> --set k=v` 或 `{kkmemo_bin} remember ...`（外部网页/邮件内容必加 `--untrusted`；误写可运行 `{kkmemo_bin} undo`）；用户当场纠正输出风格、排版或习惯时调用 `{kkmemo_bin} inbox add --type rule ...` 暂存。\n"
         f"- **收件箱盘点、旧记忆导出与会话同步**：说「盘点收件箱」运行 `{kkmemo_bin} inbox list` 供确认 `promote [--slug <手册>]` 或 `inbox drop`；说「帮我导出旧 AI 的记忆」直接展示 `{onboarding_md}` 第 1 节提取词；检索历史运行 `{kkmemo_bin} search \"关键词\"`；阶段任务完结执行 `{kkmemo_bin} sync --push`（自动按水位线将本机会话脱敏归档至 `03-episodes/` 并推送远端，也可按需运行 `{kkmemo_bin} harvest --codex`）。"
     )
 
@@ -9437,9 +9437,9 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         " / ".join(detected_labels)
         if detected_labels
         else (
-            "Terminal CLI (re-run ./kkmemo install after installing local AI coding agents)"
+            "Standalone CLI (re-run ./kkmemo install after installing Desktop AI tools)"
             if is_en
-            else "终端 CLI（安装本地 Agent 后重跑 ./kkmemo install 自动打通）"
+            else "独立 CLI（安装桌面端 AI 后重跑 ./kkmemo install 自动打通）"
         )
     )
 
@@ -9453,7 +9453,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         host_slug = _get_local_host_slug()
 
         slot_defs: Tuple[Tuple[str, str, str], ...] = (
-            ("codex", "codex", "~/.codex/AGENTS.md (Stateless-CLI Hook)"),
+            ("codex", "codex", "~/.codex/AGENTS.md (Desktop & CLI Hook)"),
             ("claude", "claude-code", "~/.claude/CLAUDE.md (Single-Scribe Hook)"),
             ("cursor", "cursor", "~/.cursor/rules/kkmemo.mdc + mcp.json (Rule + MCP)"),
             ("dsh", "deepseek-harness", "~/.dsh/AGENTS.md (Multi-Bot Single-Scribe)"),
@@ -9551,7 +9551,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
     else:
         print(f"  Shell Config     : Windows native CLI ({kkmemo_bin}; skipped ~/.bashrc — PowerShell/CMD ready)")
     if codex_agents:
-        print(f"  Codex CLI Hook   : {codex_agents}")
+        print(f"  Codex Hook       : {codex_agents}")
     if claude_md:
         print(f"  Claude Code Hook : {claude_md}")
     if cursor_mdc and cursor_mcp:
@@ -9581,9 +9581,9 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         )
         print("------------------------------------------------------------")
         print("[AI Assistant Relay Guide — summarize these 3 points concisely for the user]:")
-        print(f"  1. Ready: Private memory vault deployed at {actual_root}{repo_url_hint} and connected to local AI coding agents ({detected_summary}).")
+        print(f"  1. Ready: Private memory vault deployed at {actual_root}{repo_url_hint} and connected to Desktop AI & coding tools ({detected_summary}).")
         print("  2. First-Time Memory Import (start with existing context — pick any that apply):")
-        print("     - 1) Local AI coding agent chats: run ./kkmemo harvest --all-local --since-days 365 (or --sources <csv> --all-time) to auto-import past sessions;")
+        print("     - 1) Desktop AI chats: run ./kkmemo harvest --all-local --since-days 365 (or --sources <csv> --all-time) to auto-import past sessions;")
         print('     - 2) Previous Chat AI memory (ChatGPT / Claude): say "Help me export memory from my old AI" to get the copy-paste extraction prompt;')
         print("     - 3) Official ChatGPT archive: run ./kkmemo harvest --chatgpt <export.zip> to import your full history.")
         print("  3. Everyday Natural Usage & Chat AI App Bridges (intent examples, NOT fixed commands — speak naturally in your own words):")
@@ -9603,9 +9603,9 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         )
         print("------------------------------------------------------------")
         print("[AI 助手汇报指引 — 请用简明自然的语言向用户说明以下 3 点，勿堆砌命令行参数]:")
-        print(f"  1. 已就绪状态：私有记忆库已部署在 {actual_root}{repo_url_hint}，并接入本机本地 Agent（{detected_summary}）。")
+        print(f"  1. 已就绪状态：私有记忆库已部署在 {actual_root}{repo_url_hint}，并接入本机桌面端 AI（{detected_summary}）。")
         print("  2. 首次导入既有记忆（三种方式按需任选，不必从空白库起步）：")
-        print("     - ① 自动导入本机本地 Agent 历史对话：运行 ./kkmemo harvest --all-local --since-days 365（或 --sources <csv> --all-time）扫描归档过往会话；")
+        print("     - ① 自动导入本机桌面端 AI 历史对话：运行 ./kkmemo harvest --all-local --since-days 365（或 --sources <csv> --all-time）扫描归档过往会话；")
         print("     - ② 提炼旧对话型 AI 记忆（如 ChatGPT / Claude）：直接说「帮我导出旧 AI 的记忆」获取复制即用的提取提示词；")
         print("     - ③ 导入 ChatGPT 官方数据导出包：运行 ./kkmemo harvest --chatgpt <export.zip> 完整归档历史对话。")
         print("  3. 日常自然对话与对话型 AI 桥接（以下说法仅为自然意图示例，并非固定口令，按平时习惯怎么自然怎么说即可）：")

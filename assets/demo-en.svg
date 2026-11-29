@@ -1,162 +1,91 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 620" xml:lang="en" role="img" aria-labelledby="svg-title svg-desc">
-  <title id="svg-title">kkMemo — Cross-AI Memory Capture, Secret Scrubbing &amp; Instant Handoff</title>
-  <desc id="svg-desc">Three-step live workflow: Claude Code captures pay-api slots and scrubs an OpenAI key, Cursor loads instant context in the same folder, and all memories live as plain Markdown in your private GitHub vault.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 330" xml:lang="en" role="img" aria-labelledby="svg-title svg-desc">
+  <title id="svg-title">kkMemo — Cross-AI Memory Auto-Capture, Secret Scrubbing &amp; Private GitHub Markdown Vault</title>
+  <desc id="svg-desc">Three-card overview: Desktop AI, Chat AI apps, and optional 24/7 assistants sync seamlessly through kkMemo into your own private GitHub Markdown repository.</desc>
   <defs>
     <linearGradient id="canvas-bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#0B1120" />
-      <stop offset="100%" stop-color="#0D1528" />
+      <stop offset="100%" stop-color="#0F172A" />
     </linearGradient>
-    <clipPath id="clip-w1"><rect x="29" y="105" width="554" height="486" rx="11" /></clipPath>
-    <clipPath id="clip-w2"><rect x="613" y="105" width="558" height="214" rx="11" /></clipPath>
-    <clipPath id="clip-w3"><rect x="613" y="377" width="558" height="214" rx="11" /></clipPath>
+    <linearGradient id="hub-border" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#10B981" />
+    </linearGradient>
+    <linearGradient id="hub-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#13233A" />
+      <stop offset="100%" stop-color="#0F1D2E" />
+    </linearGradient>
   </defs>
-  <rect x="0.5" y="0.5" width="1199" height="619" rx="16" fill="url(#canvas-bg)" stroke="#1E293B" stroke-width="1.2" />
-  <rect x="28" y="18" width="1144" height="36" rx="10" fill="#111A2E" stroke="#1E293B" stroke-width="1.1" />
-  <rect x="44" y="24" width="304" height="24" rx="6" fill="#172554" stroke="#1E40AF" stroke-width="1" />
-  <text x="196.0" y="40.025" fill="#93C5FD" font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' font-size="11.5" font-weight="600" text-anchor="middle">1 · Capture &amp; Scrub in Tool A</text>
-  <line x1="362" y1="36" x2="408" y2="36" stroke="#38BDF8" stroke-width="1.7" />
-  <path d="M 402 31.5 L 409 36 L 402 40.5" fill="none" stroke="#38BDF8" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
-  <rect x="422" y="24" width="308" height="24" rx="6" fill="#0C2D48" stroke="#0369A1" stroke-width="1" />
-  <text x="576.0" y="40.025" fill="#7DD3FC" font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' font-size="11.5" font-weight="600" text-anchor="middle">2 · Resume Instantly in Tool B</text>
-  <line x1="744" y1="36" x2="788" y2="36" stroke="#34D399" stroke-width="1.7" />
-  <path d="M 782 31.5 L 789 36 L 782 40.5" fill="none" stroke="#34D399" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
-  <rect x="802" y="24" width="354" height="24" rx="6" fill="#062E24" stroke="#047857" stroke-width="1" />
-  <text x="979.0" y="40.025" fill="#6EE7B7" font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' font-size="11.5" font-weight="600" text-anchor="middle">3 · 100% Plain Markdown in Your Private GitHub</text>
-  <line x1="584" y1="194" x2="608" y2="194" stroke="#38BDF8" stroke-width="1.8" stroke-dasharray="3 3" />
-  <path d="M 604 189.5 L 610.5 194 L 604 198.5" fill="none" stroke="#38BDF8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-  <line x1="584" y1="466" x2="608" y2="466" stroke="#34D399" stroke-width="1.8" stroke-dasharray="3 3" />
-  <path d="M 604 461.5 L 610.5 466 L 604 470.5" fill="none" stroke="#34D399" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-  <rect x="28" y="71" width="556" height="524" rx="12" fill="#040812" opacity="0.55" />
-  <rect x="28" y="68" width="556" height="524" rx="12" fill="#0F172A" stroke="#1E293B" stroke-width="1.25" />
-  <rect x="29" y="69" width="554" height="36" rx="11" fill="#131E33" />
-  <rect x="29" y="92" width="554" height="13" fill="#131E33" />
-  <line x1="28" y1="105" x2="584" y2="105" stroke="#1E293B" stroke-width="1.1" />
-  <circle cx="46" cy="87" r="4.8" fill="#EF4444" />
-  <circle cx="61" cy="87" r="4.8" fill="#F59E0B" />
-  <circle cx="76" cy="87" r="4.8" fill="#10B981" />
-  <rect x="92" y="75.5" width="25" height="23" rx="6" fill="#1E3A8A" stroke="#3B82F6" stroke-width="1" />
-  <text x="104.5" y="91.7" fill="#BFDBFE" font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' font-size="13.5" font-weight="700" text-anchor="middle">①</text>
-  <text x="126" y="91.3" fill="#F1F5F9" font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' font-size="12.2" font-weight="600">Claude Code — ~/code/pay-api (Auto-Capture &amp; Secret Scrub)</text>
-  <g clip-path="url(#clip-w1)">
-  <rect x="44" y="116" width="524" height="82" rx="8" fill="#152238" stroke="#243B5E" stroke-width="1" />
-  <text x="58" y="136" fill="#93C5FD" font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' font-size="11.0" font-weight="600">Alex Rivera (Developer)  ·  ~/code/pay-api</text>
-  <text x="58" y="158" fill="#E2E8F0" font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' font-size="11.4">"Switched pay-api staging to port 8443 and Redis cache TTL 300s."</text>
-  <text x="58" y="179" fill="#CBD5E1" font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' font-size="11.4">"Webhook HMAC verified; rotate sk-proj-Ab9x...7890 via env. Next: rate limiter."</text>
-  <rect x="44" y="208" width="524" height="276" rx="8" fill="#080D1A" stroke="#1E293B" stroke-width="1" />
-  <text x="58" y="228" fill="#64748B" font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' font-size="10.8" font-weight="600">kkMemo In-Turn Auto-Capture &amp; Pre-Commit Secret Scrubber</text>
-  <line x1="44" y1="236" x2="568" y2="236" stroke="#162033" stroke-width="1" />
-  <text x="58" y="256" fill="#E2E8F0" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.6">$ ./kkmemo slot pay-api --set "port=8443" --set "cache=Redis TTL 300s"</text>
-  <text x="58" y="274" fill="#34D399" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.5">[slot-diff] port: 8080 -&gt; 8443  |  cache: (unset) -&gt; Redis TTL 300s</text>
-  <text x="58" y="291" fill="#94A3B8" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.5">[remember]  Updated 01-state/projects/pay-api.md (scope=dev)</text>
-  <text x="58" y="314" fill="#E2E8F0" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.6">$ ./kkmemo remember --type decision --slug webhook-retry --scope dev</text>
-  <rect x="54" y="323" width="504" height="46" rx="6" fill="#241B0B" stroke="#B45309" stroke-width="1" />
-  <text x="66" y="341" fill="#FBBF24" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.3" font-weight="600">! [redact.py] 1 credential scrubbed before commit (OPENAI_API_KEY):</text>
-  <text x="66" y="360" fill="#FDE68A" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.6" font-weight="600">  sk-proj-Ab9x...7890abcd   --&gt;   [REDACTED_OPENAI_KEY]</text>
-  <text x="58" y="388" fill="#94A3B8" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.4">[remember]  Written 02-playbooks/webhook-retry.md (redacted_secrets: 1)</text>
-  <text x="58" y="411" fill="#E2E8F0" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.6">$ ./kkmemo handoff --focus pay-api --next "Add Redis rate limiter"</text>
-  <text x="58" y="429" fill="#38BDF8" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.5">[handoff]   pay-api (dev) upserted in 01-state/handoff.md</text>
-  <text x="58" y="450" fill="#E2E8F0" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.6">$ ./kkmemo sync --push</text>
-  <text x="58" y="468" fill="#34D399" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.4">[sync]      Compiled CONTEXT.md -&gt; pushed private github.com/alex/kkMemo</text>
-  <rect x="44" y="496" width="524" height="82" rx="8" fill="#0D2229" stroke="#155E75" stroke-width="1" />
-  <path d="M 66 510 L 75 513.5 L 75 521 C 75 526.5 71 530.5 66 532.5 C 61 530.5 57 526.5 57 521 L 57 513.5 Z" fill="#083344" stroke="#22D3EE" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-  <path d="M 62.5 521 L 65 523.5 L 70 518.5" fill="none" stroke="#34D399" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-  <text x="86" y="524" fill="#ECFEFF" font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' font-size="11.1" font-weight="600">Zero Plaintext Leaks: 25+ secret types scrubbed locally before Git commit</text>
-  <rect x="58" y="544" width="224" height="22" rx="5" fill="#091926" stroke="#0D9488" stroke-width="1" />
-  <text x="170.0" y="558.57" fill="#6EE7B7" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.2" font-weight="600" text-anchor="middle">Private: alex/kkMemo (GitHub)</text>
-  <rect x="292" y="544" width="262" height="22" rx="5" fill="#091926" stroke="#1D4ED8" stroke-width="1" />
-  <text x="423.0" y="558.57" fill="#93C5FD" font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' font-size="10.2" font-weight="600" text-anchor="middle">macOS · Linux · Windows Native CLI &amp; MCP</text>
-  </g>
-  <rect x="612" y="71" width="560" height="252" rx="12" fill="#040812" opacity="0.55" />
-  <rect x="612" y="68" width="560" height="252" rx="12" fill="#0F172A" stroke="#1E293B" stroke-width="1.25" />
-  <rect x="613" y="69" width="558" height="36" rx="11" fill="#131E33" />
-  <rect x="613" y="92" width="558" height="13" fill="#131E33" />
-  <line x1="612" y1="105" x2="1172" y2="105" stroke="#1E293B" stroke-width="1.1" />
-  <circle cx="630" cy="87" r="4.8" fill="#EF4444" />
-  <circle cx="645" cy="87" r="4.8" fill="#F59E0B" />
-  <circle cx="660" cy="87" r="4.8" fill="#10B981" />
-  <rect x="676" y="75.5" width="25" height="23" rx="6" fill="#075985" stroke="#0EA5E9" stroke-width="1" />
-  <text x="688.5" y="91.7" fill="#E0F2FE" font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' font-size="13.5" font-weight="700" text-anchor="middle">②</text>
-  <text x="710" y="91.3" fill="#F1F5F9" font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' font-size="11.6" font-weight="600">Cursor — Open Same Folder, Instant Context</text>
-  <rect x="1072.784" y="77" width="87.21600000000001" height="20" rx="5" fill="#0B1324" stroke="#26354D" stroke-width="1" />
-  <text x="1116.392" y="90.5" fill="#94A3B8" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.0" font-weight="600" text-anchor="middle">12-Tool MCP</text>
-  <g clip-path="url(#clip-w2)">
-  <rect x="628" y="114" width="528" height="28" rx="6" fill="#132038" stroke="#1E3A5F" stroke-width="1" />
-  <rect x="636" y="118" width="52" height="20" rx="4" fill="#0284C7" />
-  <text x="662.0" y="131.5" fill="#F0F9FF" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.0" font-weight="700" text-anchor="middle">MCP</text>
-  <text x="698" y="132" fill="#7DD3FC" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.8" font-weight="600">kkmemo_context(cwd="~/code/pay-api")</text>
-  <text x="1144" y="132" fill="#94A3B8" font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' font-size="10.2" text-anchor="end">Auto-matched: pay-api · Compact</text>
-  <rect x="628" y="150" width="528" height="86" rx="7" fill="#080D1A" stroke="#1E293B" stroke-width="1" />
-  <text x="640" y="169" fill="#34D399" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.5" font-weight="600">[Matched Project] pay-api  (port=8443 | cache=Redis TTL 300s | FastAPI)</text>
-  <text x="640" y="188" fill="#CBD5E1" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.4">[Active Handoff]  Done: Webhook HMAC &amp; port 8443 switch (claude-code)</text>
-  <text x="640" y="206" fill="#38BDF8" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.5" font-weight="600">[Next Step]       --&gt; Implement Redis rate limiter middleware</text>
-  <text x="640" y="224" fill="#94A3B8" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.4">[ADR-001]         Verify HMAC-SHA256; key [REDACTED_OPENAI_KEY] via env</text>
-  <rect x="628" y="244" width="528" height="64" rx="7" fill="#0C2438" stroke="#0284C7" stroke-width="1" />
-  <rect x="640" y="253" width="72" height="19" rx="4" fill="#0369A1" />
-  <text x="676.0" y="266.0" fill="#E0F2FE" font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' font-size="10.0" font-weight="700" text-anchor="middle">Cursor AI</text>
-  <text x="720" y="267" fill="#F0F9FF" font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' font-size="11.0" font-weight="600">Synced pay-api (port 8443, Redis TTL 300s) &amp; Claude Code handoff.</text>
-  <text x="640" y="292" fill="#BAE6FD" font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' font-size="11.0">Continuing directly with the Redis rate limiter middleware — zero re-explaining.</text>
-  </g>
-  <rect x="612" y="343" width="560" height="252" rx="12" fill="#040812" opacity="0.55" />
-  <rect x="612" y="340" width="560" height="252" rx="12" fill="#0F172A" stroke="#1E293B" stroke-width="1.25" />
-  <rect x="613" y="341" width="558" height="36" rx="11" fill="#131E33" />
-  <rect x="613" y="364" width="558" height="13" fill="#131E33" />
-  <line x1="612" y1="377" x2="1172" y2="377" stroke="#1E293B" stroke-width="1.1" />
-  <circle cx="630" cy="359" r="4.8" fill="#EF4444" />
-  <circle cx="645" cy="359" r="4.8" fill="#F59E0B" />
-  <circle cx="660" cy="359" r="4.8" fill="#10B981" />
-  <rect x="676" y="347.5" width="25" height="23" rx="6" fill="#065F46" stroke="#10B981" stroke-width="1" />
-  <text x="688.5" y="363.7" fill="#D1FAE5" font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' font-size="13.5" font-weight="700" text-anchor="middle">③</text>
-  <text x="710" y="363.3" fill="#F1F5F9" font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' font-size="11.6" font-weight="600">Your Private GitHub &amp; Obsidian Vault (Plain Markdown)</text>
-  <rect x="1079.067" y="349" width="80.93299999999999" height="20" rx="5" fill="#0B1324" stroke="#26354D" stroke-width="1" />
-  <text x="1119.5335" y="362.5" fill="#94A3B8" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.0" font-weight="600" text-anchor="middle">100% Yours</text>
-  <g clip-path="url(#clip-w3)">
-  <rect x="628" y="386" width="214" height="194" rx="7" fill="#080D1A" stroke="#1E293B" stroke-width="1" />
-  <text x="640" y="405" fill="#6EE7B7" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.6" font-weight="600">alex/kkMemo (Private)</text>
-  <line x1="628" y1="413" x2="842" y2="413" stroke="#162033" stroke-width="1" />
-  <text x="640" y="431" fill="#E2E8F0" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.4">CONTEXT.md</text>
-  <text x="832" y="431" fill="#38BDF8" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="9.8" text-anchor="end">≤ 90 lines</text>
-  <text x="640" y="450" fill="#94A3B8" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.4">00-lenses/dev.md</text>
-  <text x="640" y="469" fill="#CBD5E1" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.4" font-weight="600">01-state/</text>
-  <line x1="646" y1="474" x2="646" y2="506" stroke="#334155" stroke-width="1.2" />
-  <line x1="646" y1="485" x2="654" y2="485" stroke="#334155" stroke-width="1.2" />
-  <text x="658" y="488" fill="#94A3B8" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.3">handoff.md</text>
-  <rect x="634" y="496" width="202" height="19" rx="4" fill="#172554" />
-  <line x1="646" y1="506" x2="654" y2="506" stroke="#60A5FA" stroke-width="1.2" />
-  <text x="658" y="509" fill="#93C5FD" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.3" font-weight="600">projects/pay-api.md</text>
-  <text x="640" y="529" fill="#CBD5E1" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.4" font-weight="600">02-playbooks/</text>
-  <line x1="646" y1="534" x2="646" y2="545" stroke="#334155" stroke-width="1.2" />
-  <line x1="646" y1="545" x2="654" y2="545" stroke="#334155" stroke-width="1.2" />
-  <text x="658" y="548" fill="#94A3B8" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.3">webhook-retry.md</text>
-  <text x="640" y="568" fill="#64748B" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.0">03-episodes/ (on-demand)</text>
-  <rect x="852" y="386" width="304" height="194" rx="7" fill="#080D1A" stroke="#1E293B" stroke-width="1" />
-  <text x="864" y="405" fill="#93C5FD" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.4" font-weight="600">01-state/projects/pay-api.md</text>
-  <text x="1144" y="405" fill="#64748B" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="9.8" text-anchor="end">MD</text>
-  <line x1="852" y1="413" x2="1156" y2="413" stroke="#162033" stroke-width="1" />
-  <text x="864" y="432" fill="#F1F5F9" font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' font-size="11.0" font-weight="700"># Payment API Service (pay-api)</text>
-  <rect x="864" y="442" width="280" height="96" rx="5" fill="#0B1324" stroke="#1E293B" stroke-width="1" />
-  <rect x="865" y="443" width="278" height="23" rx="4" fill="#132038" />
-  <line x1="864" y1="466" x2="1144" y2="466" stroke="#1E293B" stroke-width="1" />
-  <line x1="864" y1="490" x2="1144" y2="490" stroke="#1E293B" stroke-width="1" />
-  <line x1="864" y1="514" x2="1144" y2="514" stroke="#1E293B" stroke-width="1" />
-  <line x1="930" y1="442" x2="930" y2="538" stroke="#1E293B" stroke-width="1" />
-  <line x1="1058" y1="442" x2="1058" y2="538" stroke="#1E293B" stroke-width="1" />
-  <text x="872" y="458" fill="#94A3B8" font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' font-size="10.0" font-weight="600">Slot</text>
-  <text x="938" y="458" fill="#94A3B8" font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' font-size="10.0" font-weight="600">Value</text>
-  <text x="1066" y="458" fill="#94A3B8" font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' font-size="10.0" font-weight="600">Source</text>
-  <text x="872" y="482" fill="#CBD5E1" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.2">path</text>
-  <text x="938" y="482" fill="#E2E8F0" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.2">~/code/pay-api</text>
-  <text x="1066" y="482" fill="#94A3B8" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="9.9">claude-code</text>
-  <text x="872" y="506" fill="#CBD5E1" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.2">port</text>
-  <text x="938" y="506" fill="#34D399" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.2" font-weight="600">8443</text>
-  <text x="1066" y="506" fill="#94A3B8" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="9.9">claude-code</text>
-  <text x="872" y="530" fill="#CBD5E1" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.2">cache</text>
-  <text x="938" y="530" fill="#38BDF8" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="10.2" font-weight="600">Redis TTL 300s</text>
-  <text x="1066" y="530" fill="#94A3B8" font-family='ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace' font-size="9.9">claude-code</text>
-  <rect x="864" y="548" width="90" height="21" rx="4" fill="#0D2229" stroke="#0D9488" stroke-width="1" />
-  <text x="909.0" y="561.825" fill="#6EE7B7" font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' font-size="9.5" font-weight="600" text-anchor="middle">Obsidian Ready</text>
-  <rect x="960" y="548" width="86" height="21" rx="4" fill="#132038" stroke="#1D4ED8" stroke-width="1" />
-  <text x="1003.0" y="561.825" fill="#93C5FD" font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' font-size="9.5" font-weight="600" text-anchor="middle">1-Step Undo</text>
-  <rect x="1052" y="548" width="92" height="21" rx="4" fill="#1E1B4B" stroke="#4338CA" stroke-width="1" />
-  <text x="1098.0" y="561.825" fill="#C4B5FD" font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' font-size="9.5" font-weight="600" text-anchor="middle">Zero Lock-In</text>
-  </g>
+
+  <rect x="0.5" y="0.5" width="959" height="329" rx="16" fill="url(#canvas-bg)" stroke="#1E293B" stroke-width="1.2" />
+
+  <!-- Card 1: Left (x=28, w=268, y=28..276) -->
+  <rect x="28" y="28" width="268" height="248" rx="14" fill="#111A2E" stroke="#293D5C" stroke-width="1.3" />
+  <circle cx="46" cy="46" r="4" fill="#60A5FA" />
+  <text x="56" y="51" fill="#93C5FD" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600">Multi-Client Entry</text>
+  <text x="42" y="76" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">Your Everyday AI Tools</text>
+  <line x1="28" y1="88" x2="296" y2="88" stroke="#223452" stroke-width="1.1" />
+
+  <rect x="38" y="98" width="248" height="50" rx="9" fill="#0B1324" stroke="#1E2D47" stroke-width="1" />
+  <text x="49" y="119" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Desktop AI</text>
+  <text x="49" y="139" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5">Claude Code · Codex · Cursor, etc.</text>
+
+  <rect x="38" y="157" width="248" height="50" rx="9" fill="#0B1324" stroke="#1E2D47" stroke-width="1" />
+  <text x="49" y="178" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Chat AI Apps</text>
+  <text x="49" y="198" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5">ChatGPT · Claude mobile &amp; web</text>
+
+  <rect x="38" y="216" width="248" height="50" rx="9" fill="#0B1324" stroke="#1E2D47" stroke-width="1" />
+  <text x="49" y="237" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">24/7 Assistants</text>
+  <text x="49" y="257" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5">OpenClaw · Muse · optional</text>
+
+  <!-- Bidirectional Arrow 1 (<──>) -->
+  <line x1="305" y1="156" x2="337" y2="156" stroke="#38BDF8" stroke-width="2.3" stroke-linecap="round" />
+  <path d="M 311.5 150.5 L 304.5 156 L 311.5 161.5" fill="none" stroke="#38BDF8" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M 330.5 150.5 L 337.5 156 L 330.5 161.5" fill="none" stroke="#38BDF8" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" />
+
+  <!-- Card 2: Center (x=346, w=268, y=28..276) -->
+  <rect x="346" y="28" width="268" height="248" rx="14" fill="url(#hub-bg)" stroke="url(#hub-border)" stroke-width="1.8" />
+  <circle cx="364" cy="46" r="4" fill="#34D399" />
+  <text x="374" y="51" fill="#6EE7B7" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600">Auto-Sync &amp; Protection</text>
+  <text x="360" y="76" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">kkMemo Hub</text>
+  <line x1="346" y1="88" x2="614" y2="88" stroke="#1E3A52" stroke-width="1.1" />
+
+  <rect x="356" y="98" width="248" height="50" rx="9" fill="#0A1526" stroke="#1E3A5F" stroke-width="1" />
+  <text x="367" y="119" fill="#E0F2FE" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Auto-Capture</text>
+  <text x="367" y="139" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5">Saves progress &amp; preferences</text>
+
+  <rect x="356" y="157" width="248" height="50" rx="9" fill="#0A1526" stroke="#155E75" stroke-width="1" />
+  <text x="367" y="178" fill="#D1FAE5" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Secret Scrubbing</text>
+  <text x="367" y="198" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5">Strips 25+ key types</text>
+
+  <rect x="356" y="216" width="248" height="50" rx="9" fill="#0A1526" stroke="#1E3A5F" stroke-width="1" />
+  <text x="367" y="237" fill="#E0F2FE" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Smart Trimming</text>
+  <text x="367" y="257" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5">Fast &amp; low token cost</text>
+
+  <!-- Bidirectional Arrow 2 (<──>) -->
+  <line x1="623" y1="156" x2="655" y2="156" stroke="#34D399" stroke-width="2.3" stroke-linecap="round" />
+  <path d="M 629.5 150.5 L 622.5 156 L 629.5 161.5" fill="none" stroke="#34D399" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M 648.5 150.5 L 655.5 156 L 648.5 161.5" fill="none" stroke="#34D399" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" />
+
+  <!-- Card 3: Right (x=664, w=268, y=28..276) -->
+  <rect x="664" y="28" width="268" height="248" rx="14" fill="#111A2E" stroke="#234854" stroke-width="1.3" />
+  <circle cx="682" cy="46" r="4" fill="#38BDF8" />
+  <text x="692" y="51" fill="#7DD3FC" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600">Plain Markdown</text>
+  <text x="678" y="76" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">Your Private GitHub</text>
+  <line x1="664" y1="88" x2="932" y2="88" stroke="#1E3C4A" stroke-width="1.1" />
+
+  <rect x="674" y="98" width="248" height="50" rx="9" fill="#0B1324" stroke="#1E2D47" stroke-width="1" />
+  <text x="685" y="119" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Profile &amp; Project State</text>
+  <text x="685" y="139" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5">Instant handoff</text>
+
+  <rect x="674" y="157" width="248" height="50" rx="9" fill="#0B1324" stroke="#1E2D47" stroke-width="1" />
+  <text x="685" y="178" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Reusable Task Guides</text>
+  <text x="685" y="198" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5">Workflows &amp; fixes</text>
+
+  <rect x="674" y="216" width="248" height="50" rx="9" fill="#0B1324" stroke="#1E2D47" stroke-width="1" />
+  <text x="685" y="237" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Chat Archive</text>
+  <text x="685" y="257" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5">Unloaded until searched</text>
+
+  <!-- Footer Pill & Line (x=28..932, centered at y=304) -->
+  <rect x="28" y="287" width="904" height="28" rx="14" fill="#0E1729" stroke="#22324A" stroke-width="1" />
+  <text x="480" y="305.5" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500" text-anchor="middle">100% plain Markdown in your own Private repo · Connect only the tools you choose · Obsidian-ready</text>
 </svg>

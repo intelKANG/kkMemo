@@ -1,6 +1,6 @@
 # kkMemo — 跨 AI 统一记忆中枢
 
-[![Release](https://img.shields.io/badge/release-v1.3.0-blue)](https://github.com/intelKANG/kkMemo/releases)
+[![Release](https://img.shields.io/badge/release-v1.3.1-blue)](https://github.com/intelKANG/kkMemo/releases)
 ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-4A5568)
 ![Python](https://img.shields.io/badge/python-3.9%2B%20%7C%20zero--deps-3776AB)
 ![MCP](https://img.shields.io/badge/MCP-12%20native%20tools-00A67E)
@@ -17,11 +17,11 @@
 
 ## 1. 系统介绍
 
-在对话型 AI（如 `ChatGPT`、`Claude` 等网页端、手机端或桌面聊天 App）里聊清楚的方案细节、项目配置与个人偏好，切回本地 AI 编程工具（如 `Claude Code`、`Codex`、`Cursor` 等 CLI 与桌面端）时往往要从头再讲一遍；平时积累的工作流程、排障经验与协作习惯散落在不同软件的历史记录里，换个工具或新开窗口就断了线。
+在对话型 AI（如 `ChatGPT`、`Claude` 等网页端、手机端或桌面聊天 App）里聊清楚的方案细节、项目配置与个人偏好，切回桌面端 AI 工具（如 `Claude Code`、`Codex`、`Cursor` 等）时往往要从头再讲一遍；平时积累的工作流程、排障经验与协作习惯散落在不同软件的历史记录里，换个工具或新开窗口就断了线。
 
-**kkMemo** 为你常用的 AI 工具提供一套共享的纯文本 Markdown 记忆库，通过你自己的私有 GitHub 仓库在本地编程/终端 Agent、对话型 AI 与可选的 24/7 常驻助手之间自动同步个人画像、项目进展、可复用任务手册与历史对话，并支持在每台电脑上按需勾选要接入的工具。初次上手也无需从零开始：安装时即可按需导入本机已选软件的历史对话、用提取提示词迁移旧对话型 AI 的记忆摘要，或直接导入 `ChatGPT` 官方导出的 `.zip` 数据包。整个系统仅依赖 Python 3.9+ 标准库与 Git，无需外部数据库，无需付费订阅，也不经过任何第三方服务器。
+**kkMemo** 为你常用的 AI 工具提供一套共享的纯文本 Markdown 记忆库，通过你自己的私有 GitHub 仓库在桌面端 AI、对话型 AI 与可选的 24/7 常驻助手之间自动同步个人画像、项目进展、可复用任务手册与历史对话，并支持在每台电脑上按需勾选要接入的工具。初次上手也无需从零开始：安装时即可按需导入本机已选软件的历史对话、用提取提示词迁移旧对话型 AI 的记忆摘要，或直接导入 `ChatGPT` 官方导出的 `.zip` 数据包。整个系统仅依赖 Python 3.9+ 标准库与 Git，无需外部数据库，无需付费订阅，也不经过任何第三方服务器。
 
-<p align="center"><img src="./assets/demo-zh.svg" width="100%" alt="kkMemo — 跨 AI 记忆自动记录、密钥脱敏与目录级无缝续接" /></p>
+<p align="center"><img src="./assets/demo-zh.svg" width="100%" alt="kkMemo — 跨 AI 统一记忆自动同步、密钥脱敏与私有 GitHub 纯文本存储" /></p>
 
 ---
 
@@ -29,7 +29,7 @@
 
 1. **长期使用依然轻快、省 Token** — 系统不会把日积月累的冗长记录全部塞进提示词，而是按当前角色与项目目录自动编译精炼摘要；完整历史对话保存在本地磁盘，仅在需要回溯时按需搜索，用上几年也不会拖慢响应或浪费 Token *(详见 [`docs/zh-CN/02-architecture.md`](./docs/zh-CN/02-architecture.md))*。
 2. **自动识别工作语种，多语言混排可搜** — 初始化时自动从已有对话记录或当前系统环境识别偏好的工作语言（支持 `简体中文`、`English`、`繁體中文`、`日本語`、`한국어`、`Español`、`Deutsch`、`Français` 等任意语种，也可随时手动指定），所有接入的 AI 都会按该语言读写记忆与回复，并支持英文代码术语与中、日、韩及多语种笔记混合搜索 *(详见 [`docs/zh-CN/02-architecture.md`](./docs/zh-CN/02-architecture.md)、[`docs/zh-CN/05-upgrade-and-dev.md`](./docs/zh-CN/05-upgrade-and-dev.md))*。
-3. **按需接入记录，日常经验沉淀为任务手册** — 协作中敲定的方案结论、项目配置与交接进展会在对话过程中自动保存，同步时自动增量归档已选本地 Agent 的完整聊天记录；平时对 AI 输出风格的纠正会先暂存为草稿，方便随时整理成长期复用的任务手册 *(详见 [`docs/zh-CN/03-sync-and-harvest.md`](./docs/zh-CN/03-sync-and-harvest.md))*。
+3. **按需接入记录，日常经验沉淀为任务手册** — 协作中敲定的方案结论、项目配置与交接进展会在对话过程中自动保存，同步时自动增量归档已选桌面端 AI 的完整聊天记录；平时对 AI 输出风格的纠正会先暂存为草稿，方便随时整理成长期复用的任务手册 *(详见 [`docs/zh-CN/03-sync-and-harvest.md`](./docs/zh-CN/03-sync-and-harvest.md))*。
 4. **提交前自动抹除 25+ 类密钥，外部内容安全隔离** — 写入文件与提交 Git 前会自动识别并抹除 API Key、密码、云端 Token、私钥、数据库连接串与 Webhook 等 25+ 类敏感凭据；来自网页或邮件的外部内容会先进入隔离草稿区接受提示词注入检查，未经你本人确认绝不进入正式记忆 *(详见 [`docs/zh-CN/01-security.md`](./docs/zh-CN/01-security.md))*。
 5. **闲置项目自动折叠降噪，升级引擎绝不碰个人数据** — 长期未推进的旧任务与旧项目会自动折叠收起以保持视野清爽，同时在休假或停工期间自动保护最近活跃的核心事项不被折叠；执行 `./kkmemo upgrade-engine` 仅更新系统脚本与文档，绝不触碰个人记忆与私有配置 *(详见 [`docs/zh-CN/05-upgrade-and-dev.md`](./docs/zh-CN/05-upgrade-and-dev.md))*。
 6. **多电脑与多窗口并行无冲突同步** — 同一台电脑多开 AI 窗口时自动安全排队防覆盖；台式机与笔记本离线修改同一项目的不同信息时按字段自动合并，每台电脑可独立保留各自勾选的接入软件，并自动适配不同系统用户名下的本地项目路径 *(详见 [`docs/zh-CN/03-sync-and-harvest.md`](./docs/zh-CN/03-sync-and-harvest.md))*。
@@ -50,7 +50,7 @@
 ### 跨工具记忆延续与任务手册
 - **进入项目目录自动聚焦**：无需挪动现有代码仓库位置。在映射过的项目文件夹里打开 `Claude Code`、`Codex` 或 `Cursor` 时，会自动加载该项目的当前配置、关联服务器与服务信息（当共用基础设施发生变更时自动提示复核关联文档）以及最近一次交接进度。
 - **多领域自动归类与手册优先**：内置开发、运维、工作、创作、学习、财务、健康、生活与通用 9 个常用领域，自定义细分主题满 3 条即自动生成独立专题摘要；经过整理的长期任务手册与架构决策始终排在单次排障记录之前。
-- **按时效加权的跨端历史搜索**：在本机直接搜索已接入本地 Agent 的历史会话与导入的 `ChatGPT` 对话记录，自动将现行项目配置与有效任务手册排在旧聊天记录和已停用文档之前。
+- **按时效加权的跨端历史搜索**：在本机直接搜索已接入桌面端 AI 的历史会话与导入的 `ChatGPT` 对话记录，自动将现行项目配置与有效任务手册排在旧聊天记录和已停用文档之前。
 
 ### 多电脑同步、对话型 AI 接入与可选 24/7 常驻助手
 - **对话型 AI 双路径接入**：支持对话型 AI（如 `ChatGPT`、`Claude` 等网页端、手机端或桌面聊天 App）通过官方 GitHub 连接器直接读取精炼参谋摘要，也可在连接器不可用或限制私有仓读取时切换至 Notion 等在线笔记双向同步桥接 *(详见 [`docs/zh-CN/04-web-and-agents.md`](./docs/zh-CN/04-web-and-agents.md))*。
@@ -65,13 +65,13 @@
 
 ## 4. 安装与使用流程
 
-只需四步即可完成配置并投入日常使用：**① 复制引导词发给本地 Agent** → **② 在对话中确认要接入的软件与历史导入范围** → **③ 按需打通对话型 AI 或其他设备** → **④ 日常自然对话使用**。
+只需四步即可完成配置并投入日常使用：**① 复制引导词发给桌面端 AI** → **② 在对话中确认要接入的软件与历史导入范围** → **③ 按需打通对话型 AI 或其他设备** → **④ 日常自然对话使用**。
 
-> 注：请直接按下方引导词由 Agent 自动创建 **Private（私有）** 仓库，切勿点击本页右上角 `Fork`；偏好纯手动命令行建仓与进阶参数见 [`docs/zh-CN/05-upgrade-and-dev.md`](./docs/zh-CN/05-upgrade-and-dev.md)。
+> 注：请直接按下方引导词由桌面端 AI 自动创建 **Private（私有）** 仓库，切勿点击本页右上角 `Fork`；偏好纯手动命令行建仓与进阶参数见 [`docs/zh-CN/05-upgrade-and-dev.md`](./docs/zh-CN/05-upgrade-and-dev.md)。
 
-### 4.1 第一步：复制引导词发给本地 Agent
+### 4.1 第一步：复制引导词发给桌面端 AI
 
-打开任意具备终端执行能力的本地 Agent（如 `Claude Code`、`Codex` 或 `Cursor` 等 CLI 与桌面端工具），点击代码块右上角复制按钮发送以下引导词（首次建仓与第二台电脑挂载通用）：
+打开任意你常用的桌面端 AI（如 `Claude Code`、`Codex` 或 `Cursor` 等，可视化客户端或 CLI 均可），点击代码块右上角复制按钮发送以下引导词（首次建仓与第二台电脑挂载通用）：
 
 ```text
 请帮我安装或挂载个人跨 AI 统一记忆库 kkMemo：
@@ -79,17 +79,17 @@
 严格按该文档的分步交互流程先向我确认接入偏好，再自动完成我的专属 Private 记忆仓配置与导入。
 ```
 
-### 4.2 第二步：在 Agent 对话中确认接入范围与历史导入
+### 4.2 第二步：在对话中确认接入范围与历史导入
 
-Agent 读取安装指引后会自动检测本机环境，并在聊天中带你一步确认三项偏好：
+桌面端 AI 读取安装指引后会自动检测本机环境，并在聊天中带你一步确认三项偏好：
 
-1. **选择要接入的本地软件**：从电脑已安装的本地工具（`Claude Code`、`Codex`、`Cursor`、`Antigravity`、`T3 Code`、`DeepSeek Harness`、`WorkBuddy` 等桌面端与 CLI）中勾选要接入记忆的软件——专门用来跑独立项目的 Agent 可直接跳过，既不写入规则，后续也不扫描其对话。
+1. **选择要接入的本地软件**：从电脑已安装的桌面端 AI 与开发工具（如 `Claude Code`、`Codex`、`Cursor`、`Antigravity`、`T3 Code`、`DeepSeek Harness`、`WorkBuddy` 等，含可视化桌面端与 CLI）中勾选要接入记忆的软件——专门用来跑独立项目的工具可直接跳过，既不写入规则，后续也不扫描其对话。
 2. **选择历史对话归档与工作语言**：自由勾选要导入哪几个软件的过往对话，时间范围可选**近两周**、**全部历史**或**暂不导入**；记忆工作语言会自动从已有记录或当前环境识别（无需专门选择，也可随时指定更改）。
-3. **迁入旧对话型 AI 记忆（可选）**：若之前在 `ChatGPT`、`Claude` 等对话型 AI 中积累了个人偏好与在研项目，可让 Agent 生成提取提示词去旧 AI 导出摘要粘回入库，或直接把官方导出的 `.zip` 数据包交给 Agent 导入。
+3. **迁入旧对话型 AI 记忆（可选）**：若之前在 `ChatGPT`、`Claude` 等对话型 AI 中积累了个人偏好与在研项目，可让桌面端 AI 生成提取提示词去旧 AI 导出摘要粘回入库，或直接把官方导出的 `.zip` 数据包交给它导入。
 
 ### 4.3 第三步：按需打通对话型 AI 与其他设备
 
-1. **接入对话型 AI（如 `ChatGPT`、`Claude` 等网页端、手机端或桌面聊天 App）**：初始化完成时 Agent 会主动给出专属配置指引——**最优做法**是在对应软件中开启**官方 GitHub 连接器**并粘贴生成的个性化指令；若遇到 `ChatGPT` 等连接器不可用、不支持私有仓或不好用的情况，可按引导改用 **Notion 等在线笔记的双向同步桥接** *(详见 [`docs/zh-CN/04-web-and-agents.md`](./docs/zh-CN/04-web-and-agents.md))*。
+1. **接入对话型 AI（如 `ChatGPT`、`Claude` 等网页端、手机端或桌面聊天 App）**：初始化完成时桌面端 AI 会主动给出专属配置指引——**最优做法**是在对应软件中开启**官方 GitHub 连接器**并粘贴生成的个性化指令；若遇到 `ChatGPT` 等连接器不可用、不支持私有仓或不好用的情况，可按引导改用 **Notion 等在线笔记的双向同步桥接** *(详见 [`docs/zh-CN/04-web-and-agents.md`](./docs/zh-CN/04-web-and-agents.md))*。
 2. **接入第二台电脑或常驻助手**：在新电脑打开 `Claude Code` 或 `Codex` 发送 `4.1` 同一段引导词即可挂载同一私有仓（并单独勾选新电脑要接入的软件）；`OpenClaw`、`Muse` 等 24/7 常驻助手同样可按仓内引导接入。
 
 ### 4.4 第四步：日常使用（无需背固定口令，自然对话即可）
@@ -124,7 +124,7 @@ Agent 读取安装指引后会自动检测本机环境，并在聊天中带你�
 5. **可以直接用 Obsidian 或普通编辑器查看、修改和回退记忆吗？**
    可以——所有文件都是标准 Markdown，可直接作为 Obsidian 库打开查看或编辑（手动修改后运行 `./kkmemo sync --push` 即可刷新摘要）；若对最近一次改动不满意，运行 `./kkmemo undo` 即可一键回退。
 6. **必须买云服务器或部署 24 小时常驻机器人才能使用吗？**
-   不需要——一台个人电脑加上免费的私有 GitHub 仓库就能完整覆盖本地 Agent 与对话型 AI 的全部核心功能；24/7 常驻助手与 Notion 同步桥接均为可选项。
+   不需要——一台个人电脑加上免费的私有 GitHub 仓库就能完整覆盖桌面端 AI 与对话型 AI 的全部核心功能；24/7 常驻助手与 Notion 同步桥接均为可选项。
 
 #### 多设备与进阶使用
 7. **同时用台式机和笔记本，会冲突吗？怎么添加第二台电脑？**
@@ -136,17 +136,17 @@ Agent 读取安装指引后会自动检测本机环境，并在聊天中带你�
 
 ### 5.2 已验证客户端与接入方式
 
-初始化时会自动扫描本机已安装的本地工具（`Claude Code`、`Codex`、`Cursor`、`Antigravity`、`T3 Code`、`DeepSeek Harness`、`WorkBuddy` 等桌面端与 CLI），供你按需勾选接入（未安装或未勾选的软件不会生成任何多余文件）：
+初始化时会自动扫描本机已安装的桌面端 AI 与开发工具（如 `Claude Code`、`Codex`、`Cursor`、`Antigravity`、`T3 Code`、`DeepSeek Harness`、`WorkBuddy` 等，含可视化桌面端与 CLI），供你按需勾选接入（未安装或未勾选的软件不会生成任何多余文件）：
 
 | 客户端 | 接入与配置位置 | 适配机制说明 |
 | :--- | :--- | :--- |
-| **Claude Code** | `~/.claude/CLAUDE.md` | 约束子代理保持只读，仅由主会话统一更新记忆；自动归档 `~/.claude/projects` 会话记录 |
-| **Codex CLI** | `~/.codex/AGENTS.md` | 关键进展在回复前自动记录；自动归档 `~/.codex/sessions` 本地会话记录 |
+| **Claude Code** | `~/.claude/CLAUDE.md` | 同时覆盖可视化桌面端/IDE 与 CLI；约束子代理保持只读、仅主会话统一更新记忆，并自动归档 `~/.claude/projects` 会话记录 |
+| **Codex** | `~/.codex/AGENTS.md` | 通过 `~/.codex/` 同时覆盖可视化桌面端与 CLI；关键进展在回复前自动记录，并自动归档 `~/.codex/sessions` 本地会话记录 |
 | **Cursor** | `~/.cursor/rules/kkmemo.mdc` + `~/.cursor/mcp.json` | 写入全局规则并无损合并 12 工具 Stdio MCP 服务（完整保留原有其他 MCP 配置） |
 | **Google Antigravity** | `~/.gemini/config/plugins/kkmemo` | 自动部署原生插件与 12 工具 MCP 服务，约束子代理只读，并自动归档本地会话记录 |
 | **T3 Code** | `~/.t3/userdata/providers` | 自动挂载并启用 `kkmemo` 插件，并从本地日志提取归档主会话对话 |
 | **DeepSeek Harness** | `~/.dsh/AGENTS.md` | 多角色协同时参谋与辩手只读、主控角色统一写入；自动归档 `~/.dsh/sessions` 会话记录 |
-| **WorkBuddy / Windsurf / 其他本地 Agent** | `AGENTS.md` + `./kkmemo mcp` | 任何支持 `AGENTS.md` 规则或标准 Stdio MCP 的桌面端与 CLI 工具均可按需接入 |
+| **WorkBuddy / Windsurf / 其他桌面端 AI** | `AGENTS.md` + `./kkmemo mcp` | 任何支持 `AGENTS.md` 规则或标准 Stdio MCP 的可视化桌面端与 CLI 工具均可按需接入 |
 | **ChatGPT / Claude 等对话型 AI** | `Custom Instructions` -> `00-lenses/advisor.md` | 网页端、手机端与桌面聊天 App 优先通过官方 GitHub 连接器直读精炼摘要，连接器受限时可改用 Notion 等在线笔记双向同步；支持导入 `.zip` 导出包 |
 | **Muse / OpenClaw / 常驻助手** | `./kkmemo install --mode autonomous --agent <name>` | 保留原有性格文件（`SOUL.md` / `MEMORY.md`）双轨运行，支持服务器轻量检出与 2 次催办上限 |
 

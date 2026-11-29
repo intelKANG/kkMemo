@@ -1,8 +1,8 @@
 # kkMemo 交互式安装与建库执行指南 (`99-system/INSTALL.md`)
 
 > [English](./templates/en/INSTALL.md) | **简体中文**
-> **面向对象（Agent 自动执行 SOP）**：本文件供**本地 Agent / 本地 AI 编程工具（CLI 与桌面端，如 `Claude Code`、`Codex`、`Cursor`、`Antigravity`、`T3 Code`、`WorkBuddy` 等）**在收到用户一键安装指令后按阶段执行。
-> **人类读者提示**：你**无需**手动输入下方命令——只需复制仓库首页 `README.md` / `README.zh-CN.md` 第 4.1 节的 3 行提示词发给任意本地 Agent，由它先探测环境并向你做一次简短确认后自动完成全部配置。
+> **面向对象（桌面端 AI 自动执行 SOP）**：本文件供**桌面端 AI 与开发工具（如 `Claude Code`、`Codex`、`Cursor`、`Antigravity`、`T3 Code`、`WorkBuddy` 等，含可视化桌面端与 CLI）**在收到用户一键安装指令后按阶段执行。
+> **人类读者提示**：你**无需**手动输入下方命令——只需复制仓库首页 `README.md` / `README.zh-CN.md` 第 4.1 节的 3 行提示词发给任意你常用的桌面端 AI，由它先探测环境并向你做一次简短确认后自动完成全部配置。
 
 ---
 
@@ -16,13 +16,13 @@
      * macOS / Linux / Git Bash：`./kkmemo install --probe`
      * Windows PowerShell / CMD：`.\kkmemo install --probe`
    - 若 `~/Documents/kkMemo` 尚不存在，可先将公开模板临时克隆至 `/tmp/kkmemo-bootstrap`（Windows 为 `$env:TEMP\kkmemo-bootstrap`）阅读本指南并运行 `--probe`，或直接只读检查用户主目录下的客户端目录（`~/.claude`、`~/.codex`、`~/.cursor`、`~/.gemini`、`~/.t3`、`~/.dsh`）避免占用正式路径（若已将公开模板克隆至 `~/Documents/kkMemo`，下方 Phase 2.3 情况 A 也会自动安全替换为用户的私有仓）。
-2. **补充检查其他本地 Agent（开放式 MCP / `AGENTS.md` 工具）**：
-   同时只读检查本机是否安装了其他支持 MCP 或 `AGENTS.md` 的本地 AI 编程工具（例如 `WorkBuddy`、`Windsurf`、`Cline`、`Roo Code`、`OpenCode` 等），一并纳入候选列表。
+2. **补充检查其他桌面端 AI（开放式 MCP / `AGENTS.md` 工具）**：
+   同时只读检查本机是否安装了其他支持 MCP 或 `AGENTS.md` 的桌面端 AI 与开发工具（例如 `WorkBuddy`、`Windsurf`、`Cline`、`Roo Code`、`OpenCode` 等），一并纳入候选列表。
 
 ### 1.2 用一条精简消息向用户确认 4 项选择
 使用用户当前对话所用的语言，**在同一条简短消息中**列出以下 4 个确认项（给出清晰默认值，方便用户直接回复「按默认来」或仅修改单项）：
 
-1. **本机要接入哪些本地 Agent（CLI 与桌面端）**：
+1. **本机要接入哪些桌面端 AI 与开发工具（含可视化桌面端与 CLI）**：
    列出本机检测到的全部本地工具（如 `Claude Code`、`Codex`、`Cursor`、`Antigravity`、`T3 Code`、`DeepSeek Harness`、`WorkBuddy`、`Windsurf` 等），询问本机要打通哪几个。明确告知：**未勾选的工具（例如专用于某个独立项目的工具）不会写入任何全局规则，也不会扫描其会话记录**。
 2. **首次本地历史会话归档范围**：
    询问希望将哪些已选工具的本地历史对话归档至 `03-episodes/`（可搜索对话归档区），并提供 3 个时间窗口选项：
@@ -57,10 +57,10 @@
      ```
 
 ### 2.2 按客户端选择组装 `--clients` 与 `--harvest-sources`
-- **内置 6 类客户端标准 ID**：`claude`（Claude Code）、`codex`（Codex CLI）、`cursor`（Cursor，仅规则+MCP，无本地会话扫描）、`antigravity`（Google Antigravity）、`t3`（T3 Code）、`dsh`（DeepSeek Harness）；支持逗号分隔（如 `claude,cursor`）、`all` 或 `none`。
+- **内置 6 类客户端标准 ID**：`claude`（Claude Code 桌面端与 CLI）、`codex`（Codex 桌面端与 CLI）、`cursor`（Cursor，仅规则+MCP，无本地会话扫描）、`antigravity`（Google Antigravity）、`t3`（T3 Code）、`dsh`（DeepSeek Harness）；支持逗号分隔（如 `claude,cursor`）、`all` 或 `none`。
 - **干净解绑保证**：对于未在 `--clients` 中勾选的客户端，`install` 会自动跳过配置，并无损移除此前可能残留的 `kkMemo` 规则块或 MCP 条目（完整保留用户原有的其他 MCP 服务与自定义规则），同时将该机的选择保存在本地 `.gitignore` 忽略的 `99-system/.kkmemo_local_state.json` 中，互不影响其他电脑。
 - **本机自动归档源 (`--harvest-sources`)**：
-  * 若用户允许日常同步自动归档已选本地 Agent 的新增对话：传 `same`（自动取 `--clients` 中可归档的子集）或显式逗号列表（如 `claude,codex`）；
+  * 若用户允许日常同步自动归档已选桌面端 AI 的新增对话：传 `same`（自动取 `--clients` 中可归档的子集）或显式逗号列表（如 `claude,codex`）；
   * 若用户要求本机完全不扫描任何本地会话目录：传 `none`。
 
 ### 2.3 挂载既有私有仓或初始化全新私有仓
@@ -116,14 +116,14 @@
     .\kkmemo sync --push --no-harvest
     ```
 
-- **补充接入其他本地 Agent（如 `WorkBuddy`、`Windsurf`、`Cline`、`Roo Code`、`OpenCode` 等）**：
-  若用户在 Phase 1 勾选了内置 6 类之外的本地 AI 编程工具，请参照 [`99-system/ONBOARDING.md`](./ONBOARDING.md) 第 4.1 节，将该仓的 Stdio MCP Server（macOS/Linux 为 `<REPO_PATH>/kkmemo mcp`，Windows 为原生 Python 调用 `kkmemo_cli.py --repo-root <REPO_PATH> mcp`）以及读取 `CONTEXT.md` + `AGENTS.md` 的简要规则增量合并至该工具的配置文件中（保留其原有配置，绝不触碰未勾选工具）。
+- **补充接入其他桌面端 AI（如 `WorkBuddy`、`Windsurf`、`Cline`、`Roo Code`、`OpenCode` 等）**：
+  若用户在 Phase 1 勾选了内置 6 类之外的桌面端 AI 或开发工具，请参照 [`99-system/ONBOARDING.md`](./ONBOARDING.md) 第 4.1 节，将该仓的 Stdio MCP Server（macOS/Linux 为 `<REPO_PATH>/kkmemo mcp`，Windows 为原生 Python 调用 `kkmemo_cli.py --repo-root <REPO_PATH> mcp`）以及读取 `CONTEXT.md` + `AGENTS.md` 的简要规则增量合并至该工具的配置文件中（保留其原有配置，绝不触碰未勾选工具）。
 
 ---
 
 ## Phase 3 — 执行选定的首次历史归档与旧对话型 AI 记忆导入 (`Initial Import`)
 
-### 3.1 导入本机已选本地 Agent 的历史对话
+### 3.1 导入本机已选桌面端 AI 的历史对话
 按用户在 Phase 1 选择的本地导入范围执行（若用户选了 `暂不导入 / Skip` 则直接跳过本步）：
 - **选择「近两周 (`Last 2 weeks`)」**：
   * macOS / Linux：`./kkmemo harvest --sources "<SELECTED_HARVEST_SOURCES>" --since-days 14 && ./kkmemo sync --push --no-harvest`
@@ -145,7 +145,7 @@
 
 1. **私有记忆仓与本机状态**：
    - 告知私有 GitHub 记忆仓地址（`https://github.com/<GH_LOGIN>/kkMemo`）、本地路径与当前工作语言；
-   - 列出本机已打通的本地 Agent 清单（明确确认未勾选工具未写入任何全局配置、也不会被扫描日志），以及本次归档的历史会话条数。
+   - 列出本机已打通的桌面端 AI 清单（明确确认未勾选工具未写入任何全局配置、也不会被扫描日志），以及本次归档的历史会话条数。
 2. **日常无感使用方式（自然意图，无需背口令）**：
    - 说明平时在已接入的工具中正常写代码、讨论方案即可，确认的结论与关键参数会自动脱敏记录；
    - 想主动操作时按日常说话习惯表达即可，例如 *“读下记忆，接着上次做”*、*“你记住：……”*、*“查一下之前关于……的记忆”* 或 *“盘点收件箱”*。

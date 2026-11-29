@@ -68,7 +68,7 @@
 
 新建 `kkMemo` 私有仓后无需从零积累。安装完成后，可通过以下三种互补方式把过往对话与现行背景一次性迁入仓库：
 
-1. **导入本机桌面 AI 历史对话（`--all-local`）**：自动扫描本机已安装的桌面客户端（`Claude Code`、`Codex CLI`、`Google Antigravity`、`T3 Code`、`DeepSeek Harness`），自动脱敏敏感凭据并将过往对话归档至 `03-episodes/`，立即可供全文检索：
+1. **导入本机桌面端 AI 历史对话（`--all-local`）**：自动扫描本机已安装的桌面端 AI 与开发工具（`Claude Code`、`Codex`、`Google Antigravity`、`T3 Code`、`DeepSeek Harness`），自动脱敏敏感凭据并将过往对话归档至 `03-episodes/`，立即可供全文检索：
    ```bash
    # 导入本机各桌面客户端最近 90 天的历史对话（可加 --dry-run 先预览）
    ./kkmemo harvest --all-local --since-days 90
@@ -90,7 +90,7 @@
 
 | 数据源 | CLI 参数 | 默认扫描路径 / 输入格式 | 提取与清洗规则 |
 | :--- | :--- | :--- | :--- |
-| **Codex CLI** | `--codex`<br>(`--codex-dir`) | `~/.codex/sessions/**/*.jsonl` | 提取 `user` / `assistant` 消息，剥离 `<environment_context>`、`<permissions instructions>`、`# agents.md instructions` 等系统注入头；跳过少于 2 轮且总字数 `< 200` 的极短测试对话。 |
+| **Codex** | `--codex`<br>(`--codex-dir`) | `~/.codex/sessions/**/*.jsonl` | 同时覆盖 Codex 可视化桌面端与 CLI；提取 `user` / `assistant` 消息，剥离 `<environment_context>`、`<permissions instructions>`、`# agents.md instructions` 等系统注入头；跳过少于 2 轮且总字数 `< 200` 的极短测试对话。 |
 | **Claude Code** | `--claude`<br>(`--claude-dir`) | `~/.claude/projects/**/*.jsonl` | 提取自定义会话标题（`custom-title`）与消息正文，剥离 `<system-reminder>` 系统提示块。 |
 | **Google Antigravity** | `--antigravity`<br>(`--antigravity-dir`) | `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` | 仅提取真实用户输入（`USER_INPUT` 且 `source == "USER_EXPLICIT"`）与主回复（`PLANNER_RESPONSE`），忽略中间工具调用流水。 |
 | **T3 Code** | `--t3`<br>(`--t3-dir`) | `~/.t3/userdata/statev2.sqlite` 及 `providers/` 下日志 | 以只读模式（`?mode=ro`）读取 `orchestration_v2_projection_threads` 与消息表，按 `active_provider_thread_id` 与底层 `codex` / `claude` / `antigravity` 日志自动去重；剥离 Agent 客户端协议（`ACP`）包装标签（`<t3_code_instructions>`、`<runtime_info>`、`<recommended_plugins>`、`<context_summary>`、`<external_codex_apps>`）并还原 `<user_request>` 正文。 |

@@ -4,7 +4,7 @@
 
 ← 返回总览：[README.zh-CN.md](../../README.zh-CN.md) · 相关文档：[多设备同步与历史会话归档](./03-sync-and-harvest.md) · [无损升级与二次开发接口](./05-upgrade-and-dev.md)
 
-本地 AI 编程工具（如 `Claude Code`、`Codex`、`Cursor` 等 CLI 与桌面端）可在本机直接运行 `./kkmemo`；而**对话型 AI**（如 `ChatGPT`、`Claude` 等网页端、手机端或桌面聊天 App）没有本地命令行环境。本文介绍对话型 AI 读写 `kkMemo` 的两条云端路径——**路径 A（官方 GitHub 连接器 + 个性化指令，首选推荐）**与**路径 B（基于 Notion 等在线笔记的双向同步桥接）**——以及可选 7×24 常驻助手（如 `OpenClaw`、`Muse`）的轻量稀疏检出、双轨记忆与防冲突协同规则。可直接复制的 `Custom Instructions` 模板见 [`99-system/ONBOARDING.md`](../../99-system/ONBOARDING.md)。
+桌面端 AI 与开发工具（如 `Claude Code`、`Codex`、`Cursor` 等，含可视化桌面端与 CLI）可在本机直接运行 `./kkmemo`；而**对话型 AI**（如 `ChatGPT`、`Claude` 等网页端、手机端或桌面聊天 App）没有本地命令行环境。本文介绍对话型 AI 读写 `kkMemo` 的两条云端路径——**路径 A（官方 GitHub 连接器 + 个性化指令，首选推荐）**与**路径 B（基于 Notion 等在线笔记的双向同步桥接）**——以及可选 7×24 常驻助手（如 `OpenClaw`、`Muse`）的轻量稀疏检出、双轨记忆与防冲突协同规则。可直接复制的 `Custom Instructions` 模板见 [`99-system/ONBOARDING.md`](../../99-system/ONBOARDING.md)。
 
 ---
 
@@ -17,7 +17,7 @@
 | **适用场景** | **首选方案**：适用于 `Claude`、企业版 `ChatGPT` 等官方 GitHub 连接器支持读写私有仓库的对话型 AI | **兜底方案**：适用于连接器不可用、限制私有 Markdown 仓读取（常见于个人消费版 `ChatGPT`）或连接体验不佳的对话型 AI |
 | **最小权限范围** | GitHub 授权勾选 `Only select repositories`，仅开放私有 `kkMemo` 单仓 | Notion `Connections` 中仅授权顶层页面 `kkMemo 交换区` |
 | **读取入口** | 直接读取仓内 `00-lenses/advisor.md`（`<= 180` 行的对话型 AI 精炼摘要视图）与 `AGENTS.md`（根目录协作规则） | 读取 Notion 子页面《`kkMemo 参谋全景`》（`advisor.md` 正文镜像） |
-| **写回与重编译** | 增量提交 `01-state/`（现行画像与项目状态）或 `02-playbooks/`（任务手册），或新建指定前缀的 GitHub Issue，由 GitHub Actions 自动脱敏并重编视图 | 追加写入 Notion 子页面《`kkMemo 收件箱`》，由本地 Agent（如 `Claude Code`、`Codex`、`Cursor`）按需同步，或由可选常驻助手每日自动同步 |
+| **写回与重编译** | 增量提交 `01-state/`（现行画像与项目状态）或 `02-playbooks/`（任务手册），或新建指定前缀的 GitHub Issue，由 GitHub Actions 自动脱敏并重编视图 | 追加写入 Notion 子页面《`kkMemo 收件箱`》，由桌面端 AI（如 `Claude Code`、`Codex`、`Cursor`）按需同步，或由可选常驻助手每日自动同步 |
 
 ### 1.1 路径 A：官方 GitHub 连接器直连与 Issue 触发器（首选推荐）
 
@@ -51,15 +51,15 @@
 
 双向同步支持以下两种方式，**没有云服务器或 24/7 常驻助手也能完整使用**：
 
-1. **方式 1：本地 Agent 按需同步（无需 24/7 常驻助手）**
-   - 在本地 AI 编程工具（如 `Claude Code`、`Codex` 或 `Cursor`）中开启官方 Notion MCP（Model Context Protocol）服务；
-   - 想汇总对话型 AI 的新增记录时，对本地 Agent 说 **「同步一下 Notion 交换区」**（或用日常自然表达说明即可）：本地 Agent 会读取《`kkMemo 收件箱`》中的新条目，通过 `remember` 或 `inbox add` 写入本地仓库，重编视图后将最新 `00-lenses/advisor.md` 正文更新回《`kkMemo 参谋全景`》，并执行 `./kkmemo sync --push`。
+1. **方式 1：桌面端 AI 按需同步（无需 24/7 常驻助手）**
+   - 在桌面端 AI（如 `Claude Code`、`Codex` 或 `Cursor`）中开启官方 Notion MCP（Model Context Protocol）服务；
+   - 想汇总对话型 AI 的新增记录时，对桌面端 AI 说 **「同步一下 Notion 交换区」**（或用日常自然表达说明即可）：桌面端 AI 会读取《`kkMemo 收件箱`》中的新条目，通过 `remember` 或 `inbox add` 写入本地仓库，重编视图后将最新 `00-lenses/advisor.md` 正文更新回《`kkMemo 参谋全景`》，并执行 `./kkmemo sync --push`。
 2. **方式 2：后台每日自动同步（配合可选 24/7 常驻助手）**
    - 由常驻助手运行 `./kkmemo automation set --id notion-kkmemo-daily-bridge --runner <steward> --status running` 登记独占定时锁；
    - 每日定时将《`kkMemo 收件箱`》新增条目归档入库，并仅在 `00-lenses/advisor.md` 有更新时原地刷新《`kkMemo 参谋全景`》子页面（不重写父页面 `kkMemo 交换区` 以保持子页链接稳定；无更新时零写盘、零推送）。
 
 > [!NOTE]
-> **扩展至其他在线笔记工具**：除上述开箱即用的 Notion 方案外，**任何同时支持对话型 AI 连接器/API 读取与本机 MCP/CLI 调用的在线笔记或云文档**（如飞书文档、语雀或云同步 Markdown 笔记）均可采用完全相同的双页面桥接模式：用一个只读页面镜像 `00-lenses/advisor.md` 正文，再用一个只追加收件箱页面暂存新进展，由本地 Agent 或常驻助手双向同步。
+> **扩展至其他在线笔记工具**：除上述开箱即用的 Notion 方案外，**任何同时支持对话型 AI 连接器/API 读取与本机 MCP/CLI 调用的在线笔记或云文档**（如飞书文档、语雀或云同步 Markdown 笔记）均可采用完全相同的双页面桥接模式：用一个只读页面镜像 `00-lenses/advisor.md` 正文，再用一个只追加收件箱页面暂存新进展，由桌面端 AI 或常驻助手双向同步。
 
 ---
 

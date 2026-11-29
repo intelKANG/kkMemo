@@ -34,7 +34,7 @@ New-Item -ItemType Directory -Force "$HOME\Documents" > $null; gh repo clone <YO
 
 - **本机环境只读探测（`./kkmemo install --probe`）**：输出标准 JSON（不修改任何文件），报告 `version`、`os_platform`、`detected_clients`、`harvestable_clients`、`inferred_language`、`language_source`（`local_history | system_locale | existing_config | default`）以及当前仓库已有的 `existing_owner`、`existing_github_repo`、`existing_language`。
 - **按需勾选接入与未选客户端干净解绑（`--clients <csv|all|none>`）**：
-  - 标准客户端标识：`claude`（`Claude Code`）、`codex`（`Codex CLI`）、`cursor`（`Cursor`）、`antigravity`（`Google Antigravity`）、`t3`（`T3 Code`）、`dsh`（`DeepSeek Harness`），以及 `all` 或 `none`。
+  - 标准客户端标识：`claude`（`Claude Code` 桌面端与 CLI）、`codex`（`Codex` 桌面端与 CLI）、`cursor`（`Cursor`）、`antigravity`（`Google Antigravity`）、`t3`（`T3 Code`）、`dsh`（`DeepSeek Harness`），以及 `all` 或 `none`。
   - **仅配置所选软件**，同时对**未勾选**的客户端自动执行干净解绑：移除 `~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.dsh/AGENTS.md` 中的 `kkMemo` 规则块，删除 `~/.cursor/rules/kkmemo.mdc`，并从 `~/.cursor/mcp.json`、`~/.gemini/config` 及 T3 插件配置中移除 `"kkmemo"`（完整保留你原有的其他自定义规则与 MCP 服务）。
   - 同步更新 `01-state/entities.md` 的 `Connected Agents` 登记，并将本机已接入列表保存至 Git 忽略的 `99-system/.kkmemo_local_state.json`。
 - **单机同步归档源隔离（`--harvest-sources <csv|same|all|none>`）**：
@@ -66,7 +66,7 @@ cd ~/Documents/kkMemo
 
 ### 1.3 Stdio MCP 服务自动磁盘热重载（`mtime_ns`）
 
-本地 AI 编程工具（如 `Cursor`、`Google Antigravity`、`WorkBuddy`、`Windsurf` 等）通常将 `./kkmemo mcp` 作为长驻后台子进程保持连接（同时兼容 `Content-Length` 帧头与换行分隔的 JSON-RPC 2.0 报文）。
+桌面端 AI 与开发工具（如 `Cursor`、`Google Antigravity`、`WorkBuddy`、`Windsurf` 等）通常将 `./kkmemo mcp` 作为长驻后台子进程保持连接（同时兼容 `Content-Length` 帧头与换行分隔的 JSON-RPC 2.0 报文）。
 
 `./kkmemo mcp` 在每次处理工具调用前都会检查磁盘上 `99-system/scripts/kkmemo_cli.py` 的纳秒级修改时间（`st_mtime_ns`）。一旦通过 `upgrade-engine` 或 `git pull` 更新了引擎文件，运行中的服务会在下一次工具调用时自动重载脱敏模块并热替换内存中的工具分发器、参数 Schema 与版本号，无需重启客户端。
 
@@ -84,7 +84,7 @@ cd ~/Documents/kkMemo
 
 `./kkmemo install` 支持自动识别或显式指定仓库首选工作语言，并保存在 `99-system/config.json` 的 `"language"` 字段中：
 
-- **自动从历史对话或系统环境识别**：初始化新仓库且未传 `--lang` 时，`kkMemo` 会优先从本机最近的本地 Agent 对话日志（`.claude/projects`、`.codex/sessions`、`.gemini/antigravity/brain`、`.t3/userdata/providers`、`.dsh/sessions`）推断常用语言，若无本地记录则读取操作系统区域设置（`zh-CN`、`zh-TW`、`ja`、`ko`、`es`、`fr`、`de`、`en` 等）。在交互式终端首次建仓时，会自动预填识别到的语种，并配合 20 秒非阻塞超时提示供你确认接入客户端与初始历史导入范围。
+- **自动从历史对话或系统环境识别**：初始化新仓库且未传 `--lang` 时，`kkMemo` 会优先从本机最近的桌面端 AI 对话日志（`.claude/projects`、`.codex/sessions`、`.gemini/antigravity/brain`、`.t3/userdata/providers`、`.dsh/sessions`）推断常用语言，若无本地记录则读取操作系统区域设置（`zh-CN`、`zh-TW`、`ja`、`ko`、`es`、`fr`、`de`、`en` 等）。在交互式终端首次建仓时，会自动预填识别到的语种，并配合 20 秒非阻塞超时提示供你确认接入客户端与初始历史导入范围。
 - **命令行随时指定或更改（`--lang <lang>`）**：可随时传入 `--lang zh-CN`、`--lang en`、`--lang zh-TW`、`--lang ja`、`--lang ko`、`--lang es`、`--lang fr`、`--lang de` 或任意自定义语言名称：
   ```bash
   ./kkmemo install --name "Alex" --github "alex/kkMemo" --lang zh-CN --private-readme
@@ -96,7 +96,7 @@ cd ~/Documents/kkMemo
 ## 2. CLI 命令全集速查表
 
 > [!TIP]
-> **日常自然对话自动驱动，无需手动敲命令**：日常使用中几乎不需要手动输入以下 CLI 子命令。配好你选择的本地 Agent（如 `Claude Code`、`Codex`、`Cursor` 等）后，直接用日常自然语言交流即可（无需背诵固定口令），已接入的工具会通过规则钩子或 MCP 服务在后台自动完成上下文读取、参数更新、收件箱整理与全文检索。下表主要供编写自动化脚本、排查问题或手动维护时查阅。
+> **日常自然对话自动驱动，无需手动敲命令**：日常使用中几乎不需要手动输入以下 CLI 子命令。配好你选择的桌面端 AI（如 `Claude Code`、`Codex`、`Cursor` 等）后，直接用日常自然语言交流即可（无需背诵固定口令），已接入的工具会通过规则钩子或 MCP 服务在后台自动完成上下文读取、参数更新、收件箱整理与全文检索。下表主要供编写自动化脚本、排查问题或手动维护时查阅。
 
 全局通用参数：`--repo-root <path>`（指定仓库根目录）、`-V` / `--version`（查看引擎与 Schema 版本）。在 Windows PowerShell 或 CMD 下，`.\kkmemo`（`kkmemo.cmd`）支持与 macOS、Linux、WSL 及 Git Bash 下 `./kkmemo` 完全一致的子命令与参数。
 
@@ -117,7 +117,7 @@ cd ~/Documents/kkMemo
 | | `./kkmemo automation list\|set\|pause\|remove`（`set` 需 `--id <id> --runner <agent>`，接管需 `--force-takeover`） | 管理 `01-state/automations.md` 中的后台定时任务独占锁。 |
 | **归档、脉冲与同步** | `./kkmemo pulse [--cwd <dir>] [--source <源>] [--summary "..."] [--files "..."] [--focus "..."] [--candidate-pref "..."]` | 被动记录代码仓进展；候选偏好观察通过 `--candidate-pref` 分流至 `04-inbox/`。 |
 | | `./kkmemo log-session --source <源> --title "..." [--session-id <id>] [--host <主机>] [--summary "..."] [--content "..."] [--file <p>]` | 将单场对话脱敏归档至 `03-episodes/<source>/YYYY/MM/`，支持按相同 `session_id` 原地续写。 |
-| | `./kkmemo harvest [--sources <csv\|all\|none>] [--all-time] [--since-days 14] [--all-local] [--codex] [--claude] [--antigravity] [--t3] [--dsh] [--chatgpt <zip>] [--dry-run]` | 按指定软件源或本地进度水位线（`.harvest_state.json`）增量归档本地 Agent 会话（`--all-time` 导入全部历史），或导入 `ChatGPT` 官方 `.zip` 导出包。 |
+| | `./kkmemo harvest [--sources <csv\|all\|none>] [--all-time] [--since-days 14] [--all-local] [--codex] [--claude] [--antigravity] [--t3] [--dsh] [--chatgpt <zip>] [--dry-run]` | 按指定软件源或本地进度水位线（`.harvest_state.json`）增量归档桌面端 AI 会话（`--all-time` 导入全部历史），或导入 `ChatGPT` 官方 `.zip` 导出包。 |
 | | `./kkmemo redact [<path>] [--check] [--in-place]` | 扫描仓库明文凭据（`--check` 只读校验并返回状态码，`--in-place` 原地脱敏替换）。 |
 | | `./kkmemo sync [-m "..."] [--push] [--no-harvest]`<br>`./kkmemo pull [--smart] [--force] [--max-age 300]`<br>`./kkmemo undo [--push]` | 一键增量归档（遵循单机 `harvest_sources` 范围）+脱敏+重编+三路变基同步、新鲜度拉取与最近一次提交无损回滚。 |
 | **安装与工程维护** | `./kkmemo install --probe` | 只读输出 JSON，探测本机已安装客户端、可归档源、自动推断的工作语言及现有仓库配置。 |
@@ -129,7 +129,7 @@ cd ~/Documents/kkMemo
 
 ## 3. 原生 Stdio MCP Server（12 工具清单）
 
-任何支持标准 Stdio MCP 的桌面端或 CLI 编程工具（包括 `Cursor`、`Google Antigravity`、`WorkBuddy`、`Windsurf`、`Cline`、`Roo Code` 等）均可配合 `AGENTS.md` 挂载单条命令接入（零第三方 Python 包依赖）：
+任何支持标准 Stdio MCP 的可视化桌面端或 CLI 编程工具（包括 `Cursor`、`Google Antigravity`、`WorkBuddy`、`Windsurf`、`Cline`、`Roo Code` 等）均可配合 `AGENTS.md` 挂载单条命令接入（零第三方 Python 包依赖）：
 
 ```json
 {

@@ -34,8 +34,8 @@ New-Item -ItemType Directory -Force "$HOME\Documents" > $null; gh repo clone <YO
 
 - **Environment inspection (`./kkmemo install --probe`)**: Read-only JSON check (modifies zero files) returning `version`, `os_platform`, `detected_clients`, `harvestable_clients`, `inferred_language`, `language_source` (`local_history | system_locale | existing_config | default`), and any existing vault metadata (`existing_owner`, `existing_github_repo`, `existing_language`).
 - **Selective client wiring & clean unwiring (`--clients <csv|all|none>`)**:
-  - Canonical client IDs: `claude` (`Claude Code`), `codex` (`Codex CLI`), `cursor` (`Cursor`), `antigravity` (`Google Antigravity`), `t3` (`T3 Code`), `dsh` (`DeepSeek Harness`), plus `all` or `none`.
-  - Configures **only** the selected local agents on this computer and **cleanly unwires** any unselected clients—removing `kkMemo` marked rule blocks from `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, and `~/.dsh/AGENTS.md`, deleting `~/.cursor/rules/kkmemo.mdc`, and removing `"kkmemo"` from `~/.cursor/mcp.json`, `~/.gemini/config`, and T3 plugin configs while preserving all your other rules and MCP servers.
+  - Canonical client IDs: `claude` (`Claude Code` desktop & CLI), `codex` (`Codex` desktop & CLI), `cursor` (`Cursor`), `antigravity` (`Google Antigravity`), `t3` (`T3 Code`), `dsh` (`DeepSeek Harness`), plus `all` or `none`.
+  - Configures **only** the selected Desktop AI & coding tools on this computer and **cleanly unwires** any unselected clients—removing `kkMemo` marked rule blocks from `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, and `~/.dsh/AGENTS.md`, deleting `~/.cursor/rules/kkmemo.mdc`, and removing `"kkmemo"` from `~/.cursor/mcp.json`, `~/.gemini/config`, and T3 plugin configs while preserving all your other rules and MCP servers.
   - Updates `Connected Agents` in `01-state/entities.md` and saves this machine's `connected_clients` in gitignored `99-system/.kkmemo_local_state.json`.
 - **Per-machine sync harvest isolation (`--harvest-sources <csv|same|all|none>`)**:
   - Persists `harvest_sources` in `99-system/.kkmemo_local_state.json` so `./kkmemo sync` on this computer incrementally archives **only** the chosen local tools (allowing two computers sharing one vault to connect and archive completely different tool subsets).
@@ -66,7 +66,7 @@ cd ~/Documents/kkMemo
 
 ### 1.3 Automatic Disk Hot-Reload in the Stdio MCP Server (`mtime_ns`)
 
-Local AI coding agents (such as `Cursor`, `Google Antigravity`, `WorkBuddy`, and `Windsurf`) keep `./kkmemo mcp` running as a long-lived background subprocess over stdio (supporting both `Content-Length` framing and newline-delimited JSON-RPC 2.0 messages).
+Desktop AI & coding tools (such as `Cursor`, `Google Antigravity`, `WorkBuddy`, and `Windsurf`) keep `./kkmemo mcp` running as a long-lived background subprocess over stdio (supporting both `Content-Length` framing and newline-delimited JSON-RPC 2.0 messages).
 
 Before handling each request, `./kkmemo mcp` checks the nanosecond modification timestamp (`st_mtime_ns`) of `99-system/scripts/kkmemo_cli.py`. Whenever `upgrade-engine` or `git pull` updates the engine on disk, the running server automatically reloads the secret scanner and swaps tool handlers, schemas, and `VERSION` in memory on the next tool call—no client restart needed.
 
@@ -84,7 +84,7 @@ Before handling each request, `./kkmemo mcp` checks the nanosecond modification 
 
 `./kkmemo install` configures the vault's preferred working language and saves it under `"language"` in `99-system/config.json`:
 
-- **Automatic language detection**: On a new vault when `--lang` is omitted, `kkMemo` inspects recent local agent session logs (`.claude/projects`, `.codex/sessions`, `.gemini/antigravity/brain`, `.t3/userdata/providers`, `.dsh/sessions`) and falls back to your OS locale (`zh-CN`, `zh-TW`, `ja`, `ko`, `es`, `fr`, `de`, `en`, etc.). In an interactive terminal on first setup, `install` pre-fills the inferred language alongside non-blocking 20-second-timeout prompts for client selection and initial chat archive scope.
+- **Automatic language detection**: On a new vault when `--lang` is omitted, `kkMemo` inspects recent desktop AI session logs (`.claude/projects`, `.codex/sessions`, `.gemini/antigravity/brain`, `.t3/userdata/providers`, `.dsh/sessions`) and falls back to your OS locale (`zh-CN`, `zh-TW`, `ja`, `ko`, `es`, `fr`, `de`, `en`, etc.). In an interactive terminal on first setup, `install` pre-fills the inferred language alongside non-blocking 20-second-timeout prompts for client selection and initial chat archive scope.
 - **Explicit `--lang <lang>` override**: Pass `--lang en`, `--lang zh-CN`, `--lang zh-TW`, `--lang ja`, `--lang ko`, `--lang es`, `--lang fr`, `--lang de`, or any language label directly anytime:
   ```bash
   ./kkmemo install --name "Alex" --github "alex/kkMemo" --lang en --private-readme
@@ -96,7 +96,7 @@ Before handling each request, `./kkmemo mcp` checks the nanosecond modification 
 ## 2. Complete CLI Reference
 
 > [!TIP]
-> **Natural Conversation First — Manual CLI Optional**: In daily use, you rarely need to type `./kkmemo` subcommands yourself. Once `./kkmemo install` configures your chosen local AI coding agents, normal conversation drives context loading, parameter updates, inbox reviews, and full-text search automatically via client rule hooks and MCP tools—with no fixed command phrases to memorize. Use the reference below for scripting, custom automations, debugging, or manual maintenance.
+> **Natural Conversation First — Manual CLI Optional**: In daily use, you rarely need to type `./kkmemo` subcommands yourself. Once `./kkmemo install` configures your chosen Desktop AI & coding tools, normal conversation drives context loading, parameter updates, inbox reviews, and full-text search automatically via client rule hooks and MCP tools—with no fixed command phrases to memorize. Use the reference below for scripting, custom automations, debugging, or manual maintenance.
 
 Global options: `--repo-root <path>` (override repository root), `-V` / `--version` (print engine and schema versions). On Windows PowerShell or CMD, `.\kkmemo` (`kkmemo.cmd`) accepts the exact same subcommands and flags as `./kkmemo` on macOS, Linux, WSL, and Git Bash.
 
@@ -117,11 +117,11 @@ Global options: `--repo-root <path>` (override repository root), `-V` / `--versi
 | | `./kkmemo automation list\|set\|pause\|remove` (`set` requires `--id <id> --runner <agent>`; takeover requires `--force-takeover`) | Manage exclusive background job locks in `01-state/automations.md`. |
 | **Archival, Pulse & Sync** | `./kkmemo pulse [--cwd <dir>] [--source <src>] [--summary "..."] [--files "..."] [--focus "..."] [--candidate-pref "..."]` | Passively record repo progress; route candidate preference observations safely to `04-inbox/` via `--candidate-pref`. |
 | | `./kkmemo log-session --source <src> --title "..." [--session-id <id>] [--host <host>] [--summary "..."] [--content "..."] [--file <p>]` | Scrub secrets and archive a session transcript under `03-episodes/<source>/YYYY/MM/`, updating matching `session_id` files in place. |
-| | `./kkmemo harvest [--sources <csv\|all\|none>] [--all-time] [--since-days 14] [--all-local] [--codex] [--claude] [--antigravity] [--t3] [--dsh] [--chatgpt <zip>] [--dry-run]` | Selectively or incrementally harvest local agent chat logs (via `.harvest_state.json` watermarks; `--all-time` imports full history) or import an official `ChatGPT` `.zip` export. |
+| | `./kkmemo harvest [--sources <csv\|all\|none>] [--all-time] [--since-days 14] [--all-local] [--codex] [--claude] [--antigravity] [--t3] [--dsh] [--chatgpt <zip>] [--dry-run]` | Selectively or incrementally harvest desktop AI chat logs (via `.harvest_state.json` watermarks; `--all-time` imports full history) or import an official `ChatGPT` `.zip` export. |
 | | `./kkmemo redact [<path>] [--check] [--in-place]` | Scan for plaintext secrets (`--check` exits non-zero on findings; `--in-place` scrubs secrets in place). |
 | | `./kkmemo sync [-m "..."] [--push] [--no-harvest]`<br>`./kkmemo pull [--smart] [--force] [--max-age 300]`<br>`./kkmemo undo [--push]` | One-step harvest (respecting per-machine `harvest_sources`) + redact + compile + 3-way rebase sync, freshness-checked pull, and single-commit revert. |
-| **Setup & Maintenance** | `./kkmemo install --probe` | Read-only JSON inspection of detected local agents, harvestable sources, inferred language, and existing vault config. |
-| | `./kkmemo install [--clients <csv\|all\|none>] [--harvest-sources <csv\|same\|all\|none>] [--mode interactive\|autonomous] [--agent <name>] [--name "..."] [--github <owner/repo>] [--timezone <TZ>] [--lang <lang>] [--private-readme]` (alias: `init`) | Selectively wire chosen local agents (and cleanly unwire unselected ones), persist per-machine harvest sources, install Git `pre-commit` secret gates, and auto-detect or set `--lang`. |
+| **Setup & Maintenance** | `./kkmemo install --probe` | Read-only JSON inspection of detected desktop AI clients, harvestable sources, inferred language, and existing vault config. |
+| | `./kkmemo install [--clients <csv\|all\|none>] [--harvest-sources <csv\|same\|all\|none>] [--mode interactive\|autonomous] [--agent <name>] [--name "..."] [--github <owner/repo>] [--timezone <TZ>] [--lang <lang>] [--private-readme]` (alias: `init`) | Selectively wire chosen desktop AI clients (and cleanly unwire unselected ones), persist per-machine harvest sources, install Git `pre-commit` secret gates, and auto-detect or set `--lang`. |
 | | `./kkmemo hook-repo <target_repo> [--source git-hook]` | Attach a non-blocking Git `post-commit` background progress hook to any local code repository. |
 | | `./kkmemo upgrade-engine --from <src_dir>`<br>`./kkmemo bump [patch\|minor\|major] [--set X.Y.Z]`<br>`./kkmemo mcp` | Upgrade engine files without touching personal data, bump semantic versions, or launch the Stdio MCP server. |
 
@@ -129,7 +129,7 @@ Global options: `--repo-root <path>` (override repository root), `-V` / `--versi
 
 ## 3. Native Stdio MCP Server (12 Tools)
 
-Any MCP-compatible CLI or desktop coding agent (including `Cursor`, `Google Antigravity`, `WorkBuddy`, `Windsurf`, `Cline`, `Roo Code`, etc.) can mount `kkMemo` alongside `AGENTS.md` with one command and zero third-party Python packages:
+Any MCP-compatible visual desktop app or CLI coding tool (including `Cursor`, `Google Antigravity`, `WorkBuddy`, `Windsurf`, `Cline`, `Roo Code`, etc.) can mount `kkMemo` alongside `AGENTS.md` with one command and zero third-party Python packages:
 
 ```json
 {
