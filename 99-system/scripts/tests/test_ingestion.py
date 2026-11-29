@@ -2610,6 +2610,377 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         )
         self.assertNotEqual(blocked_commit.returncode, 0)
 
+    def test_24_selective_clients_harvest_sources_lang_infer_and_install_md(self) -> None:
+        import re
+
+        oss_root = Path(__file__).resolve().parents[3]
+        self.assertEqual(kkai_cli.VERSION, "1.3.0")
+
+        # 1. Read-only `install --probe` JSON + `_infer_preferred_language` (zh-CN, ja, ko, zh-TW, empty explicit_home -> en)
+        ro_probe_vault = self.tmp_dir / "ro_probe_vault"
+        ro_probe_vault.mkdir()
+        empty_home = self.tmp_dir / "empty_probe_home"
+        empty_home.mkdir()
+
+        probe_buf = io.StringIO()
+        with contextlib.redirect_stdout(probe_buf):
+            self.assertEqual(
+                kkai_cli.main([
+                    "--repo-root", str(ro_probe_vault),
+                    "install", "--probe", "--home-dir", str(empty_home),
+                ]),
+                0,
+            )
+        # `--probe` must be 100% read-only: creates ZERO files/folders (no .kkmemo.lock, no 99-system/config.json)
+        self.assertEqual(list(ro_probe_vault.iterdir()), [])
+        probe_empty = json.loads(probe_buf.getvalue())
+        self.assertEqual(probe_empty["version"], "1.3.0")
+        self.assertEqual(probe_empty["os_platform"], sys.platform)
+        self.assertEqual(probe_empty["detected_clients"], [])
+        self.assertEqual(probe_empty["harvestable_clients"], [])
+        self.assertEqual(probe_empty["inferred_language"], "en")
+        self.assertEqual(probe_empty["language_source"], "default")
+        self.assertEqual(probe_empty["existing_owner"], "")
+        self.assertEqual(probe_empty["existing_github_repo"], "")
+        self.assertEqual(probe_empty["existing_language"], "")
+
+        # OS locale fallback works when `allow_system_locale=True`, and stays isolated when `allow_system_locale=False`
+        prev_lc_all = os.environ.get("LC_ALL")
+        os.environ["LC_ALL"] = "zh_CN.UTF-8"
+        try:
+            self.assertEqual(
+                kkai_cli._infer_preferred_language(empty_home, allow_system_locale=True),
+                ("zh-CN", "system_locale"),
+            )
+            self.assertEqual(
+                kkai_cli._infer_preferred_language(empty_home, allow_system_locale=False),
+                ("en", "default"),
+            )
+        finally:
+            if prev_lc_all is None:
+                os.environ.pop("LC_ALL", None)
+            else:
+                os.environ["LC_ALL"] = prev_lc_all
+
+        # Chinese history in `.claude/projects` -> `("zh-CN", "local_history")`
+        zh_hist_home = self.tmp_dir / "zh_hist_home"
+        cc_sess_file = zh_hist_home / ".claude" / "projects" / "demo-app" / "sess-zh-01.jsonl"
+        cc_sess_file.parent.mkdir(parents=True, exist_ok=True)
+        cc_sess_file.write_text(
+            "\n".join([
+                json.dumps({"type": "user", "timestamp": "2026-11-28T10:00:00Z", "message": {"role": "user", "content": "请帮我检查一下后端网关的超时重试配置，并同步更新本地缓存策略。"}}, ensure_ascii=False),
+                json.dumps({"type": "assistant", "timestamp": "2026-11-28T10:00:05Z", "message": {"role": "assistant", "content": "已将超时重试调整为指数退避，缓存有效期设为五分钟。"}}, ensure_ascii=False),
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            kkai_cli._infer_preferred_language(zh_hist_home, allow_system_locale=False),
+            ("zh-CN", "local_history"),
+        )
+
+        # Japanese history in `.codex/sessions` -> `("ja", "local_history")`
+        ja_hist_home = self.tmp_dir / "ja_hist_home"
+        codex_ja_file = ja_hist_home / ".codex" / "sessions" / "2026" / "11" / "sess-ja-01.jsonl"
+        codex_ja_file.parent.mkdir(parents=True, exist_ok=True)
+        codex_ja_file.write_text(
+            "\n".join([
+                json.dumps({"type": "event_msg", "payload": {"type": "user_message", "message": "本番環境のデータベース接続設定と自動バックアップ手順を確認してください。"}}, ensure_ascii=False),
+                json.dumps({"type": "event_msg", "payload": {"type": "agent_message", "message": "設定ファイルとバックアップスクリプトを確認しました。"}}, ensure_ascii=False),
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            kkai_cli._infer_preferred_language(ja_hist_home, allow_system_locale=False),
+            ("ja", "local_history"),
+        )
+
+        # Korean & Traditional Chinese local history checks
+        ko_hist_home = self.tmp_dir / "ko_hist_home"
+        ko_file = ko_hist_home / ".dsh" / "sessions" / "sess-ko-01.jsonl"
+        ko_file.parent.mkdir(parents=True, exist_ok=True)
+        ko_file.write_text(
+            json.dumps({"role": "user", "content": "프로덕션 서버의 데이터베이스 연결 풀 설정을 점검하고 배포 스크립트를 수정해 주세요."}, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            kkai_cli._infer_preferred_language(ko_hist_home, allow_system_locale=False),
+            ("ko", "local_history"),
+        )
+
+        tw_hist_home = self.tmp_dir / "tw_hist_home"
+        tw_file = tw_hist_home / ".claude" / "projects" / "tw-app" / "sess-tw-01.jsonl"
+        tw_file.parent.mkdir(parents=True, exist_ok=True)
+        tw_file.write_text(
+            json.dumps({"type": "user", "message": {"role": "user", "content": "請幫我檢查臺灣區伺服器的網路連線設定與環境變數檔案權限。"}}, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            kkai_cli._infer_preferred_language(tw_hist_home, allow_system_locale=False),
+            ("zh-TW", "local_history"),
+        )
+
+        # 2. Selective `--clients claude,cursor` wiring + `sync` per-machine `harvest_sources` isolation
+        sel_vault = self.tmp_dir / "selective_vault"
+        sel_vault.mkdir()
+        _init_v5_blank_repo(sel_vault)
+        (sel_vault / "99-system" / "config.json").write_text(
+            json.dumps({"schema_version": "1.0", "language": "auto", "timezone": "UTC"}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        subprocess.run(["git", "init", "-b", "main"], cwd=sel_vault, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "SelTester"], cwd=sel_vault, check=True)
+        subprocess.run(["git", "config", "user.email", "sel@kkmemo.local"], cwd=sel_vault, check=True)
+
+        multi_home = self.tmp_dir / "multi_client_home"
+        # Populate mock home with claude, cursor, codex, AND t3!
+        (multi_home / ".claude" / "projects" / "work-app").mkdir(parents=True, exist_ok=True)
+        (multi_home / ".claude" / "projects" / "work-app" / "cc-recent.jsonl").write_text(
+            "\n".join([
+                json.dumps({"type": "user", "timestamp": "2026-11-28T12:00:00Z", "message": {"role": "user", "content": "请记录一下网关限流阈值调整为每秒两千次请求，并开启熔断保护。"}}, ensure_ascii=False),
+                json.dumps({"type": "assistant", "timestamp": "2026-11-28T12:00:10Z", "message": {"role": "assistant", "content": "已更新网关限流配置与熔断策略。"}}, ensure_ascii=False),
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        (multi_home / ".cursor").mkdir(parents=True, exist_ok=True)
+        (multi_home / ".cursor" / "mcp.json").write_text(
+            json.dumps(
+                {
+                    "mcpServers": {
+                        "other-server": {"command": "npx", "args": ["-y", "@example/other-mcp"]}
+                    }
+                },
+                indent=2,
+            ) + "\n",
+            encoding="utf-8",
+        )
+        (multi_home / ".codex" / "sessions").mkdir(parents=True, exist_ok=True)
+        (multi_home / ".codex" / "sessions" / "codex-recent.jsonl").write_text(
+            "\n".join([
+                json.dumps({"role": "user", "content": "Codex dedicated project discussion step one: refactor parser module and add benchmarks for streaming JSON chunks."}, ensure_ascii=False),
+                json.dumps({"role": "assistant", "content": "Refactored streaming parser and added benchmark harness with zero allocations."}, ensure_ascii=False),
+                json.dumps({"role": "user", "content": "Codex step two: verify edge cases on partial UTF-8 boundaries."}, ensure_ascii=False),
+                json.dumps({"role": "assistant", "content": "Verified multi-byte UTF-8 chunk splits pass cleanly."}, ensure_ascii=False),
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        t3_inst = multi_home / ".t3" / "userdata" / "providers" / "antigravity" / "inst_sel_01"
+        (t3_inst / "config").mkdir(parents=True, exist_ok=True)
+        (t3_inst / "config" / "config.json").write_text(
+            json.dumps({"plugins": {"swarm": {"enabled": True}}}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        t3_log = t3_inst / "antigravity-acp" / "brain" / "11111111-1111-4111-8111-11111111aabb" / ".system_generated" / "logs" / "transcript.jsonl"
+        t3_log.parent.mkdir(parents=True, exist_ok=True)
+        t3_log.write_text(
+            "\n".join([
+                json.dumps({"type": "USER_INPUT", "source": "USER_EXPLICIT", "timestamp": "2026-11-28T11:00:00Z", "content": "T3 dedicated project note that must NOT be harvested"}, ensure_ascii=False),
+                json.dumps({"type": "PLANNER_RESPONSE", "timestamp": "2026-11-28T11:00:08Z", "content": "Acknowledged inside isolated T3 session."}, ensure_ascii=False),
+            ]) + "\n",
+            encoding="utf-8",
+        )
+
+        # Verify `--probe` sees all 4 installed clients and infers `zh-CN` from recent Claude session
+        probe_multi_buf = io.StringIO()
+        with contextlib.redirect_stdout(probe_multi_buf):
+            self.assertEqual(
+                kkai_cli.main([
+                    "--repo-root", str(sel_vault),
+                    "install", "--probe", "--home-dir", str(multi_home),
+                ]),
+                0,
+            )
+        probe_multi = json.loads(probe_multi_buf.getvalue())
+        self.assertEqual(probe_multi["detected_clients"], ["claude", "codex", "cursor", "t3"])
+        self.assertEqual(probe_multi["harvestable_clients"], ["claude", "codex", "t3"])
+        self.assertEqual(probe_multi["inferred_language"], "zh-CN")
+        self.assertEqual(probe_multi["language_source"], "local_history")
+
+        # Run `install --clients claude,cursor` (omitting `--lang` so auto-inferred `zh-CN` is applied!)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(
+                kkai_cli.main([
+                    "--repo-root", str(sel_vault),
+                    "install",
+                    "--home-dir", str(multi_home),
+                    "--name", "Sam",
+                    "--github", "sam/kkmemo",
+                    "--clients", "claude,cursor",
+                ]),
+                0,
+            )
+
+        sel_cfg = json.loads((sel_vault / "99-system" / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(sel_cfg["language"], "zh-CN")
+
+        # `claude` & `cursor` ARE wired; `codex` & `t3` are NOT wired!
+        self.assertTrue((multi_home / ".claude" / "CLAUDE.md").is_file())
+        self.assertTrue((multi_home / ".cursor" / "rules" / "kkmemo.mdc").is_file())
+        mcp_after_wire = json.loads((multi_home / ".cursor" / "mcp.json").read_text(encoding="utf-8"))
+        self.assertIn("kkmemo", mcp_after_wire["mcpServers"])
+        self.assertIn("other-server", mcp_after_wire["mcpServers"])
+        self.assertFalse((multi_home / ".codex" / "AGENTS.md").exists())
+        self.assertFalse((t3_inst / "config" / "plugins" / "kkmemo").exists())
+
+        local_st = json.loads((sel_vault / "99-system" / ".kkmemo_local_state.json").read_text(encoding="utf-8"))
+        self.assertEqual(local_st["connected_clients"], ["claude", "cursor"])
+        self.assertEqual(local_st["harvest_sources"], ["claude"])
+
+        ent_txt = (sel_vault / "01-state" / "entities.md").read_text(encoding="utf-8")
+        self.assertIn("::claude-code`", ent_txt)
+        self.assertIn("::cursor`", ent_txt)
+        self.assertNotIn("::codex`", ent_txt)
+        self.assertNotIn("::t3-code`", ent_txt)
+
+        # `sync` harvests ONLY `claude` (`03-episodes/claude-code`), skipping `codex` & `t3`!
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(
+                kkai_cli.main([
+                    "--repo-root", str(sel_vault),
+                    "sync", "--home-dir", str(multi_home), "-m", "test selective sync",
+                ]),
+                0,
+            )
+        self.assertEqual(len(list((sel_vault / "03-episodes" / "claude-code").rglob("*.md"))), 1)
+        self.assertFalse((sel_vault / "03-episodes" / "codex").exists())
+        self.assertFalse((sel_vault / "03-episodes" / "t3-code").exists())
+
+        # 3. Clean Unwiring: wire `claude,cursor,codex,t3` first, add user content to CLAUDE.md, then narrow to `--clients claude`!
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(
+                kkai_cli.main([
+                    "--repo-root", str(sel_vault),
+                    "install", "--home-dir", str(multi_home), "--clients", "claude,cursor,codex,t3",
+                ]),
+                0,
+            )
+        self.assertTrue((multi_home / ".codex" / "AGENTS.md").is_file())
+        self.assertTrue((t3_inst / "config" / "plugins" / "kkmemo" / "plugin.json").is_file())
+        t3_cfg_wired = json.loads((t3_inst / "config" / "config.json").read_text(encoding="utf-8"))
+        self.assertIn("kkmemo", t3_cfg_wired["plugins"])
+        self.assertIn("swarm", t3_cfg_wired["plugins"])
+
+        # Re-run `install --clients claude`: cleanly unwires cursor, codex & t3 while preserving `other-server` and `swarm`!
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(
+                kkai_cli.main([
+                    "--repo-root", str(sel_vault),
+                    "install", "--home-dir", str(multi_home), "--clients", "claude",
+                ]),
+                0,
+            )
+        self.assertTrue((multi_home / ".claude" / "CLAUDE.md").is_file())
+        self.assertFalse((multi_home / ".cursor" / "rules" / "kkmemo.mdc").exists())
+        mcp_after_unwire = json.loads((multi_home / ".cursor" / "mcp.json").read_text(encoding="utf-8"))
+        self.assertNotIn("kkmemo", mcp_after_unwire["mcpServers"])
+        self.assertEqual(
+            mcp_after_unwire["mcpServers"]["other-server"],
+            {"command": "npx", "args": ["-y", "@example/other-mcp"]},
+        )
+        self.assertFalse((multi_home / ".codex" / "AGENTS.md").exists())
+        self.assertFalse((t3_inst / "config" / "plugins" / "kkmemo").exists())
+        t3_cfg_unwired = json.loads((t3_inst / "config" / "config.json").read_text(encoding="utf-8"))
+        self.assertNotIn("kkmemo", t3_cfg_unwired["plugins"])
+        self.assertTrue(t3_cfg_unwired["plugins"]["swarm"]["enabled"])
+
+        ent_after_unwire = (sel_vault / "01-state" / "entities.md").read_text(encoding="utf-8")
+        self.assertIn("::claude-code`", ent_after_unwire)
+        self.assertNotIn("::cursor`", ent_after_unwire)
+        self.assertNotIn("::codex`", ent_after_unwire)
+        self.assertNotIn("::t3-code`", ent_after_unwire)
+
+        # Also verify `--clients none` preserves user-authored rules in CLAUDE.md while stripping kkMemo block & setting harvest_sources=[]
+        claude_existing = (multi_home / ".claude" / "CLAUDE.md").read_text(encoding="utf-8")
+        (multi_home / ".claude" / "CLAUDE.md").write_text(
+            "# Personal Team Rules\nAlways run mypy before committing.\n\n" + claude_existing,
+            encoding="utf-8",
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(
+                kkai_cli.main([
+                    "--repo-root", str(sel_vault),
+                    "install", "--home-dir", str(multi_home), "--clients", "none",
+                ]),
+                0,
+            )
+        claude_unwired_txt = (multi_home / ".claude" / "CLAUDE.md").read_text(encoding="utf-8")
+        self.assertIn("Always run mypy before committing.", claude_unwired_txt)
+        self.assertNotIn("kkMemo", claude_unwired_txt)
+        local_st_none = json.loads((sel_vault / "99-system" / ".kkmemo_local_state.json").read_text(encoding="utf-8"))
+        self.assertEqual(local_st_none["connected_clients"], [])
+        self.assertEqual(local_st_none["harvest_sources"], [])
+
+        # 4. `harvest --sources codex --all-time` archives 450-day-old session while skipping `claude`,
+        #    and `upgrade-engine` copies `99-system/INSTALL.md` (EN & ZH) cleanly!
+        hist_vault = self.tmp_dir / "all_time_vault"
+        hist_vault.mkdir()
+        _init_v5_blank_repo(hist_vault)
+        old_codex_file = multi_home / ".codex" / "sessions" / "codex-recent.jsonl"
+        old_epoch = time.time() - (450 * 86400.0)
+        os.utime(old_codex_file, (old_epoch, old_epoch))
+
+        # Default 14-day window skips the 450-day-old codex session
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(
+                kkai_cli.main([
+                    "--repo-root", str(hist_vault),
+                    "harvest", "--sources", "codex", "--home-dir", str(multi_home),
+                ]),
+                0,
+            )
+        self.assertFalse((hist_vault / "03-episodes" / "codex").exists())
+        self.assertFalse((hist_vault / "03-episodes" / "claude-code").exists())
+
+        # `--sources codex --all-time` archives the 450-day-old codex session while still skipping `claude` & `t3`!
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(
+                kkai_cli.main([
+                    "--repo-root", str(hist_vault),
+                    "harvest", "--sources", "codex", "--all-time", "--home-dir", str(multi_home),
+                ]),
+                0,
+            )
+        codex_old_eps = list((hist_vault / "03-episodes" / "codex").rglob("*.md"))
+        self.assertEqual(len(codex_old_eps), 1)
+        self.assertIn("streaming parser", codex_old_eps[0].read_text(encoding="utf-8"))
+        self.assertFalse((hist_vault / "03-episodes" / "claude-code").exists())
+        self.assertFalse((hist_vault / "03-episodes" / "t3-code").exists())
+
+        # Verify `99-system/INSTALL.md` & `99-system/templates/en/INSTALL.md` + `upgrade-engine` copy in both EN and ZH
+        self.assertTrue((oss_root / "99-system" / "INSTALL.md").is_file())
+        self.assertTrue((oss_root / "99-system" / "templates" / "en" / "INSTALL.md").is_file())
+        cjk_any_re = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]")
+        en_tpl_files = [
+            p for p in sorted((oss_root / "99-system" / "templates" / "en").iterdir()) if p.is_file()
+        ]
+        self.assertGreaterEqual(len(en_tpl_files), 8)
+        for en_tpl_p in en_tpl_files:
+            en_tpl_txt = en_tpl_p.read_text(encoding="utf-8")
+            self.assertIsNone(cjk_any_re.search(en_tpl_txt), f"Unexpected CJK char in templates/en/{en_tpl_p.name}")
+
+        for lang_code, v_sub in (("en", "upg_install_en"), ("zh-CN", "upg_install_zh")):
+            upg_v = self.tmp_dir / v_sub
+            upg_v.mkdir()
+            _init_v5_blank_repo(upg_v)
+            (upg_v / "99-system" / "config.json").write_text(
+                json.dumps({"schema_version": "1.0", "language": lang_code}, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(
+                    kkai_cli.main(["--repo-root", str(upg_v), "upgrade-engine", "--from", str(oss_root)]),
+                    0,
+                )
+            inst_md_path = upg_v / "99-system" / "INSTALL.md"
+            self.assertTrue(inst_md_path.is_file())
+            inst_md_txt = inst_md_path.read_text(encoding="utf-8")
+            self.assertIn("Phase 1", inst_md_txt)
+            self.assertIn("Phase 4", inst_md_txt)
+            self.assertIn("--probe", inst_md_txt)
+            self.assertIn("--clients", inst_md_txt)
+            self.assertIn("Notion", inst_md_txt)
+            if lang_code == "en":
+                self.assertIsNone(cjk_any_re.search(inst_md_txt))
+
 
 if __name__ == "__main__":
     unittest.main()

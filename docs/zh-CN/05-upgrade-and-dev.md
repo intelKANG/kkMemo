@@ -2,37 +2,75 @@
 
 [English](../05-upgrade-and-dev.md) | **简体中文**
 
-← 返回总览：[README.zh-CN.md](../../README.zh-CN.md) · 相关文档：[安全脱敏与权限边界](./01-security.md) · [网页端与常驻 Agent 协同](./04-web-and-agents.md)
+← 返回总览：[README.zh-CN.md](../../README.zh-CN.md) · 相关文档：[安全脱敏与权限边界](./01-security.md) · [对话型 AI 接入与常驻 Agent 协同](./04-web-and-agents.md)
 
-本文说明如何在不触碰个人记忆数据的前提下升级 `kkMemo` 引擎、配置多语言工作环境与热重载 MCP（Model Context Protocol）服务，提供 CLI 子命令与 12 个原生 Stdio MCP 工具速查表，并介绍如何对接 Obsidian 或自定义脚本。
+本文提供纯手动命令行建仓流程与按需接入/归档参数说明，介绍如何在不触碰个人记忆数据的前提下升级 `kkMemo` 引擎、自动识别多语言工作环境与热重载 MCP（Model Context Protocol）服务，并附完整 CLI 子命令、12 个原生 Stdio MCP 工具速查表及外部工具接入方式。
 
 ---
 
-## 1. 数据隔离升级、MCP 热重载、版本回滚与多语言配置
+## 1. 纯手动命令行建仓、按需接入参数、无损升级与多语言配置
 
-### 1.1 代码与个人记忆隔离的引擎升级（`upgrade-engine`）
+### 1.1 纯手动命令行建仓与按需接入/归档参数
+
+日常推荐直接复制 [`README.zh-CN.md`](../../README.zh-CN.md) 中的三行引导词发给 `Claude Code` 或 `Codex`，按 `99-system/INSTALL.md` 交互完成配置。若你偏好纯手动命令行创建仓库，或在脚本中精细控制客户端接入与会话归档范围，可按以下步骤操作。
+
+> [!CAUTION]
+> **请点击 `Use this template` 创建 `Private`（私有）仓库，严禁直接点击 `Fork`！** GitHub 不允许将公开仓库的 Fork 改为私有仓库，直接 Fork 会导致你的个人记忆公开暴露。请在模板仓右上角点击 **`Use this template` -> `Create a new repository`**，并将可见性设为 **`Private`**。
+
+```bash
+# macOS / Linux / WSL / Git Bash
+mkdir -p ~/Documents && gh repo clone <YOUR_GITHUB_USER>/kkMemo ~/Documents/kkMemo && cd ~/Documents/kkMemo
+# 省略 --lang 时会自动从本机已有对话记录或系统环境识别首选工作语言
+./kkmemo install --name "<YOUR_NAME>" --github "<YOUR_GITHUB_USER>/kkMemo" --private-readme && ./kkmemo sync --push
+```
+
+```powershell
+# Windows (PowerShell)
+New-Item -ItemType Directory -Force "$HOME\Documents" > $null; gh repo clone <YOUR_GITHUB_USER>/kkMemo "$HOME\Documents\kkMemo"; Set-Location "$HOME\Documents\kkMemo"
+.\kkmemo install --name "<YOUR_NAME>" --github "<YOUR_GITHUB_USER>/kkMemo" --private-readme; .\kkmemo sync --push
+```
+
+**按需接入本地客户端、干净解绑与历史归档隔离参数**：
+
+- **本机环境只读探测（`./kkmemo install --probe`）**：输出标准 JSON（不修改任何文件），报告 `version`、`os_platform`、`detected_clients`、`harvestable_clients`、`inferred_language`、`language_source`（`local_history | system_locale | existing_config | default`）以及当前仓库已有的 `existing_owner`、`existing_github_repo`、`existing_language`。
+- **按需勾选接入与未选客户端干净解绑（`--clients <csv|all|none>`）**：
+  - 标准客户端标识：`claude`（`Claude Code`）、`codex`（`Codex CLI`）、`cursor`（`Cursor`）、`antigravity`（`Google Antigravity`）、`t3`（`T3 Code`）、`dsh`（`DeepSeek Harness`），以及 `all` 或 `none`。
+  - **仅配置所选软件**，同时对**未勾选**的客户端自动执行干净解绑：移除 `~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.dsh/AGENTS.md` 中的 `kkMemo` 规则块，删除 `~/.cursor/rules/kkmemo.mdc`，并从 `~/.cursor/mcp.json`、`~/.gemini/config` 及 T3 插件配置中移除 `"kkmemo"`（完整保留你原有的其他自定义规则与 MCP 服务）。
+  - 同步更新 `01-state/entities.md` 的 `Connected Agents` 登记，并将本机已接入列表保存至 Git 忽略的 `99-system/.kkmemo_local_state.json`。
+- **单机同步归档源隔离（`--harvest-sources <csv|same|all|none>`）**：
+  - 将本机归档源列表写入 `99-system/.kkmemo_local_state.json`，使 `./kkmemo sync` 仅增量扫描当前电脑指定的软件（多台电脑共用同一私有仓时可各自保持独立的软件接入与归档范围）。
+  - 传入 `--clients` 而省略 `--harvest-sources` 时默认取 `same`（即所选 `--clients` 中支持会话归档的子集，例如 `--clients claude,cursor` 仅归档 `claude`；设为 `none` 则关闭本机同步自动归档）。
+- **按源导入与全量历史归档（`./kkmemo harvest --sources <csv|all|none> [--since-days N | --all-time]`）**：
+  - 仅从指定的本地工具（`claude`、`codex`、`antigravity`、`t3`、`dsh`、`all` 或 `none`）导入聊天记录；传入 `--all-time`（或 `--since-days 0`）可跳过默认的近 14 天时间窗，一次性导入全部历史会话：
+  ```bash
+  # 示例：仅接入 Claude Code 与 Cursor，并一次性导入 Claude Code 全部历史对话
+  ./kkmemo install --clients claude,cursor --harvest-sources same
+  ./kkmemo harvest --sources claude --all-time && ./kkmemo sync --push --no-harvest
+  ```
+
+### 1.2 代码与个人记忆隔离的引擎升级（`upgrade-engine`）
 
 私有记忆仓库由公开模板初始化而来。上游 `kkMemo` 发布新功能或修复后，无需手工合并 Git 分支，拉取一份上游模板目录即可将最新引擎直接同步进你的私有仓库：
 
 ```bash
 cd ~/Documents/kkMemo
 ./kkmemo upgrade-engine --from /path/to/kkMemo
-./kkmemo install          # 可选：同步刷新本机客户端规则钩子与 IDE 插件
+./kkmemo install          # 可选：同步刷新本机已接入客户端的规则钩子与插件
 ./kkmemo sync --push -m "chore(engine): upgrade kkmemo engine"
 ```
 
 `upgrade-engine` 采用显式文件白名单拷贝，确保引擎更新绝不覆盖你的个人记忆：
 
-- **更新的引擎文件**：`./kkmemo` 与 `kkmemo.cmd` 入口脚本、`99-system/scripts/**`（核心引擎、脱敏扫描器与单元测试，自动跳过符号链接与编译缓存）、`.github/workflows/*.yml` 中的记忆库工作流（自动跳过公开模板仓的 `ci.yml`）、`docs/**`、`99-system/templates/**`、`.gitignore`，以及匹配当前仓库工作语言（英文或中文骨架）的 `AGENTS.md`、`CLAUDE.md`、`.cursorrules` 与 `99-system/ONBOARDING.md`；若旧仓尚无 `01-state/automations.md` 则自动创建空表，以 `setdefault` 补齐 `99-system/config.json` 新增默认项，并重新编译全部摘要视图（`CONTEXT.md` 与 `00-lenses/`）。
-- **完整保留的个人资产**：`01-state/`（个人画像、设备实体、进行中项目、交接记录与定时任务锁）、`02-playbooks/`（任务手册与架构决策）、`03-episodes/`（历史对话归档）、`04-inbox/`（待审草稿与隔离条目）、`99-system/config.json` 中已有的配置项（包括 `language`），以及你的私有仓专属 `README.md`。
+- **更新的引擎文件**：`./kkmemo` 与 `kkmemo.cmd` 入口脚本、`99-system/scripts/**`（核心引擎、脱敏扫描器与单元测试，自动跳过符号链接与编译缓存）、`.github/workflows/*.yml` 中的记忆库工作流（自动跳过公开模板仓的 `ci.yml`）、`docs/**`、`99-system/templates/**`、`.gitignore`，以及匹配当前仓库工作语言（英文或中文骨架）的 `AGENTS.md`、`CLAUDE.md`、`.cursorrules`、`99-system/INSTALL.md` 与 `99-system/ONBOARDING.md`；若旧仓尚无 `01-state/automations.md` 则自动创建空表，以 `setdefault` 补齐 `99-system/config.json` 新增默认项，并重新编译全部摘要视图（`CONTEXT.md` 与 `00-lenses/`）。
+- **完整保留的个人资产**：`01-state/`（个人画像、设备实体、进行中项目、交接记录与定时任务锁）、`02-playbooks/`（任务手册与架构决策）、`03-episodes/`（历史对话归档）、`04-inbox/`（待审草稿与隔离条目）、`99-system/config.json` 中已有的配置项（包括 `language`）、本机 `.kkmemo_local_state.json`，以及你的私有仓专属 `README.md`。
 
-### 1.2 Stdio MCP 服务自动磁盘热重载（`mtime_ns`）
+### 1.3 Stdio MCP 服务自动磁盘热重载（`mtime_ns`）
 
-桌面 IDE（如 `Cursor`、`Google Antigravity`）通常将 `./kkmemo mcp` 作为长驻后台子进程保持连接（同时兼容 `Content-Length` 帧头与换行分隔的 JSON-RPC 2.0 报文）。
+本地 AI 编程工具（如 `Cursor`、`Google Antigravity`、`WorkBuddy`、`Windsurf` 等）通常将 `./kkmemo mcp` 作为长驻后台子进程保持连接（同时兼容 `Content-Length` 帧头与换行分隔的 JSON-RPC 2.0 报文）。
 
-`./kkmemo mcp` 在每次处理工具调用前都会检查磁盘上 `99-system/scripts/kkmemo_cli.py` 的纳秒级修改时间（`st_mtime_ns`）。一旦通过 `upgrade-engine` 或 `git pull` 更新了引擎文件，运行中的服务会在下一次工具调用时自动重载脱敏模块并热替换内存中的工具分发器、参数 Schema 与版本号，无需重启 IDE。
+`./kkmemo mcp` 在每次处理工具调用前都会检查磁盘上 `99-system/scripts/kkmemo_cli.py` 的纳秒级修改时间（`st_mtime_ns`）。一旦通过 `upgrade-engine` 或 `git pull` 更新了引擎文件，运行中的服务会在下一次工具调用时自动重载脱敏模块并热替换内存中的工具分发器、参数 Schema 与版本号，无需重启客户端。
 
-### 1.3 单步无损回滚（`undo`）与维护者版本号管理（`bump`）
+### 1.4 单步无损回滚（`undo`）与维护者版本号管理（`bump`）
 
 - **单步安全回滚（`./kkmemo undo [--push]`）**：若 AI 误写了参数或记忆，直接运行 `./kkmemo undo`。命令确认工作区没有未提交改动后，执行 `git revert --no-edit HEAD`（保留完整可追溯的 Git 历史，而非破坏性的 `reset --hard`），自动重编 `CONTEXT.md`、`00-lenses/` 与全库元数据索引 `99-system/catalog.jsonl` 并合入回滚提交；加 `--push` 可同步推送到远端。
 - **维护者语义化版本号管理（`./kkmemo bump`）**：确定性更新发布版本号的维护工具：
@@ -42,23 +80,23 @@ cd ~/Documents/kkMemo
   ```
   自动更新 `kkmemo_cli.py` 中的 `VERSION` 常量（以及根目录 `README` 中的静态版本徽章）；主版本号（`major`）升级时同步更新 `SCHEMA_VERSION` 与 `99-system/config.json` 中的 `schema_version`。
 
-### 1.4 多语言初始化与工作语言配置（`--lang`）
+### 1.5 工作语言自动识别与多语言配置（`--lang`）
 
-`./kkmemo install` 支持在建库或重配时设置首选工作语言，并保存在 `99-system/config.json` 的 `"language"` 字段中：
+`./kkmemo install` 支持自动识别或显式指定仓库首选工作语言，并保存在 `99-system/config.json` 的 `"language"` 字段中：
 
-- **首次交互终端语言菜单**：在交互式终端首次初始化新仓库且未传 `--lang` 时，自动展示语言选择菜单（支持英文、简繁体中文、日文、韩文、西文、法文、德文或任意自定义语言，并带超时自动回退 `en` 保护，避免自动化终端挂起）。
-- **命令行直接指定（`--lang <lang>`）**：可直接传入 `--lang en`、`--lang zh-CN`、`--lang zh-TW`、`--lang ja`、`--lang ko`、`--lang es`、`--lang fr`、`--lang de` 或任意语言名称：
+- **自动从历史对话或系统环境识别**：初始化新仓库且未传 `--lang` 时，`kkMemo` 会优先从本机最近的本地 Agent 对话日志（`.claude/projects`、`.codex/sessions`、`.gemini/antigravity/brain`、`.t3/userdata/providers`、`.dsh/sessions`）推断常用语言，若无本地记录则读取操作系统区域设置（`zh-CN`、`zh-TW`、`ja`、`ko`、`es`、`fr`、`de`、`en` 等）。在交互式终端首次建仓时，会自动预填识别到的语种，并配合 20 秒非阻塞超时提示供你确认接入客户端与初始历史导入范围。
+- **命令行随时指定或更改（`--lang <lang>`）**：可随时传入 `--lang zh-CN`、`--lang en`、`--lang zh-TW`、`--lang ja`、`--lang ko`、`--lang es`、`--lang fr`、`--lang de` 或任意自定义语言名称：
   ```bash
   ./kkmemo install --name "Alex" --github "alex/kkMemo" --lang zh-CN --private-readme
   ```
-- **双语兼容模板与跨语言指令注入**：中文配置（`zh-CN` / `zh-TW`）部署中文结构模板，英文（`en`）及其他非中文语种自动部署 `99-system/templates/en/` 英文结构模板。当所选语言不是纯 `en` 或 `zh-CN`（例如 `zh-TW`、`ja`、`ko`、`es`）时，`kkMemo` 在保持底层 Markdown 结构表头稳定可解析的同时，会在 `CONTEXT.md`、`00-lenses/`、客户端钩子与私有仓 `README.md` 顶部自动注入 **Preferred Language** 语言规则，使所有接入的 AI 统一按所选语言记录记忆并回复。
+- **双语兼容模板与跨语言指令注入**：中文配置（`zh-CN` / `zh-TW`）部署中文结构模板，英文（`en`）及其他非中文语种自动部署 `99-system/templates/en/` 英文结构模板（含 `INSTALL.md` 与 `ONBOARDING.md`）。当所选语言不是纯 `en` 或 `zh-CN`（例如 `zh-TW`、`ja`、`ko`、`es`）时，`kkMemo` 在保持底层 Markdown 结构表头稳定可解析的同时，会在 `CONTEXT.md`、`00-lenses/`、客户端钩子与私有仓 `README.md` 顶部自动注入 **Preferred Language** 语言规则，使所有接入的 AI 统一按所选语言记录记忆并回复。
 
 ---
 
 ## 2. CLI 命令全集速查表
 
 > [!TIP]
-> **日常自然对话自动驱动，无需手动敲命令**：日常使用中几乎不需要手动输入以下 CLI 子命令。运行 `./kkmemo install` 配好桌面 AI 客户端后，直接用日常自然语言交流即可（无需背诵固定口令），客户端会通过规则钩子或 MCP 工具在后台自动完成上下文读取、参数更新、收件箱整理与全文检索。下表主要供编写自动化脚本、排查问题或手动维护时查阅。
+> **日常自然对话自动驱动，无需手动敲命令**：日常使用中几乎不需要手动输入以下 CLI 子命令。配好你选择的本地 Agent（如 `Claude Code`、`Codex`、`Cursor` 等）后，直接用日常自然语言交流即可（无需背诵固定口令），已接入的工具会通过规则钩子或 MCP 服务在后台自动完成上下文读取、参数更新、收件箱整理与全文检索。下表主要供编写自动化脚本、排查问题或手动维护时查阅。
 
 全局通用参数：`--repo-root <path>`（指定仓库根目录）、`-V` / `--version`（查看引擎与 Schema 版本）。在 Windows PowerShell 或 CMD 下，`.\kkmemo`（`kkmemo.cmd`）支持与 macOS、Linux、WSL 及 Git Bash 下 `./kkmemo` 完全一致的子命令与参数。
 
@@ -77,12 +115,13 @@ cd ~/Documents/kkMemo
 | **交接、待办与定时锁** | `./kkmemo handoff --source <源> --focus "..." --completed "..." [--next "..."] [--scope <域>] [--done] [--done-task <id>]` | 原地更新或完结折叠 `01-state/handoff.md` 中的跨工具工作交接行。 |
 | | `./kkmemo task list\|add\|nudge\|snooze\|mute\|done`（`add` 支持 `--steward`、`--expires YYYY-MM-DD`、`--away`；`snooze` 需 `--until YYYY-MM-DD`） | 管理近期日程、`[AWAY]` 外出免打扰窗口及跨 Agent `2-Strike` 催办上限（单待办最多主动提醒 2 次）。 |
 | | `./kkmemo automation list\|set\|pause\|remove`（`set` 需 `--id <id> --runner <agent>`，接管需 `--force-takeover`） | 管理 `01-state/automations.md` 中的后台定时任务独占锁。 |
-| **归档、脉冲与同步** | `./kkmemo pulse [--cwd <dir>] [--source <源>] [--summary "..."] [--files "..."] [--focus "..."] [--candidate-pref "..."]` | 静默记录代码仓进展；候选偏好观察通过 `--candidate-pref` 分流至 `04-inbox/`。 |
+| **归档、脉冲与同步** | `./kkmemo pulse [--cwd <dir>] [--source <源>] [--summary "..."] [--files "..."] [--focus "..."] [--candidate-pref "..."]` | 被动记录代码仓进展；候选偏好观察通过 `--candidate-pref` 分流至 `04-inbox/`。 |
 | | `./kkmemo log-session --source <源> --title "..." [--session-id <id>] [--host <主机>] [--summary "..."] [--content "..."] [--file <p>]` | 将单场对话脱敏归档至 `03-episodes/<source>/YYYY/MM/`，支持按相同 `session_id` 原地续写。 |
-| | `./kkmemo harvest [--all-local] [--codex] [--claude] [--antigravity] [--t3] [--dsh] [--chatgpt <zip>] [--since-days 14] [--dry-run]` | 导入或按本地进度水位线（`.harvest_state.json`）增量归档桌面端会话，或导入 `ChatGPT` 官方 `.zip` 导出包。 |
+| | `./kkmemo harvest [--sources <csv\|all\|none>] [--all-time] [--since-days 14] [--all-local] [--codex] [--claude] [--antigravity] [--t3] [--dsh] [--chatgpt <zip>] [--dry-run]` | 按指定软件源或本地进度水位线（`.harvest_state.json`）增量归档本地 Agent 会话（`--all-time` 导入全部历史），或导入 `ChatGPT` 官方 `.zip` 导出包。 |
 | | `./kkmemo redact [<path>] [--check] [--in-place]` | 扫描仓库明文凭据（`--check` 只读校验并返回状态码，`--in-place` 原地脱敏替换）。 |
-| | `./kkmemo sync [-m "..."] [--push] [--no-harvest]`<br>`./kkmemo pull [--smart] [--force] [--max-age 300]`<br>`./kkmemo undo [--push]` | 一键增量归档+脱敏+重编+三路变基同步、新鲜度拉取与最近一次提交无损回滚。 |
-| **安装与工程维护** | `./kkmemo install [--mode interactive\|autonomous] [--agent <名>] [--name "..."] [--github <owner/repo>] [--timezone <TZ>] [--lang <lang>] [--private-readme]`（别名：`init`） | 配置本机 AI 客户端规则钩子、MCP 设置与 Git `pre-commit` 防泄密门禁；首次交互终端打开语言选择菜单，或通过 `--lang en\|zh-CN\|ja\|ko\|es\|...` 指定工作语言。 |
+| | `./kkmemo sync [-m "..."] [--push] [--no-harvest]`<br>`./kkmemo pull [--smart] [--force] [--max-age 300]`<br>`./kkmemo undo [--push]` | 一键增量归档（遵循单机 `harvest_sources` 范围）+脱敏+重编+三路变基同步、新鲜度拉取与最近一次提交无损回滚。 |
+| **安装与工程维护** | `./kkmemo install --probe` | 只读输出 JSON，探测本机已安装客户端、可归档源、自动推断的工作语言及现有仓库配置。 |
+| | `./kkmemo install [--clients <csv\|all\|none>] [--harvest-sources <csv\|same\|all\|none>] [--mode interactive\|autonomous] [--agent <名>] [--name "..."] [--github <owner/repo>] [--timezone <TZ>] [--lang <lang>] [--private-readme]`（别名：`init`） | 按需配置所选本地客户端（并对未选软件干净解绑）、持久化单机归档源、挂载 Git `pre-commit` 防泄密门禁，支持自动识别或 `--lang` 指定工作语言。 |
 | | `./kkmemo hook-repo <target_repo> [--source git-hook]` | 为本地代码仓库挂载非阻塞 Git `post-commit` 提交进度钩子。 |
 | | `./kkmemo upgrade-engine --from <src_dir>`<br>`./kkmemo bump [patch\|minor\|major] [--set X.Y.Z]`<br>`./kkmemo mcp` | 数据隔离升级引擎代码、维护者版本号递增、启动零依赖 Stdio MCP 服务。 |
 
@@ -90,7 +129,7 @@ cd ~/Documents/kkMemo
 
 ## 3. 原生 Stdio MCP Server（12 工具清单）
 
-支持 MCP 协议的客户端只需配置单条命令即可挂载（零第三方 Python 包依赖）：
+任何支持标准 Stdio MCP 的桌面端或 CLI 编程工具（包括 `Cursor`、`Google Antigravity`、`WorkBuddy`、`Windsurf`、`Cline`、`Roo Code` 等）均可配合 `AGENTS.md` 挂载单条命令接入（零第三方 Python 包依赖）：
 
 ```json
 {
@@ -103,7 +142,7 @@ cd ~/Documents/kkMemo
 }
 ```
 
-> 在 Windows 下运行 `.\kkmemo install` 时，MCP 客户端配置（如 `Cursor`、`Google Antigravity`）会自动指向原生 Python 进程（`python.exe` 调用 `99-system\scripts\kkmemo_cli.py --repo-root <PATH> mcp`），避免桌面 IDE 调用脚本包装器报错。
+> 在 Windows 下运行 `.\kkmemo install` 时，MCP 客户端配置（如 `Cursor`、`Google Antigravity`）会自动指向原生 Python 进程（`python.exe` 调用 `99-system\scripts\kkmemo_cli.py --repo-root <PATH> mcp`），避免桌面客户端调用脚本包装器报错。
 
 | MCP 工具名 | 必填参数 | 主要可选参数 | 功能说明与锁策略 |
 | :--- | :--- | :--- | :--- |
@@ -113,7 +152,7 @@ cd ~/Documents/kkMemo
 | `kkmemo_slot` | `target` | `set` (`["k=v"]`), `del` (`["k"]`), `type`, `scope`, `source` | 原子增删改项目或设备的 `key=value` 参数槽位。 |
 | `kkmemo_automation` | `action` | `id`, `runner`, `title`, `schedule`, `host_trigger`, `status`, `notes`, `force_takeover`, `source` | 查询、申领、暂停或移除后台定时任务独占锁（`list\|set\|pause\|remove`）。 |
 | `kkmemo_task` | `action` | `target`, `title`, `content`, `steward`, `expires`, `until`, `away`, `source` | 管理日程待办、`[AWAY]` 免打扰期与 `2-Strike` 催办计数（`list\|add\|nudge\|snooze\|mute\|done`）。 |
-| `kkmemo_pulse` | 无 | `cwd`, `source`, `summary`, `files`, `focus`, `scope`, `candidate_pref` | 静默记录目录工作进展或暂存候选偏好。 |
+| `kkmemo_pulse` | 无 | `cwd`, `source`, `summary`, `files`, `focus`, `scope`, `candidate_pref` | 被动记录目录工作进展或暂存候选偏好。 |
 | `kkmemo_handoff` | `source`, `focus`, `completed` | `next`, `scope`, `done`, `done_task` | 更新或完结跨工具工作流交接记录。 |
 | `kkmemo_inbox_add` | 无（`action=add` 时需 `title`, `content`） | `action` (`add\|list\|drop`), `candidate`, `reason`, `type`, `scope`, `confidence`, `tags`, `source` | 管理 `04-inbox/` 草稿（列表查看、新增暂存与丢弃）。 |
 | `kkmemo_promote` | `candidate` | `type`, `slug`, `mode`, `confirmed_by_user`, `source` | 将 `04-inbox/` 草稿转正或并入既有任务手册。 |

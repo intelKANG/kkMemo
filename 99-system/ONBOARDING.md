@@ -1,15 +1,15 @@
-# kkMemo 初始化建库、网页桥接与常驻 Agent 接入指南 (`99-system/ONBOARDING.md`)
+# kkMemo 初始化建库、对话型 AI 桥接与常驻 Agent 接入指南 (`99-system/ONBOARDING.md`)
 
 > [English](./templates/en/ONBOARDING.md) | **简体中文**
-> **按需读取说明**：本指南仅在**用户说「帮我导出旧 AI 的记忆」**、**首次批量导入记忆**、**新设备/服务器挂载**、**网页/移动端双路径接入（GitHub 直连 / Notion 交换区）**、**常驻 Agent 配置 Deploy Key** 或**升级引擎**时读取；日常会话无需加载（平时用自然语言正常交流即可，无需背诵固定口令）。
+> **按需读取说明**：首次交互式一键建库请执行 [`./INSTALL.md`](./INSTALL.md)。本指南仅在**用户说「帮我导出旧 AI 的记忆」**、**首次批量导入记忆**、**新设备按需勾选挂载 (`--clients`)**、**对话型 AI 双路径接入（官方 GitHub 连接器 / Notion 在线笔记本桥接）**、**常驻 Agent 配置 Deploy Key** 或**升级引擎**时读取；日常会话无需加载（平时用自然语言正常交流即可，无需背诵固定口令）。
 
 ---
 
 ## 1. 首次记忆导入（三条通道）与初始化建库流程
 
 新建库的记忆仓不必从空白起步，可按已有数据来源任选一条或组合导入（全程自动脱敏、重复执行自动去重；通道一与通道三让过往对话原稿可随时全文检索，通道二负责填充现行个人画像、活跃项目与协作偏好）：
-1. **通道一：自动导入本机桌面客户端历史会话** —— 直接在终端运行 `./kkmemo harvest --all-local --since-days 365`（日常同步默认仅归档近 14 天新增会话，首次建库加 `--since-days 365` 可一次性导入过去一年的历史记录），自动将本机 `Codex CLI`、`Claude Code`、`Antigravity`、`T3 Code` 与 `DeepSeek Harness` 的历史对话归档至 `03-episodes/`（可搜索对话归档区）。
-2. **通道二：复制提示词提炼旧网页端 AI 记忆** —— 对曾长期使用的网页端 AI（如 `ChatGPT`、`Claude`）发送下方 **1.0 提取提示词**，导出结构化记忆清单后粘贴给已接入 `kkMemo` 的桌面 AI 按 **1.1 流程**自动入库。
+1. **通道一：按需导入本机本地 Agent 历史会话** —— 运行 `./kkmemo harvest --sources claude,codex --all-time`（或 `./kkmemo harvest --all-local --since-days 365`；日常同步默认仅按本机设定的 `harvest_sources` 归档近 14 天新增会话，加 `--all-time` 可一次性导入全部历史记录），自动将本机勾选的 `Claude Code`、`Codex CLI`、`Antigravity`、`T3 Code`、`DeepSeek Harness` 历史对话归档至 `03-episodes/`（可搜索对话归档区）。
+2. **通道二：复制提示词提炼旧对话型 AI 记忆** —— 对曾长期使用的对话型 AI（如 `ChatGPT`、`Claude` 网页版、手机端或桌面聊天应用）发送下方 **1.0 提取提示词**，导出结构化记忆清单后粘贴给已接入 `kkMemo` 的本地 Agent 按 **1.1 流程**自动入库。
 3. **通道三：导入 `ChatGPT` 官方数据导出包** —— 若已在 OpenAI 后台导出官方 `.zip`（或 `conversations.json`），直接运行 `./kkmemo harvest --chatgpt /path/to/export.zip`，按会话 ID 自动去重并完整保留长对话。
 
 ### 1.0 当用户说「帮我导出旧 AI 的记忆」（或表达类似迁移意图）时，直接提供以下提示词供复制：
@@ -21,8 +21,8 @@
 4. 【长期经验与任务手册（Playbooks/ADR）】：写作/剪辑/方案/UI 等输出规范、踩坑排障根因、重要业务结论与固定工作流 SOP。
 ```
 
-### 1.1 结构化基线入库 4 步流程（由已接入的 AI 自动执行）
-> **人类读者提示**：你**无需**手动执行下方 Step 1–4 的命令——只需将旧 AI 导出的摘要清单粘贴给任意已接入 `kkMemo` 的桌面 AI，由它按以下流程整理核对并自动写入即可。
+### 1.1 结构化基线入库 4 步流程（由已接入的本地 Agent 自动执行）
+> **人类读者提示**：你**无需**手动执行下方 Step 1–4 的命令——只需将旧对话型 AI 导出的摘要清单粘贴给任意已接入 `kkMemo` 的本地 Agent，由它按以下流程整理核对并自动写入即可。
 
 1. **Step 1（读取导出内容与降噪清洗）**：读取用户粘贴的摘要清单或历史导出，剔除一次性寒暄与试错噪音，严禁入库任何明文密码或密钥。
 2. **Step 2（按四分区与 9 大领域归类）**：
@@ -40,10 +40,10 @@
 
 | 方式 | 适用场景 | 推荐克隆与启动指令 |
 | :--- | :--- | :--- |
-| **A. 本地桌面主力机** | Mac / Linux / 工作站 (`interactive`) | `gh repo clone <owner>/<repo> ~/Documents/kkMemo && cd ~/Documents/kkMemo && ./kkmemo install [--lang <en\|zh-CN\|ja\|ko\|es\|...>]`<br>首次交互终端未传 `--lang` 时提供语言选择菜单；按本机已安装客户端自动配置：Codex (`~/.codex/AGENTS.md`)、Claude Code (`~/.claude/CLAUDE.md`)、Cursor (`.mdc` + `mcp.json` 增量合并)、Antigravity / **T3 Code** 插件、DSH (`~/.dsh/AGENTS.md`) |
+| **A. 本地桌面主力机** | macOS / Linux / Windows (`interactive`) | `gh repo clone <owner>/<repo> ~/Documents/kkMemo && cd ~/Documents/kkMemo && ./kkmemo install [--clients <claude,codex,cursor,antigravity,t3,dsh\|all\|none>] [--harvest-sources <csv\|same\|all\|none>] [--lang <en\|zh-CN\|ja\|ko\|...>]`<br>自动从本机近期会话或系统语言识别默认语言；支持按机器独立勾选要接入的本地 Agent（`Claude Code`、`Codex`、`Cursor`、`Antigravity`、`T3 Code`、`DSH`，以及通过 MCP / `AGENTS.md` 接入 `WorkBuddy` 等其他本地工具），未勾选工具零规则打扰、零日志扫描 |
 | **B. 云端容器稀疏检出** | 服务器常驻 Bot / 云沙箱（**勿加 `--depth 1`，保留完整提交历史以便多端自动合并**） | `git clone --filter=blob:none --sparse git@github.com:<owner>/<repo>.git ~/kkMemo && cd ~/kkMemo && git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system`<br>*(跳过 `03-episodes/` 历史原稿拉取，全文检索索引仍完整保留)* |
 | **C. 常驻管家 Bot** | OpenClaw / Muse / Telegram & Feishu Bot (`autonomous` + `cron`) | 见下方 **第 3 节：单仓 SSH Deploy Key 与双轨记忆协同规范**。 |
-| **D. MCP 与网页/移动端** | Claude Desktop / Cursor / Antigravity / T3 Code / ChatGPT & Claude Web | 见下方 **第 4 节：12 工具 Stdio MCP、GitHub 直连与 Notion 交换区桥接**。 |
+| **D. MCP 与对话型 AI** | WorkBuddy / Windsurf / Claude Desktop / ChatGPT & Claude（网页、手机与桌面聊天端） | 见下方 **第 4 节：12 工具 Stdio MCP、官方 GitHub 连接器与 Notion 在线笔记本桥接**。 |
 
 ---
 
@@ -77,10 +77,10 @@ git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system
 
 ---
 
-## 4. MCP Server（12 工具）与网页/移动端双路径接入
+## 4. MCP Server（12 工具）与对话型 AI 双路径接入
 
-### 4.1 标准库 Stdio MCP Server (`./kkmemo mcp`)
-基于 Python 3 标准库实现，零第三方依赖，暴露 **12 个工具**：
+### 4.1 标准库 Stdio MCP Server (`./kkmemo mcp`) —— 通用接入 `WorkBuddy` / `Windsurf` / `Claude Desktop` 等
+基于 Python 3 标准库实现，零第三方依赖，暴露 **12 个工具**（支持所有兼容 MCP 的本地 Agent）：
 `kkmemo_context`、`kkmemo_search`、`kkmemo_remember`、`kkmemo_slot`、`kkmemo_automation`、`kkmemo_task`、`kkmemo_pulse`、`kkmemo_handoff`、`kkmemo_inbox_add`（支持 `action: add|list|drop`）、`kkmemo_promote`（支持 `slug` + `mode` 并入既有手册）、`kkmemo_supersede`、`kkmemo_log_session`。
 ```json
 {
@@ -93,9 +93,9 @@ git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system
 }
 ```
 
-### 4.2 路径一：ChatGPT / Claude 网页与移动端 GitHub 连接器直连（`connector` 模式）
-1. **仓库权限隔离**：GitHub 授权时选择 **`Only select repositories` -> 仅勾选私有 `kkMemo` 仓库**。
-2. **`Custom Instructions` 模板**（粘贴至 ChatGPT `Personalization -> Custom Instructions`，或 Claude 网页端 `Settings -> Profile` / `Project Instructions`）：
+### 4.2 路径一（推荐首选）：对话型 AI 官方 GitHub 连接器直连（`ChatGPT` / `Claude` 网页版、手机端与桌面聊天端）
+1. **仓库权限隔离**：在 `ChatGPT` 或 `Claude` 开启官方 GitHub 连接器，授权时选择 **`Only select repositories` -> 仅勾选私有 `kkMemo` 仓库**。
+2. **`Custom Instructions` 模板**（粘贴至 ChatGPT `Personalization -> Custom Instructions`，或 Claude `Settings -> Profile` / `Project Instructions`）：
 ```text
 我的跨 AI 统一长期记忆库位于 GitHub 私有仓库 `<owner>/<repo>`（你已连接 GitHub 插件）。
 1. 闲聊与通用常识豁免：纯寒暄测试、文本翻译或与我个人背景无关的公共常识直接回复，不读取仓库。
@@ -109,13 +109,13 @@ git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system
 请通过 GitHub 插件读取我私有仓库 `<owner>/<repo>` 的 `00-lenses/advisor.md`（若为空仓则读 `CONTEXT.md`）、`AGENTS.md` 与 `01-state/entities.md`，在 `Connected Agents` 实体槽位中增量登记你的入口（保留原有全部槽位不覆盖）并提交 Commit，完成后向我汇报当前活跃事项概况。
 ```
 > [!TIP]
-> **消费版 ChatGPT 读取私有仓库返回为空怎么办？**
-> 消费版 ChatGPT 内置 GitHub 连接器对私有 Markdown 仓库存在平台限制（Claude 网页端与桌面端不受影响）。可直接改用下方 **4.3 Notion 双向交换区桥接**，网页端与移动端均可稳定读写。
+> **官方 GitHub 连接器不可用或消费版套餐受限怎么办？**
+> 个人消费版 `ChatGPT` 对私有 Markdown 仓库的 GitHub 连接器存在平台读取限制，部分其他对话型 AI 也暂未提供 GitHub 连接器。遇到这类情况，可直接改用下方 **4.3 Notion 等双向在线笔记本桥接**，网页端、手机端与桌面聊天端均可稳定读写。
 
-### 4.3 路径二：Notion 双向交换区桥接（支持桌面按需同步与常驻管家定时同步）
-1. **建立 Notion 交换区结构**：在 Notion 私人顶层新建页面 **`kkMemo 交换区`**（在 Notion `Connections` 中授权给 ChatGPT），其下建两个子页面：
-   - **`kkMemo 参谋全景`（只读镜像）**：存放主库 `00-lenses/advisor.md` 正文（去掉顶部 YAML 头），供网页与移动端读取；
-   - **`kkMemo 收件箱`（增量缓冲）**：底部设 `## 待归档条目`，供网页与移动端追加新决策、偏好纠偏或待办。
+### 4.3 路径二（备选桥接）：Notion 等双向在线笔记本交换区桥接
+1. **建立 Notion 交换区结构**：在 Notion 私人顶层新建页面 **`kkMemo 交换区`**（在 Notion `Connections` 中授权给对话型 AI），其下建两个子页面：
+   - **`kkMemo 参谋全景`（只读镜像）**：存放主库 `00-lenses/advisor.md` 正文（去掉顶部 YAML 头），供对话型 AI 读取；
+   - **`kkMemo 收件箱`（增量缓冲）**：底部设 `## 待归档条目`，供对话型 AI 追加新决策、偏好纠偏或待办。
 2. **粘贴 `Custom Instructions`**（不限定狭窄话题分类，避免漏查）：
 ```text
 我已为你连接 Notion，其中「kkMemo 交换区」是我的跨 AI 统一长期记忆中转站：
@@ -123,8 +123,8 @@ git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system
 2. 凡涉及与“我”个人相关的事项、需要结合我背景或偏好的讨论，或我说“读下记忆”时（同一会话仅首次读取一次），先去 Notion 读取「kkMemo 交换区」下的《kkMemo 参谋全景》，对齐最新近况、项目与偏好后再回答，不要凭旧印象猜测当前状态。
 3. 当我说“记一下…”或在对话中确定了新决策、偏好更正、项目进展或待办事项时，将精炼结论（标上当天日期，不含密码、密钥或卡号）追加写入「kkMemo 交换区」下的《kkMemo 收件箱》，不要覆盖已有内容，也不要修改《kkMemo 参谋全景》。
 ```
-3. **选择双向同步方式（任选其一）**：
-   - **方式 A（无常驻管家 —— 桌面 AI 按需同步）**：在桌面端 AI（如 Cursor 或 Claude Code）中开启官方 Notion MCP 插件；需要同步移动端笔记时，用自然语言让桌面 AI 同步即可（如 **「同步一下 Notion 交换区」**），桌面 AI 会将《kkMemo 收件箱》条目归档进主库，并将最新 `00-lenses/advisor.md` 刷新至《kkMemo 参谋全景》。
+3. **选择双向同步方式（任选其一；其他支持 API / MCP 的在线笔记本同理）**：
+   - **方式 A（无常驻管家 —— 本地 Agent 按需同步）**：在本地 Agent（如 `Claude Code`、`Cursor`、`WorkBuddy` 等）中开启官方 Notion MCP 插件；需要同步笔记时，用自然语言让它同步即可（如 **「同步一下 Notion 交换区」**），自动将《kkMemo 收件箱》条目归档进主库，并将最新 `00-lenses/advisor.md` 刷新至《kkMemo 参谋全景》。
    - **方式 B（有常驻管家 —— 每日自动同步）**：由后台管家通过 `./kkmemo automation set --id notion-kkmemo-daily-bridge --runner <steward> --status running` 注册独占锁，每日定时归档《kkMemo 收件箱》并按需刷新《kkMemo 参谋全景》（禁止改动父页以免丢失子页引用；无变更时零写盘）。
 
 ---
@@ -133,13 +133,19 @@ git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system
 
 ### 5.1 日常纠偏归入任务手册
 日常对话中纠正 AI 的文风、排版或操作习惯会自动暂存至 `04-inbox/`（满 `>=3` 条或超过 `7` 天会在 `CONTEXT.md` 提示）：
-- **按需整理（默认）**：随时用自然语言让桌面 AI 查看收件箱（例如说 **「盘点收件箱」**，底层运行 `./kkmemo inbox list`），再回复如「1 并入写作规范手册，2 删掉」，AI 即可通过 `./kkmemo promote 1 --slug writing-sop --mode append` 与 `./kkmemo inbox drop 2` 完成合并与清理。
+- **按需整理（默认）**：随时用自然语言让本地 Agent 查看收件箱（例如说 **「盘点收件箱」**，底层运行 `./kkmemo inbox list`），再回复如「1 并入写作规范手册，2 删掉」，AI 即可通过 `./kkmemo promote 1 --slug writing-sop --mode append` 与 `./kkmemo inbox drop 2` 完成合并与清理。
 - **常驻管家周度汇总**：可由管家每周运行 `./kkmemo inbox list` 汇总待审条目，按用户回复的序号归入对应手册。
 
-### 5.2 本地与导出会话归档 (`./kkmemo harvest`) 及代码仓提交自动记录
+### 5.2 按源与全量历史会话归档 (`./kkmemo harvest`) 及代码仓提交自动记录
 ```bash
-# 每次 ./kkmemo sync 与远端 pull 时默认仅增量归档新增对话；首次建库或手动扫描本地客户端目录：
-./kkmemo harvest [--codex] [--dsh] [--claude] [--antigravity] [--t3] [--all-local] [--since-days 365] [--dry-run]
+# 只读探测本机已安装本地 Agent 与默认语言（零文件写入）：
+./kkmemo install --probe
+
+# 按机器勾选要接入的客户端及 sync 自动归档源（未勾选客户端自动干净解绑）：
+./kkmemo install --clients claude,cursor --harvest-sources same
+
+# 手动按指定工具归档近 14 天、指定天数或全部历史（--all-time）：
+./kkmemo harvest [--sources <claude,codex,antigravity,t3,dsh|all|none>] [--all-time | --since-days 365] [--all-local] [--dry-run]
 
 # 导入 OpenAI ChatGPT 官方导出包 (.zip 或 conversations.json，按 session_id 自动去重、完整保留长对话)
 ./kkmemo harvest --chatgpt /path/to/chatgpt-export.zip
@@ -163,4 +169,5 @@ git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system
   "custom_scopes": []
 }
 ```
-- **引擎升级**：`./kkmemo upgrade-engine --from /path/to/kkMemo`（自动同步脚本、`docs/` 专题文档、工作流与协作规范，不覆盖 `01~04` 个人记忆数据、`config.json` 与私人 `README.md`；升级后可运行 `./kkmemo install` 刷新本机客户端配置）。
+- **单机隔离状态 (`99-system/.kkmemo_local_state.json`)**：已加入 `.gitignore`，保存当前电脑的 `connected_clients` 与 `harvest_sources`，多台电脑共用同一套记忆库时也可各自独立勾选不同工具。
+- **引擎升级**：`./kkmemo upgrade-engine --from /path/to/kkMemo`（自动同步脚本、`docs/` 专题文档、`INSTALL.md` / `ONBOARDING.md`、工作流与协作规范，不覆盖 `01~04` 个人记忆数据、`config.json` 与私人 `README.md`；升级后运行 `./kkmemo install` 刷新本机已接入客户端配置）。

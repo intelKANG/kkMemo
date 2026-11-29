@@ -1,6 +1,6 @@
 # AGENTS.md — kkMemo Multi-Agent Read/Write & Collaboration Charter
 
-> **简体中文**: [`../../../AGENTS.md`](../../../AGENTS.md) | **Scope**: Desktop coding tools, 24/7 autonomous bots, and web/mobile connectors. For setup, legacy memory export, Deploy Keys, and bridges see [`./ONBOARDING.md`](./ONBOARDING.md).
+> **Chinese (zh-CN)**: [`../../../AGENTS.md`](../../../AGENTS.md) | **Scope**: Desktop coding tools, 24/7 autonomous bots, and web/mobile connectors. For setup, legacy memory export, Deploy Keys, and bridges see [`./ONBOARDING.md`](./ONBOARDING.md).
 
 ## 1. Role-Adaptive Views
 | Agent Archetype | Startup Read / Command | Line Cap & Read Boundary |

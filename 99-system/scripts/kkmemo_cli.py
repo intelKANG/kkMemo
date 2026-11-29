@@ -57,7 +57,7 @@ _ensure_utf8_stdio()
 import redact  # noqa: E402
 
 SCHEMA_VERSION = "1.0"
-VERSION = "1.2.1"
+VERSION = "1.3.0"
 MAX_KERNEL_LINES = 90
 MAX_LENS_LINES = 150
 MAX_FOCUSED_LINES = 160
@@ -430,6 +430,391 @@ def _resolve_repo_language(repo_root: Optional[Path] = None) -> Tuple[str, str]:
     return "en", "en"
 
 
+CANONICAL_CLIENTS: Tuple[str, ...] = (
+    "claude",
+    "codex",
+    "cursor",
+    "antigravity",
+    "t3",
+    "dsh",
+)
+HARVESTABLE_CLIENTS: Tuple[str, ...] = (
+    "claude",
+    "codex",
+    "antigravity",
+    "t3",
+    "dsh",
+)
+CLIENT_ALIASES: Dict[str, str] = {
+    "claude": "claude",
+    "claude-code": "claude",
+    "claudecode": "claude",
+    "codex": "codex",
+    "codex-cli": "codex",
+    "codexcli": "codex",
+    "cursor": "cursor",
+    "cursor-ide": "cursor",
+    "antigravity": "antigravity",
+    "agy": "antigravity",
+    "google-antigravity": "antigravity",
+    "t3": "t3",
+    "t3-code": "t3",
+    "t3code": "t3",
+    "dsh": "dsh",
+    "deepseek": "dsh",
+    "deepseek-harness": "dsh",
+}
+CLIENT_DISPLAY_ORDER: Tuple[Tuple[str, str], ...] = (
+    ("codex", "Codex CLI"),
+    ("claude", "Claude Code"),
+    ("cursor", "Cursor"),
+    ("antigravity", "Antigravity"),
+    ("t3", "T3 Code"),
+    ("dsh", "DeepSeek Harness"),
+)
+
+_TRAD_ONLY_CHARS = frozenset(
+    "繁體臺灣國會學時長門開關間電東車馬魚鳥語話說讀書寫見觀聽買賣錢價點線網際軟硬設執態環變錯測開發專記憶請幫這後對與為無從個們來過還進種樣現將應實問題經頭機關權頁帳連"
+)
+_SIMP_ONLY_CHARS = frozenset(
+    "简体台湾国会学时长门开关间电东车马鱼鸟语话说读写见观听买卖钱价点线网软硬设执态环变错测开发记忆请帮这里后对与为无从个们来过还进种样现将应实问题经头机关权页账连"
+)
+
+
+def _parse_client_spec(
+    raw_spec: str,
+    allow_same: bool = False,
+    harvest_only: bool = False,
+) -> Tuple[Optional[str], List[str], Optional[str]]:
+    """Parse `<csv|all|none>` (and optionally `same`) into `(mode, canonical_ids, error_msg)`."""
+    tokens = [t.strip().lower() for t in re.split(r"[,\s]+", str(raw_spec or "").strip()) if t.strip()]
+    if not tokens:
+        return None, [], "[kkmemo] Error: empty client/source list (use 'all', 'none', or comma-separated IDs)."
+    if len(tokens) == 1:
+        if tokens[0] == "none":
+            return "none", [], None
+        if tokens[0] == "all":
+            target_pool = HARVESTABLE_CLIENTS if harvest_only else CANONICAL_CLIENTS
+            return "all", list(target_pool), None
+        if allow_same and tokens[0] == "same":
+            return "same", [], None
+
+    resolved: List[str] = []
+    seen: Set[str] = set()
+    for tok in tokens:
+        if tok in ("all", "none") or (allow_same and tok == "same"):
+            return (
+                None,
+                [],
+                f"[kkmemo] Error: special keyword '{tok}' cannot be combined with other client IDs.",
+            )
+        canon = CLIENT_ALIASES.get(tok)
+        if not canon:
+            valid_disp = ", ".join(CANONICAL_CLIENTS)
+            return None, [], f"[kkmemo] Error: unknown client/source '{tok}'. Valid IDs: {valid_disp}, all, none."
+        if harvest_only and canon not in HARVESTABLE_CLIENTS:
+            continue
+        if canon not in seen:
+            seen.add(canon)
+            resolved.append(canon)
+    return "explicit", resolved, None
+
+
+def _detect_installed_clients(home_dir: Path, explicit_home: bool = False) -> Tuple[List[str], List[str]]:
+    """Return `(detected_clients, harvestable_clients)` using canonical IDs without modifying any files."""
+    detected: List[str] = []
+    if (home_dir / ".claude").exists() or (not explicit_home and bool(shutil.which("claude"))):
+        detected.append("claude")
+    if (home_dir / ".codex").exists() or (not explicit_home and bool(shutil.which("codex"))):
+        detected.append("codex")
+    if (home_dir / ".cursor").exists():
+        detected.append("cursor")
+    if (home_dir / ".gemini" / "config").exists() or (home_dir / ".gemini" / "antigravity").exists():
+        detected.append("antigravity")
+    if (home_dir / ".t3").exists():
+        detected.append("t3")
+    if (home_dir / ".dsh").exists() or (not explicit_home and bool(shutil.which("dsh"))):
+        detected.append("dsh")
+    harvestable = [c for c in detected if c in HARVESTABLE_CLIENTS]
+    return detected, harvestable
+
+
+def _load_local_state(repo_root: Path) -> Dict[str, Any]:
+    st_path = repo_root / "99-system" / ".kkmemo_local_state.json"
+    if st_path.is_file() and not st_path.is_symlink():
+        try:
+            data = json.loads(st_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+    return {}
+
+
+def _save_local_state_updates(repo_root: Path, updates: Dict[str, Any]) -> None:
+    st_path = repo_root / "99-system" / ".kkmemo_local_state.json"
+    st_path.parent.mkdir(parents=True, exist_ok=True)
+    data = _load_local_state(repo_root)
+    data.update(updates)
+    try:
+        st_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        _chmod_private(st_path)
+    except OSError:
+        pass
+
+
+def _extract_user_prose_from_jsonl_tail(fpath: Path, max_bytes: int = 16384) -> str:
+    """Fast read-only extraction of user turns from the tail `max_bytes` of a local session `.jsonl` file."""
+    try:
+        with open(fpath, "rb") as fb:
+            fb.seek(0, os.SEEK_END)
+            fsize = fb.tell()
+            if fsize <= 0:
+                return ""
+            offset = max(0, fsize - max_bytes)
+            fb.seek(offset)
+            raw_txt = fb.read().decode("utf-8", errors="ignore")
+    except OSError:
+        return ""
+
+    lines = raw_txt.splitlines()
+    if offset > 0 and len(lines) > 1:
+        lines = lines[1:]
+
+    chunks: List[str] = []
+    fenced_re = re.compile(r"```[\s\S]*?```")
+    url_re = re.compile(r"https?://\S+")
+    tag_re = re.compile(
+        r"(?is)<(?:system-reminder|environment_context|t3_code_instructions|runtime_info|"
+        r"recommended_plugins|context_summary|additional_metadata|user_settings_change|permissions\b[^>]*)>"
+        r"[\s\S]*?</(?:system-reminder|environment_context|t3_code_instructions|runtime_info|"
+        r"recommended_plugins|context_summary|additional_metadata|user_settings_change|permissions)>"
+    )
+    user_req_re = re.compile(r"(?is)<user_request>\s*([\s\S]*?)\s*</user_request>")
+
+    def _pull_text(content_val: Any) -> str:
+        if isinstance(content_val, str):
+            return content_val
+        if isinstance(content_val, list):
+            parts: List[str] = []
+            for item in content_val:
+                if isinstance(item, str):
+                    parts.append(item)
+                elif isinstance(item, dict):
+                    itype = str(item.get("type") or "").lower()
+                    if itype in ("", "text", "input_text") and isinstance(item.get("text"), str):
+                        parts.append(item["text"])
+            return "\n".join(parts)
+        return ""
+
+    for raw_ln in lines:
+        s = raw_ln.strip()
+        if not s or not s.startswith("{"):
+            continue
+        try:
+            obj = json.loads(s)
+        except Exception:
+            continue
+        if not isinstance(obj, dict):
+            continue
+
+        raw_user = ""
+        otype = str(obj.get("type") or "")
+        otype_low = otype.lower()
+        if otype_low == "user":
+            msg = obj.get("message")
+            raw_user = _pull_text(msg.get("content") if isinstance(msg, dict) else obj.get("content"))
+        elif otype == "USER_INPUT" and obj.get("source") in (None, "USER_EXPLICIT"):
+            raw_user = _pull_text(obj.get("content"))
+        elif otype_low == "response_item" and isinstance(obj.get("payload"), dict):
+            pl = obj["payload"]
+            if str(pl.get("type") or "").lower() == "message" and str(pl.get("role") or "").lower() == "user":
+                raw_user = _pull_text(pl.get("content"))
+        elif otype_low == "event_msg" and isinstance(obj.get("payload"), dict):
+            pl = obj["payload"]
+            if str(pl.get("type") or "").lower() == "user_message":
+                raw_user = _pull_text(pl.get("message"))
+        elif str(obj.get("role") or "").lower() == "user":
+            raw_user = _pull_text(obj.get("content"))
+
+        if not raw_user:
+            continue
+        m_req = user_req_re.search(raw_user)
+        cleaned = m_req.group(1) if m_req else tag_re.sub(" ", raw_user)
+        cleaned = fenced_re.sub(" ", cleaned)
+        cleaned = url_re.sub(" ", cleaned).strip()
+        if not cleaned:
+            continue
+        low_head = cleaned[:80].lstrip().lower()
+        if low_head.startswith(("# agents.md", "<instructions>", "<environment_context>")):
+            continue
+        chunks.append(cleaned)
+
+    return "\n".join(chunks)
+
+
+def _map_locale_tag_to_lang(raw_locale: str) -> Optional[str]:
+    norm = str(raw_locale or "").strip().split(".", 1)[0].split("@", 1)[0].strip().lower().replace("-", "_")
+    if not norm or norm in ("c", "posix", "utf_8", "utf8"):
+        return None
+    if norm.startswith(("zh_tw", "zh_hk", "zh_mo", "zh_hant")):
+        return "zh-TW"
+    if norm.startswith("zh"):
+        return "zh-CN"
+    if norm.startswith("ja"):
+        return "ja"
+    if norm.startswith("ko"):
+        return "ko"
+    if norm.startswith("es"):
+        return "es"
+    if norm.startswith("fr"):
+        return "fr"
+    if norm.startswith("de"):
+        return "de"
+    return "en"
+
+
+def _infer_preferred_language(home_dir: Path, allow_system_locale: bool = True) -> Tuple[str, str]:
+    """
+    Fast (<50ms, strictly read-only) working language inference:
+      1) Recent user turns across up to 15 `.jsonl` files under `.claude/projects`, `.codex/sessions`,
+         `.gemini/antigravity/brain`, `.t3/userdata/providers`, `.dsh/sessions` (`local_history`)
+      2) OS locale environment / AppleLocale / Windows UI language when `allow_system_locale=True` (`system_locale`)
+      3) Fallback `("en", "default")`.
+    """
+    scan_roots = (
+        home_dir / ".claude" / "projects",
+        home_dir / ".codex" / "sessions",
+        home_dir / ".gemini" / "antigravity" / "brain",
+        home_dir / ".t3" / "userdata" / "providers",
+        home_dir / ".dsh" / "sessions",
+    )
+    candidates: List[Tuple[float, Path]] = []
+    for s_root in scan_roots:
+        if not s_root.is_dir() or s_root.is_symlink():
+            continue
+        root_seen = 0
+        try:
+            for r_dir, d_names, f_names in os.walk(s_root, followlinks=False):
+                d_names[:] = [d for d in d_names if not (Path(r_dir) / d).is_symlink()]
+                for fn in f_names:
+                    if not fn.endswith(".jsonl") or fn == "transcript_full.jsonl":
+                        continue
+                    fp = Path(r_dir) / fn
+                    if fp.is_symlink():
+                        continue
+                    try:
+                        st = fp.stat()
+                    except OSError:
+                        continue
+                    if st.st_size > 0:
+                        candidates.append((st.st_mtime, fp))
+                        root_seen += 1
+                        if root_seen >= 200:
+                            break
+                if root_seen >= 200:
+                    break
+        except OSError:
+            continue
+
+    if candidates:
+        candidates.sort(key=lambda x: x[0], reverse=True)
+        sampled_parts: List[str] = []
+        for _, fp in candidates[:15]:
+            txt = _extract_user_prose_from_jsonl_tail(fp, max_bytes=16384)
+            if txt:
+                sampled_parts.append(txt)
+        sampled = "\n".join(sampled_parts)
+        letters = [ch for ch in sampled if ch.isalpha()]
+        total_letters = len(letters)
+        if total_letters >= 20:
+            hangul_cnt = 0
+            kana_cnt = 0
+            cjk_cnt = 0
+            for ch in letters:
+                cp = ord(ch)
+                if (0xAC00 <= cp <= 0xD7AF) or (0x1100 <= cp <= 0x11FF) or (0x3130 <= cp <= 0x318F):
+                    hangul_cnt += 1
+                elif (0x3040 <= cp <= 0x309F) or (0x30A0 <= cp <= 0x30FF) or (0xFF66 <= cp <= 0xFF9F):
+                    kana_cnt += 1
+                elif (0x4E00 <= cp <= 0x9FFF) or (0x3400 <= cp <= 0x4DBF) or (0xF900 <= cp <= 0xFAFF):
+                    cjk_cnt += 1
+
+            if (hangul_cnt / total_letters) > 0.15:
+                return "ko", "local_history"
+            if (kana_cnt / total_letters) > 0.05:
+                return "ja", "local_history"
+            if (cjk_cnt / total_letters) > 0.10:
+                trad_cnt = sum(1 for ch in sampled if ch in _TRAD_ONLY_CHARS)
+                simp_cnt = sum(1 for ch in sampled if ch in _SIMP_ONLY_CHARS)
+                return ("zh-TW" if trad_cnt > simp_cnt else "zh-CN"), "local_history"
+
+            low_s = sampled.lower()
+            if "ß" in low_s or sum(1 for ch in low_s if ch in "äöü") >= max(2, int(total_letters * 0.015)):
+                return "de", "local_history"
+            if "¿" in sampled or "¡" in sampled or "ñ" in low_s:
+                return "es", "local_history"
+            if "ç" in low_s or "œ" in low_s or sum(1 for ch in low_s if ch in "èêëùûîôà") >= max(2, int(total_letters * 0.02)):
+                return "fr", "local_history"
+            return "en", "local_history"
+
+    if allow_system_locale:
+        for env_k in ("LC_ALL", "LC_MESSAGES", "LANG"):
+            mapped = _map_locale_tag_to_lang(os.environ.get(env_k) or "")
+            if mapped:
+                return mapped, "system_locale"
+        if sys.platform == "darwin":
+            try:
+                ap_res = subprocess.run(
+                    ["defaults", "read", "-g", "AppleLocale"],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=0.4,
+                    check=False,
+                )
+                if ap_res.returncode == 0:
+                    mapped_ap = _map_locale_tag_to_lang(ap_res.stdout.strip())
+                    if mapped_ap:
+                        return mapped_ap, "system_locale"
+            except Exception:
+                pass
+        elif os.name == "nt":
+            try:
+                import ctypes
+
+                lang_id = int(ctypes.windll.kernel32.GetUserDefaultUILanguage())  # type: ignore[attr-defined]
+                primary = lang_id & 0x03FF
+                if lang_id in (0x0404, 0x0C04, 0x1404):
+                    return "zh-TW", "system_locale"
+                win_primary_map = {
+                    0x04: "zh-CN",
+                    0x11: "ja",
+                    0x12: "ko",
+                    0x0A: "es",
+                    0x0C: "fr",
+                    0x07: "de",
+                    0x09: "en",
+                }
+                if primary in win_primary_map:
+                    return win_primary_map[primary], "system_locale"
+            except Exception:
+                pass
+            try:
+                import locale
+
+                loc_tuple = locale.getlocale()
+                if loc_tuple and loc_tuple[0]:
+                    mapped_win = _map_locale_tag_to_lang(loc_tuple[0])
+                    if mapped_win:
+                        return mapped_win, "system_locale"
+            except Exception:
+                pass
+
+    return "en", "default"
+
+
 def _read_tty_line_with_timeout(timeout_sec: float = 20.0) -> Optional[str]:
     import select
 
@@ -443,36 +828,69 @@ def _read_tty_line_with_timeout(timeout_sec: float = 20.0) -> Optional[str]:
         return None
 
 
-def _prompt_interactive_language() -> str:
+def _prompt_interactive_language(default_lang: str = "en") -> str:
+    eff_default = default_lang or "en"
     print(
-        "🌐 Select preferred language: [1] English (default) [2] 简体中文 [3] 繁體中文 "
-        "[4] 日本語 [5] 한국어 [6] Español / Français / Deutsch / Other"
+        f"🌐 Working language (detected default: {eff_default}): [Enter] {eff_default}  "
+        "[1] en  [2] zh-CN  [3] zh-TW  [4] ja  [5] ko  [6] Other"
     )
-    print("Choice [1] (auto-selects English in 20s): ", end="", flush=True)
+    print(f"Choice [{eff_default}] (auto-selects in 20s): ", end="", flush=True)
     ans = _read_tty_line_with_timeout(20.0)
-    if ans is None or ans in ("", "1"):
+    if ans is None or ans == "":
         if ans is None:
             print("")
-        return "en"
+        return eff_default
     choice_map = {
+        "1": "en",
         "2": "zh-CN",
-        "3": "繁體中文 (zh-TW)",
-        "4": "日本語 (ja)",
-        "5": "한국어 (ko)",
+        "3": "zh-TW",
+        "4": "ja",
+        "5": "ko",
     }
     if ans in choice_map:
         return choice_map[ans]
     if ans == "6":
-        print("Enter preferred language (e.g. Español, Français, Deutsch) [en]: ", end="", flush=True)
+        print(f"Enter preferred language (e.g. es, fr, de) [{eff_default}]: ", end="", flush=True)
         custom = _read_tty_line_with_timeout(20.0)
         if not custom:
             if custom is None:
                 print("")
-            return "en"
+            return eff_default
         san, err = _sanitize_language_arg(custom)
-        return san if (san and not err) else "en"
+        return san if (san and not err) else eff_default
     san_direct, err_direct = _sanitize_language_arg(ans)
-    return san_direct if (san_direct and not err_direct) else "en"
+    return san_direct if (san_direct and not err_direct) else eff_default
+
+
+def _prompt_interactive_clients_and_harvest(
+    detected_clients: List[str],
+) -> Tuple[List[str], str]:
+    """Non-blocking 20s TTY prompts for local client wiring and initial harvest window."""
+    det_disp = ",".join(detected_clients) if detected_clients else "none"
+    print(f"🔌 Detected local agents: {det_disp} (unselected tools get zero global rules & zero log scan)")
+    print(f"Clients to connect [Enter = {det_disp}, or comma list / none]: ", end="", flush=True)
+    raw_c = _read_tty_line_with_timeout(20.0)
+    selected = list(detected_clients)
+    if raw_c is None:
+        print("")
+    elif raw_c.strip():
+        c_mode, parsed_c, c_err = _parse_client_spec(raw_c.strip(), allow_same=False, harvest_only=False)
+        if not c_err and c_mode is not None:
+            selected = list(detected_clients) if c_mode == "all" else parsed_c
+
+    print("📚 Initial local chat archive: [1] Last 14 days (default)  [2] All history  [3] Skip")
+    print("Choice [1] (auto-selects in 20s): ", end="", flush=True)
+    raw_h = _read_tty_line_with_timeout(20.0)
+    if raw_h is None:
+        print("")
+        harvest_choice = "14d"
+    elif raw_h.strip() == "2":
+        harvest_choice = "all"
+    elif raw_h.strip() == "3":
+        harvest_choice = "skip"
+    else:
+        harvest_choice = "14d"
+    return selected, harvest_choice
 
 
 def _infer_doc_ui_skeleton(text: str, fallback: str = "zh") -> str:
@@ -7345,25 +7763,45 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
     import time
     import zipfile
 
-    since_days = max(1, int(getattr(args, "since_days", 14) or 14))
+    raw_since = getattr(args, "since_days", 14)
+    since_days_val = 14 if raw_since is None else int(raw_since)
+    all_time = bool(getattr(args, "all_time", False)) or (since_days_val <= 0)
     dry_run = bool(getattr(args, "dry_run", False))
     quiet = bool(getattr(args, "quiet", False))
     skip_final_compile = bool(getattr(args, "skip_recompile", False))
-    cutoff_epoch = time.time() - (since_days * 86400.0)
+    cutoff_epoch = 0.0 if all_time else (time.time() - (since_days_val * 86400.0))
 
     chatgpt_src = getattr(args, "chatgpt", None)
-    all_local = bool(getattr(args, "all_local", False))
-    use_codex = bool(getattr(args, "codex", False)) or all_local
-    use_dsh = bool(getattr(args, "dsh", False)) or all_local
-    use_claude = bool(getattr(args, "claude", False)) or all_local
-    use_antigravity = bool(getattr(args, "antigravity", False)) or all_local
-    use_t3 = bool(getattr(args, "t3", False)) or all_local
-    if not any([chatgpt_src, use_codex, use_dsh, use_claude, use_antigravity, use_t3]):
-        use_codex = True
-        use_dsh = True
-        use_claude = True
-        use_antigravity = True
-        use_t3 = True
+    raw_sources = getattr(args, "sources", None)
+    if raw_sources is not None:
+        s_mode, parsed_srcs, s_err = _parse_client_spec(raw_sources, allow_same=False, harvest_only=True)
+        if s_err or s_mode is None:
+            print(s_err or "[kkmemo harvest] Error: invalid --sources value.", file=sys.stderr)
+            return 1
+        src_set = set(parsed_srcs)
+        use_codex = bool(getattr(args, "codex", False)) or ("codex" in src_set)
+        use_dsh = bool(getattr(args, "dsh", False)) or ("dsh" in src_set)
+        use_claude = bool(getattr(args, "claude", False)) or ("claude" in src_set)
+        use_antigravity = bool(getattr(args, "antigravity", False)) or ("antigravity" in src_set)
+        use_t3 = bool(getattr(args, "t3", False)) or ("t3" in src_set)
+        if not any([chatgpt_src, use_codex, use_dsh, use_claude, use_antigravity, use_t3]):
+            setattr(args, "_harvested_count", 0)
+            if not quiet:
+                print("[kkmemo harvest] Completed: 0 session(s) archived, 0 unchanged/trivial skipped.")
+            return 0
+    else:
+        all_local = bool(getattr(args, "all_local", False))
+        use_codex = bool(getattr(args, "codex", False)) or all_local
+        use_dsh = bool(getattr(args, "dsh", False)) or all_local
+        use_claude = bool(getattr(args, "claude", False)) or all_local
+        use_antigravity = bool(getattr(args, "antigravity", False)) or all_local
+        use_t3 = bool(getattr(args, "t3", False)) or all_local
+        if not any([chatgpt_src, use_codex, use_dsh, use_claude, use_antigravity, use_t3]):
+            use_codex = True
+            use_dsh = True
+            use_claude = True
+            use_antigravity = True
+            use_t3 = True
 
     home_dir = Path(getattr(args, "home_dir", None) or Path.home()).expanduser()
     sources_to_scan: List[Tuple[str, Path]] = []
@@ -7632,18 +8070,18 @@ def _render_private_readme(
         return f"""# {hub_brand} — {display_name}'s Private AI Unified Memory Hub
 
 > 🤖 **AI Agent Startup Routing (Read First)**:
-> 1. **Interactive Desktop/CLI (`interactive`, e.g. Claude Code / Cursor)**: Read [`./CONTEXT.md`](./CONTEXT.md) (`<=90` lines) and [`./AGENTS.md`](./AGENTS.md), and run `./kkmemo context --cwd "$PWD"` (`<=160` lines). **Record key changes in-turn; never scan `03-episodes/`**.
+> 1. **Local AI Coding Agents (`interactive`, CLI & desktop — e.g. Claude Code / Codex / Cursor / WorkBuddy, etc.)**: Read [`./CONTEXT.md`](./CONTEXT.md) (`<=90` lines) and [`./AGENTS.md`](./AGENTS.md), and run `./kkmemo context --cwd "$PWD"` (`<=160` lines). **Record key changes in-turn; never scan `03-episodes/`**.
 > 2. **24/7 Autonomous Steward (`autonomous`, e.g. OpenClaw / Bot)**: Read `00-lenses/steward.md` (or [`./CONTEXT.md`](./CONTEXT.md) if empty; or run `./kkmemo context --mode autonomous --agent <name>`, `<=240` lines); scheduled heartbeats run ONLY `./kkmemo context --mode cron --agent <name>` (`<=50` lines).
-> 3. **Cloud Connector (`connector`, e.g. ChatGPT / Claude Web & Mobile)**: No local terminal; read `00-lenses/advisor.md` (`<=180` lines panorama; or [`./CONTEXT.md`](./CONTEXT.md) if empty) and [`./AGENTS.md`](./AGENTS.md). Read target `01-state/` files in full before committing incremental edits (GitHub Actions scrubs secrets & recompiles views automatically; never edit derived files).
-> 4. **Onboarding, Deploy Keys, Web Bridges & MCP Setup**: See [`./99-system/ONBOARDING.md`](./99-system/ONBOARDING.md).{lang_quote}
+> 3. **Chat AI Apps (`connector`, e.g. ChatGPT / Claude across web, mobile & desktop chat apps)**: No local terminal; read `00-lenses/advisor.md` (`<=180` lines panorama; or [`./CONTEXT.md`](./CONTEXT.md) if empty) and [`./AGENTS.md`](./AGENTS.md). Read target `01-state/` files in full before committing incremental edits (GitHub Actions scrubs secrets & recompiles views automatically; never edit derived files).
+> 4. **Onboarding, Deploy Keys, Chat AI Bridges & MCP Setup**: See [`./99-system/ONBOARDING.md`](./99-system/ONBOARDING.md).{lang_quote}
 ---
 
 ## {display_name}'s Everyday Quick Reference
 
 ### 1. First-Time Memory Import (3 Paths — Start Without an Empty Vault)
 Pick whichever source(s) you already use — secrets are scrubbed automatically and reruns deduplicate safely (paths #1 & #3 make past chat transcripts searchable, while path #2 populates your live profile, active projects, and preferences):
-1. **Local Desktop AI Chats (`Codex CLI` / `Claude Code` / `Antigravity` / `T3 Code` / `DSH`)**: Run `./kkmemo harvest --all-local --since-days 365` to import past local sessions into `03-episodes/` (searchable chat archive).
-2. **Previous Web AI Memory (`ChatGPT` / `Claude`)**: Say **"Help me export memory from my old AI"** to any connected client (or copy **Scenario D** below) to extract a structured baseline from your old web AI.
+1. **Local AI Coding Agent Chats (`Claude Code` / `Codex CLI` / `Antigravity` / `T3 Code` / `DSH`)**: Run `./kkmemo harvest --all-local --since-days 365` (or `./kkmemo harvest --sources claude,codex --all-time` for selected tools & full history) to import past local sessions into `03-episodes/` (searchable chat archive).
+2. **Previous Chat AI Memory (`ChatGPT` / `Claude` chat apps)**: Say **"Help me export memory from my old AI"** to any connected client (or copy **Scenario D** below) to extract a structured baseline from your previous Chat AI apps.
 3. **Official `ChatGPT` `.zip` Export**: Run `./kkmemo harvest --chatgpt <export.zip>` to import your full OpenAI conversation archive without truncation.
 
 ---
@@ -7660,10 +8098,10 @@ Speak naturally in your own words — the phrases below are **examples of intent
 
 ### 3. Client Onboarding & Legacy Memory Export Prompts (Copy-Paste)
 
-#### Scenario A: Connect Desktop Terminal & IDE Agents (e.g. Claude Code / Cursor)
+#### Scenario A: Connect Local AI Coding Agents (CLI & Desktop — e.g. Claude Code / Codex / Cursor / WorkBuddy, etc.)
 ```text
 Please connect to my personal cross-AI unified memory vault (private GitHub repo: {repo_slug}):
-1. If not cloned yet on this machine, run `mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Documents/kkMemo && ./kkmemo install` (for cloud containers skipping historical transcripts, use sparse checkout per `99-system/ONBOARDING.md` §2.B).
+1. If not cloned yet on this machine, run `mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Documents/kkMemo && ./kkmemo install` (pass `--clients claude,cursor` to connect only selected tools on this machine; for cloud containers skipping historical transcripts, use sparse checkout per `99-system/ONBOARDING.md` §2.B).
 2. If `~/Documents/kkMemo` already exists, run `cd ~/Documents/kkMemo && ./kkmemo pull --smart && ./kkmemo context --cwd "$PWD"`.
 3. Never scan `03-episodes/`; read `CONTEXT.md` and `AGENTS.md`, record parameter or decision changes in-turn via `slot`/`remember`, and run `sync --push` when wrapping up milestones.
 ```
@@ -7676,8 +8114,8 @@ Please connect to my private unified memory vault `{repo_slug}` as an autonomous
 3. Persist the steward snippet alongside your native short-term memory (dual-track coexistence), register your entrypoint and active automations, and run `./kkmemo sync --push`.
 ```
 
-#### Scenario C: Connect ChatGPT / Claude Web & Mobile (GitHub Connector or Notion Exchange)
-1. **Path 1 (Direct GitHub Connector)**: Authorize GitHub with `Only select repositories` -> **select ONLY `{repo_slug}`**, then paste into `Custom Instructions` (ChatGPT `Personalization -> Custom Instructions` or Claude `Settings -> Profile` / `Project Instructions`):
+#### Scenario C: Connect Chat AI Apps — ChatGPT / Claude on Web, Mobile & Desktop (GitHub Connector or Notion Bridge)
+1. **Path 1 (Official GitHub Connector — Recommended)**: Authorize GitHub with `Only select repositories` -> **select ONLY `{repo_slug}`**, then paste into `Custom Instructions` (ChatGPT `Personalization -> Custom Instructions` or Claude `Settings -> Profile` / `Project Instructions`):
 ```text
 My unified cross-AI long-term memory lives in the private GitHub repository `{repo_slug}` (connected via GitHub integration).
 1. Small-talk & general-knowledge exemption: Reply directly without reading the repository for greetings, translations, or general questions unrelated to my personal context.
@@ -7686,11 +8124,11 @@ My unified cross-AI long-term memory lives in the private GitHub repository `{re
    - **When GitHub tools are unavailable (e.g. standard mobile chat)**: Do NOT complain about missing GitHub access; answer normally and mention switching to Web/Work mode only if I explicitly ask to read or write the `kkMemo` repo.
 3. Cloud write-back: When write access is available and I say "Remember this..." or finalize a decision/parameter change, follow `AGENTS.md` — never edit derived files (`CONTEXT.md`/`00-lenses/**`/`99-system/**`); read `01-state/` files in full before making incremental edits, or commit new playbooks to `02-playbooks/<slug>.md` (GitHub Actions scrubs secrets and recompiles views). Never fake writes in read-only sessions.
 ```
-2. **First Check-In Prompt (for web AI with GitHub integration enabled)**:
+2. **First Check-In Prompt (for Chat AI apps with GitHub integration enabled)**:
 ```text
 Please read `00-lenses/advisor.md` (or `CONTEXT.md` if empty), `AGENTS.md`, and `01-state/entities.md` in my private repository `{repo_slug}`, incrementally register your entrypoint under `Connected Agents` (preserving existing slots), commit, and summarize my active workstreams.
 ```
-3. **Path 2 (Notion Two-Way Exchange Bridge — when consumer ChatGPT cannot read private GitHub repos)**:
+3. **Path 2 (Two-Way Online Notebook Bridge via Notion — fallback when GitHub Connector is unavailable or restricted on personal ChatGPT plans)**:
    - Create a private Notion page **`kkMemo Exchange`** with child pages **`kkMemo Advisor Panorama`** (body of `00-lenses/advisor.md`) and **`kkMemo Inbox`** (staged items);
    - Sync either **on demand** via desktop Notion MCP ("Sync Notion Exchange") or **daily** via a 24/7 steward bot (`99-system/ONBOARDING.md` §4.3);
    - Paste into `Custom Instructions`:
@@ -7701,8 +8139,8 @@ Notion is connected, and "kkMemo Exchange" is my cross-AI long-term memory bridg
 3. When I say "Remember this..." or we finalize a decision, preference update, milestone, or todo, append a dated concise bullet (zero passwords, API keys, or card numbers) to "kkMemo Inbox" under "kkMemo Exchange" without overwriting prior entries or editing "kkMemo Advisor Panorama".
 ```
 
-#### Scenario D: Export Baseline Memory from Legacy AI ("Help me export memory from my old AI")
-1. **Step 1 — Send to your previous web AI (e.g. ChatGPT or Claude)**:
+#### Scenario D: Export Baseline Memory from Legacy Chat AI Apps ("Help me export memory from my old AI")
+1. **Step 1 — Send to your previous Chat AI app (e.g. ChatGPT or Claude)**:
 ```text
 I am migrating to a personal cross-AI unified memory hub (kkMemo). Please review everything you know about me from saved memories and past conversations, filter out one-off small talk and outdated trivia (NEVER output plaintext passwords or API keys), and organize a structured Markdown baseline under these 4 sections:
 1. [Global Identity & Preferences]: Professional/technical background, hard communication & formatting rules, and long-term goals;
@@ -7710,7 +8148,7 @@ I am migrating to a personal cross-AI unified memory hub (kkMemo). Please review
 3. [Devices & Infrastructure Entities]: Primary workstations, servers, or NAS nodes, roles, and operational redlines (use placeholders for credentials);
 4. [Craft Handbooks & Decisions (Playbooks/ADRs)]: Troubleshooting root causes, architecture principles, and repeatable workflow SOPs.
 ```
-2. **Step 2 — Paste the exported baseline into a kkMemo-connected desktop client** *(for local desktop chats run `./kkmemo harvest --all-local --since-days 365`; for an official ChatGPT `.zip` archive run `./kkmemo harvest --chatgpt <export.zip>`)*:
+2. **Step 2 — Paste the exported baseline into a kkMemo-connected local agent** *(for local agent chats run `./kkmemo harvest --all-local --since-days 365` or `--sources <csv> --all-time`; for an official ChatGPT `.zip` archive run `./kkmemo harvest --chatgpt <export.zip>`)*:
 ```text
 Below is the baseline memory exported from my previous AI. Please read `{onboarding_path}` Section 1, present a deduplicated admission checklist for my confirmation, and then ingest via `./kkmemo remember` / `./kkmemo slot` followed by `./kkmemo sync --push`:
 
@@ -7728,7 +8166,7 @@ Below is the baseline memory exported from my previous AI. Please read `{onboard
 
 ### 5. New Machine Setup & Engine Upgrade
 ```bash
-# Mount on a new machine
+# Mount on a new machine (optionally pass --clients <claude,codex,cursor,...>)
 mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Documents/kkMemo && ./kkmemo install
 
 # Upgrade engine from upstream template (preserves 01~04 memory data, config.json & this README)
@@ -7739,18 +8177,18 @@ mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Doc
     rendered = f"""# {hub_brand} — {display_name}'s Private AI Unified Memory Hub
 
 > 🤖 **AI Agent 角色启动路由（请先读本段）**：
-> 1. **桌面工具型 (`interactive`，如 Claude Code / Cursor)**：读取 [`./CONTEXT.md`](./CONTEXT.md)（`<=90 行`）与 [`./AGENTS.md`](./AGENTS.md)，运行 `./kkmemo context --cwd "$PWD"`（`<=160 行`）。**关键改动当轮记录，严禁遍历 `03-episodes/`**。
+> 1. **本地 Agent (`interactive`，CLI 与桌面端编程工具，如 Claude Code / Codex / Cursor / WorkBuddy 等)**：读取 [`./CONTEXT.md`](./CONTEXT.md)（`<=90 行`）与 [`./AGENTS.md`](./AGENTS.md)，运行 `./kkmemo context --cwd "$PWD"`（`<=160 行`）。**关键改动当轮记录，严禁遍历 `03-episodes/`**。
 > 2. **自主管家型 (`autonomous`，如 OpenClaw / 常驻 Bot)**：读取 `00-lenses/steward.md`（若空仓则读 [`./CONTEXT.md`](./CONTEXT.md)；或运行 `./kkmemo context --mode autonomous --agent <name>`，`<=240 行`）；定时心跳仅运行 `./kkmemo context --mode cron --agent <name>`（`<=50 行`）。
-> 3. **云端插件型 (`connector`，如 ChatGPT / Claude 网页与移动端)**：无本地终端；启动直读 `00-lenses/advisor.md`（`<=180 行` 参谋全景；若空仓则读 [`./CONTEXT.md`](./CONTEXT.md)）与 [`./AGENTS.md`](./AGENTS.md)，修改 `01-state/` 前先读全文再增量提交 Commit（由 GitHub Actions 自动脱敏并重编视图，禁止手改派生文件）。
-> 4. **首次建库、Deploy Key、云端桥接与 MCP 配置**：见 [`./99-system/ONBOARDING.md`](./99-system/ONBOARDING.md)。{lang_quote}
+> 3. **对话型 AI (`connector`，如 ChatGPT / Claude 网页版、手机端与桌面聊天端)**：无本地终端；启动直读 `00-lenses/advisor.md`（`<=180 行` 参谋全景；若空仓则读 [`./CONTEXT.md`](./CONTEXT.md)）与 [`./AGENTS.md`](./AGENTS.md)，修改 `01-state/` 前先读全文再增量提交 Commit（由 GitHub Actions 自动脱敏并重编视图，禁止手改派生文件）。
+> 4. **首次建库、Deploy Key、对话型 AI 桥接与 MCP 配置**：见 [`./99-system/ONBOARDING.md`](./99-system/ONBOARDING.md)。{lang_quote}
 ---
 
 ## {display_name} 的日常使用速查
 
 ### 1. 首次导入既有记忆（三种路径，不必从空白库起步）
 按你平时使用的工具任选其一或组合使用（全程自动脱敏，重复运行自动去重；路径 1 与 3 让过往对话原稿可随时全文检索，路径 2 负责填充现行个人画像、活跃项目与协作偏好）：
-1. **自动导入本机桌面端历史对话（`Codex CLI` / `Claude Code` / `Antigravity` / `T3 Code` / `DSH`）**：运行 `./kkmemo harvest --all-local --since-days 365`，扫描本机过往会话并归档至 `03-episodes/`（可搜索对话归档区）。
-2. **提炼旧网页端 AI 记忆（`ChatGPT` / `Claude` 等）**：对已接入的 AI 说 **「帮我导出旧 AI 的记忆」**（或复制下方 **场景 D** 提示词），从旧网页 AI 导出结构化记忆基线。
+1. **自动导入本机本地 Agent 历史对话（`Claude Code` / `Codex CLI` / `Antigravity` / `T3 Code` / `DSH`）**：运行 `./kkmemo harvest --all-local --since-days 365`（或指定工具与全量历史 `./kkmemo harvest --sources claude,codex --all-time`），扫描本机过往会话并归档至 `03-episodes/`（可搜索对话归档区）。
+2. **提炼旧对话型 AI 记忆（`ChatGPT` / `Claude` 等）**：对已接入的 AI 说 **「帮我导出旧 AI 的记忆」**（或复制下方 **场景 D** 提示词），从旧对话型 AI 导出结构化记忆基线。
 3. **导入 `ChatGPT` 官方导出包**：若有 OpenAI 官方导出的 `.zip` 数据包，运行 `./kkmemo harvest --chatgpt <export.zip>` 完整归档全部历史对话。
 
 ---
@@ -7767,10 +8205,10 @@ mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Doc
 
 ### 3. 新客户端接入与旧记忆导出提示词（直接复制）
 
-#### 场景 A：接入桌面终端与 IDE Agent（如 Claude Code / Cursor）
+#### 场景 A：接入本地 Agent（CLI 与桌面端，如 Claude Code / Codex / Cursor / WorkBuddy 等）
 ```text
 请接入我的个人 AI 统一记忆库（GitHub 私仓：{repo_slug}）：
-1. 若本机尚无仓库，请执行 `mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Documents/kkMemo && ./kkmemo install`（云端容器如需跳过历史归档正文，可按仓内 `99-system/ONBOARDING.md` 第 2.B 节使用稀疏检出）。
+1. 若本机尚无仓库，请执行 `mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Documents/kkMemo && ./kkmemo install`（可加 `--clients claude,cursor` 仅接入本机指定工具；云端容器如需跳过历史归档正文，可按仓内 `99-system/ONBOARDING.md` 第 2.B 节使用稀疏检出）。
 2. 若本机已有 `~/Documents/kkMemo`，请运行 `cd ~/Documents/kkMemo && ./kkmemo pull --smart && ./kkmemo context --cwd "$PWD"`。
 3. 严禁遍历读取 `03-episodes/`；读取 `CONTEXT.md` 与 `AGENTS.md`，修改参数或确定方案后当轮调用 `slot`/`remember` 记录，阶段任务完结执行 `sync --push`。
 ```
@@ -7783,8 +8221,8 @@ mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Doc
 3. 按仓内规范完成持久化挂载与签到登记（保留你原有的本地短期记忆不变，双轨并行），将历史积累与在跑后台任务整理入库并执行 `./kkmemo sync --push`。
 ```
 
-#### 场景 C：接入 ChatGPT / Claude 网页与移动端（GitHub 直连或 Notion 交换区）
-1. **路径一（GitHub 连接器直连）**：授权 GitHub 插件时选择 `Only select repositories` -> **仅勾选 `{repo_slug}`**，随后将下方指令粘贴至自定义指令（ChatGPT `Personalization -> Custom Instructions`，或 Claude `Settings -> Profile` / `Project Instructions`）：
+#### 场景 C：接入对话型 AI —— ChatGPT / Claude 网页版、手机端与桌面聊天端（GitHub 直连或 Notion 交换区）
+1. **路径一（官方 GitHub 连接器直连 —— 推荐首选）**：授权 GitHub 插件时选择 `Only select repositories` -> **仅勾选 `{repo_slug}`**，随后将下方指令粘贴至自定义指令（ChatGPT `Personalization -> Custom Instructions`，或 Claude `Settings -> Profile` / `Project Instructions`）：
 ```text
 我的跨 AI 统一长期记忆库位于 GitHub 私有仓库 `{repo_slug}`（你已连接 GitHub 插件）。
 1. 闲聊与通用常识豁免：纯寒暄测试、文本翻译或与我个人背景无关的公共常识直接回复，不读取仓库。
@@ -7793,13 +8231,13 @@ mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Doc
    - **若当前会话未挂载 GitHub 工具（如移动端普通聊天模式）**：请勿报错提示“连不上 GitHub”打断对话，直接降级使用自带原生记忆正常回答；仅当我明确要求“读写 kkMemo 仓库”时，简短提示切换至工作模式或网页端。
 3. 云端写回：在具备 GitHub 写权限的模式下，当我说“你记住…”或确定方案与参数变更时，遵循仓内 `AGENTS.md` 规范——禁止自建目录或手改 `CONTEXT.md`/`00-lenses/**`/`99-system/**` 派生文件；修改 `01-state/` 文件前先读取最新全文再增量编辑（不覆盖其他工具记录），或新建 `02-playbooks/<slug>.md` 直接提交 Commit（由 GitHub Actions 自动脱敏重编）；无写权限时仅输出摘要或提示切换模式，切勿伪造写回结果。
 ```
-2. **首次接入签到提示词（发给已连接 GitHub 插件的网页端 AI）**：
+2. **首次接入签到提示词（发给已连接 GitHub 插件的对话型 AI）**：
 ```text
 请通过 GitHub 插件读取我私有仓库 `{repo_slug}` 的 `00-lenses/advisor.md`（若为空仓则读 `CONTEXT.md`）、`AGENTS.md` 与 `01-state/entities.md`，在 `Connected Agents` 实体槽位中增量登记你的入口（保留原有全部槽位不覆盖）并提交 Commit，完成后向我汇报当前活跃事项概况。
 ```
-3. **路径二（Notion 双向交换区桥接 —— 适用于消费版 ChatGPT 内置 GitHub 连接器无法读取私仓时）**：
+3. **路径二（Notion 在线笔记本双向交换区桥接 —— 适用于个人/消费版 ChatGPT 等未开放或受限 GitHub 私仓连接时）**：
    - 在 Notion 私人顶层新建 **`kkMemo 交换区`** 及子页面 **`kkMemo 参谋全景`**（存放 `00-lenses/advisor.md` 正文）与 **`kkMemo 收件箱`**（存放待归档条目）；
-   - **同步方式任选其一**：① 有常驻管家时由管家每日自动双向同步；② **无常驻管家时**，对挂载了 Notion MCP 的桌面 AI（如 Cursor 或 Claude Code）说「同步一下 Notion 交换区」即可按需归档与刷新。
+   - **同步方式任选其一**：① 有常驻管家时由管家每日自动双向同步；② **无常驻管家时**，对挂载了 Notion MCP 的本地 Agent（如 Cursor 或 Claude Code）说「同步一下 Notion 交换区」即可按需归档与刷新。
    - 在自定义指令中填入：
 ```text
 我已为你连接 Notion，其中「kkMemo 交换区」是我的跨 AI 统一长期记忆中转站：
@@ -7808,8 +8246,8 @@ mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Doc
 3. 当我说“记一下…”或在对话中确定了新决策、偏好更正、项目进展或待办事项时，将精炼结论（标上当天日期，不含密码、密钥或卡号）追加写入「kkMemo 交换区」下的《kkMemo 收件箱》，不要覆盖已有内容，也不要修改《kkMemo 参谋全景》。
 ```
 
-#### 场景 D：导出旧 AI 历史记忆基线（说「帮我导出旧 AI 的记忆」）
-1. **第一步 — 发给曾长期使用的网页端 AI（如 ChatGPT 或 Claude）**：
+#### 场景 D：导出旧对话型 AI 历史记忆基线（说「帮我导出旧 AI 的记忆」）
+1. **第一步 — 发给曾长期使用的对话型 AI（如 ChatGPT 或 Claude）**：
 ```text
 我正在迁移到一套个人跨 AI 统一记忆库（kkMemo）。请你回顾你所掌握的关于我的全部历史记忆与过往对话，剔除一次性闲聊与过期琐事（严禁输出任何明文密码/API Key），按以下 4 类整理成一份结构化 Markdown 记忆基线清单发给我：
 1. 【全局画像与协作偏好】：我的职业/技术背景、沟通与输出风格硬性偏好、长期目标；
@@ -7817,7 +8255,7 @@ mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Doc
 3. 【设备与基础设施实体】：常用设备/服务器/NAS 代号、职责分工与运维红线（敏感凭据一律用占位符代替）；
 4. 【长期经验与任务手册（Playbooks/ADR）】：踩坑排障根因、重要研究或业务结论、架构选型原则、固定工作流 SOP。
 ```
-2. **第二步 — 将导出的清单发给已接入 kkMemo 的客户端** *(导入本机桌面端会话可运行 `./kkmemo harvest --all-local --since-days 365`；若有 ChatGPT 官方 `.zip` 导出包可直接运行 `./kkmemo harvest --chatgpt <export.zip>`)*：
+2. **第二步 — 将导出的清单发给已接入 kkMemo 的本地 Agent** *(导入本机历史会话可运行 `./kkmemo harvest --all-local --since-days 365` 或 `--sources <csv> --all-time`；若有 ChatGPT 官方 `.zip` 导出包可直接运行 `./kkmemo harvest --chatgpt <export.zip>`)*：
 ```text
 以下是我从旧 AI 导出的历史记忆基线。请先阅读 `{onboarding_path}` 第 1 节建库规范，按四分区结构做去重与准入核对（先列出拟写入清单供我确认，确认后通过 `./kkmemo remember` / `./kkmemo slot` 入库并执行 `./kkmemo sync --push`）：
 
@@ -7835,7 +8273,7 @@ mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Doc
 
 ### 5. 新设备挂载与引擎升级
 ```bash
-# 新设备挂载
+# 新设备挂载（可加 --clients <claude,codex,cursor,...> 按需选择本机工具）
 mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Documents/kkMemo && ./kkmemo install
 
 # 从上游模板升级引擎（同步脚本与 docs/，不触碰 01~04 个人记忆数据、个人配置与本 README）
@@ -8159,6 +8597,74 @@ def _upsert_marked_block(file_path: Path, block_body: str) -> None:
     file_path.write_text(updated, encoding="utf-8")
 
 
+def _remove_marked_block(file_path: Path) -> bool:
+    """Cleanly remove any installed `kkMemo` / `KKAI` marked block while preserving user-authored content."""
+    if not file_path.is_file() or file_path.is_symlink():
+        return False
+    try:
+        existing = file_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    pattern = re.compile(r"\n?# >>> (?:kkMemo|KKAI)[\s\S]*?# <<< (?:kkMemo|KKAI)[^\n]*\n?")
+    if not pattern.search(existing):
+        return False
+    cleaned = pattern.sub("\n", existing).strip()
+    try:
+        if cleaned:
+            file_path.write_text(cleaned + "\n", encoding="utf-8")
+        else:
+            file_path.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+def _unwire_cursor_client(home_dir: Path) -> None:
+    """Remove `~/.cursor/rules/kkmemo.mdc` and pop `kkmemo` from `~/.cursor/mcp.json` while preserving other servers."""
+    rules_dir = home_dir / ".cursor" / "rules"
+    for rname in ("kkmemo.mdc", "kkai-memory.mdc"):
+        rp = rules_dir / rname
+        if rp.exists() and not rp.is_symlink():
+            rp.unlink(missing_ok=True)
+    mcp_json_path = home_dir / ".cursor" / "mcp.json"
+    if mcp_json_path.is_file() and not mcp_json_path.is_symlink():
+        try:
+            parsed = json.loads(mcp_json_path.read_text(encoding="utf-8", errors="replace"))
+            if isinstance(parsed, dict) and isinstance(parsed.get("mcpServers"), dict):
+                servers = parsed["mcpServers"]
+                changed = False
+                for k_rm in ("kkmemo", "kkai-memory"):
+                    if k_rm in servers:
+                        servers.pop(k_rm, None)
+                        changed = True
+                if changed:
+                    mcp_json_path.write_text(json.dumps(parsed, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        except Exception:
+            pass
+
+
+def _unwire_agy_plugin_bundle(target_plugin_dir: Path) -> None:
+    """Remove `plugins/kkmemo` directory and pop `kkmemo` from Antigravity / T3 `config.json` `plugins`."""
+    for p_dir in (target_plugin_dir, target_plugin_dir.parent / "kkai-memory"):
+        if p_dir.exists() and not p_dir.is_symlink():
+            shutil.rmtree(p_dir, ignore_errors=True)
+    host_cfg_path = target_plugin_dir.parent.parent / "config.json"
+    if host_cfg_path.is_file() and not host_cfg_path.is_symlink():
+        try:
+            host_cfg = json.loads(host_cfg_path.read_text(encoding="utf-8", errors="replace"))
+            if isinstance(host_cfg, dict) and isinstance(host_cfg.get("plugins"), dict):
+                plugins_map = host_cfg["plugins"]
+                changed = False
+                for k_rm in ("kkmemo", "kkai-memory"):
+                    if k_rm in plugins_map:
+                        plugins_map.pop(k_rm, None)
+                        changed = True
+                if changed:
+                    host_cfg_path.write_text(json.dumps(host_cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        except Exception:
+            pass
+
+
 def _normalize_lf_script(script_path: Path) -> None:
     """Normalize a POSIX shell wrapper to LF (`\\n`) bytes and `0o755` mode so `core.autocrlf=true` checkouts never fail with `bash\\r`."""
     if script_path.is_file() and not script_path.is_symlink():
@@ -8295,6 +8801,7 @@ def _apply_en_vault_templates(
     agents_src = src_en_dir / "AGENTS.md"
     if agents_src.is_file() and not agents_src.is_symlink():
         atxt = agents_src.read_text(encoding="utf-8")
+        atxt = atxt.replace("**Chinese (zh-CN)**: [`../../../AGENTS.md`](../../../AGENTS.md) | ", "")
         atxt = atxt.replace("**简体中文**: [`../../../AGENTS.md`](../../../AGENTS.md) | ", "")
         atxt = atxt.replace("[`./ONBOARDING.md`](./ONBOARDING.md)", "[`./99-system/ONBOARDING.md`](./99-system/ONBOARDING.md)")
         (target_root / "AGENTS.md").write_text(atxt, encoding="utf-8")
@@ -8306,14 +8813,16 @@ def _apply_en_vault_templates(
             shutil.copy2(s_p, target_root / rel_name, follow_symlinks=False)
             copied.append(f"{rel_name} (en)")
 
-    onb_src = src_en_dir / "ONBOARDING.md"
-    if onb_src.is_file() and not onb_src.is_symlink():
-        otxt = onb_src.read_text(encoding="utf-8")
-        otxt = re.sub(r"^>\s*\*\*English\*\*\s*\|\s*\[简体中文\]\([^)]+\)\n", "", otxt, flags=re.MULTILINE)
-        dst_onb = target_root / "99-system" / "ONBOARDING.md"
-        dst_onb.parent.mkdir(parents=True, exist_ok=True)
-        dst_onb.write_text(otxt, encoding="utf-8")
-        copied.append("99-system/ONBOARDING.md (en)")
+    for sys_doc_name in ("ONBOARDING.md", "INSTALL.md"):
+        doc_src = src_en_dir / sys_doc_name
+        if doc_src.is_file() and not doc_src.is_symlink():
+            dtxt = doc_src.read_text(encoding="utf-8")
+            dtxt = re.sub(r"^>\s*\*\*English\*\*\s*\|\s*\[[^\]]+\]\([^)]+\)\n", "", dtxt, flags=re.MULTILINE)
+            dtxt = dtxt.replace("](../../../docs/", "](../docs/")
+            dst_doc = target_root / "99-system" / sys_doc_name
+            dst_doc.parent.mkdir(parents=True, exist_ok=True)
+            dst_doc.write_text(dtxt, encoding="utf-8")
+            copied.append(f"99-system/{sys_doc_name} (en)")
 
     if include_state:
         state_dir = target_root / "01-state"
@@ -8354,28 +8863,13 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
     explicit_home = bool(raw_home_arg)
     home_dir = Path(raw_home_arg or Path.home()).expanduser().resolve()
     actual_root = repo_root.resolve()
-    kkmemo_bin = _resolve_install_cli_bin(actual_root)
-    context_md = actual_root / "CONTEXT.md"
-    agents_md = actual_root / "AGENTS.md"
-    steward_md = actual_root / "00-lenses" / "steward.md"
-    install_mode = (getattr(args, "mode", None) or "interactive").strip().lower()
-    agent_name = (getattr(args, "agent", None) or "").strip()
-    tz_arg = (getattr(args, "timezone", None) or "").strip()
-    raw_lang_arg = getattr(args, "lang", None)
-
-    san_lang_arg: Optional[str] = None
-    if raw_lang_arg is not None:
-        san_lang_arg, lang_err = _sanitize_language_arg(raw_lang_arg)
-        if lang_err or not san_lang_arg:
-            print(lang_err or "[kkmemo install] Error: invalid --lang value.", file=sys.stderr)
-            return 1
+    is_probe = bool(getattr(args, "probe", False))
 
     sys_dir = actual_root / "99-system"
-    sys_dir.mkdir(parents=True, exist_ok=True)
     config_path = sys_dir / "config.json"
     cfg: Dict[str, Any] = {}
     had_owner = False
-    if config_path.exists():
+    if config_path.is_file() and not config_path.is_symlink():
         try:
             cfg = json.loads(config_path.read_text(encoding="utf-8"))
             if not isinstance(cfg, dict):
@@ -8384,10 +8878,91 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         except Exception:
             cfg = {}
 
+    if is_probe:
+        detected_clients, harvestable_clients = _detect_installed_clients(home_dir, explicit_home=explicit_home)
+        existing_owner = str(cfg.get("owner_name") or "").strip()
+        existing_github_repo = str(cfg.get("github_repo") or "").strip()
+        raw_ex_lang = str(cfg.get("language") or "").strip()
+        existing_language = raw_ex_lang if (raw_ex_lang and raw_ex_lang.lower() != "auto") else ""
+        if existing_language:
+            san_ex_p, err_ex_p = _sanitize_language_arg(existing_language)
+            inferred_lang = san_ex_p if (san_ex_p and not err_ex_p) else "en"
+            lang_source = "existing_config"
+        else:
+            inferred_lang, lang_source = _infer_preferred_language(
+                home_dir, allow_system_locale=(not explicit_home)
+            )
+        probe_out = {
+            "version": VERSION,
+            "os_platform": sys.platform,
+            "detected_clients": detected_clients,
+            "harvestable_clients": harvestable_clients,
+            "inferred_language": inferred_lang,
+            "language_source": lang_source,
+            "existing_owner": existing_owner,
+            "existing_github_repo": existing_github_repo,
+            "existing_language": existing_language,
+        }
+        print(json.dumps(probe_out, ensure_ascii=False, indent=2))
+        return 0
+
+    kkmemo_bin = _resolve_install_cli_bin(actual_root)
+    context_md = actual_root / "CONTEXT.md"
+    agents_md = actual_root / "AGENTS.md"
+    steward_md = actual_root / "00-lenses" / "steward.md"
+    install_mode = (getattr(args, "mode", None) or "interactive").strip().lower()
+    agent_name = (getattr(args, "agent", None) or "").strip()
+    tz_arg = (getattr(args, "timezone", None) or "").strip()
+    raw_lang_arg = getattr(args, "lang", None)
+    raw_clients_arg = getattr(args, "clients", None)
+    raw_harvest_arg = getattr(args, "harvest_sources", None)
+
+    san_lang_arg: Optional[str] = None
+    if raw_lang_arg is not None:
+        san_lang_arg, lang_err = _sanitize_language_arg(raw_lang_arg)
+        if lang_err or not san_lang_arg:
+            print(lang_err or "[kkmemo install] Error: invalid --lang value.", file=sys.stderr)
+            return 1
+
+    clients_mode: Optional[str] = None
+    parsed_clients: List[str] = []
+    if raw_clients_arg is not None:
+        clients_mode, parsed_clients, c_err = _parse_client_spec(
+            raw_clients_arg, allow_same=False, harvest_only=False
+        )
+        if c_err or clients_mode is None:
+            print(c_err or "[kkmemo install] Error: invalid --clients value.", file=sys.stderr)
+            return 1
+
+    harvest_mode: Optional[str] = None
+    parsed_harvest: List[str] = []
+    if raw_harvest_arg is not None:
+        harvest_mode, parsed_harvest, h_err = _parse_client_spec(
+            raw_harvest_arg, allow_same=True, harvest_only=True
+        )
+        if h_err or harvest_mode is None:
+            print(h_err or "[kkmemo install] Error: invalid --harvest-sources value.", file=sys.stderr)
+            return 1
+
+    sys_dir.mkdir(parents=True, exist_ok=True)
     user_name = getattr(args, "name", None)
     github_repo = getattr(args, "github", None)
     is_legacy_pre = _is_legacy_zh_vault(actual_root, cfg) or bool(
         github_repo and str(github_repo).endswith("/KKAI")
+    )
+    detected_clients, _ = _detect_installed_clients(home_dir, explicit_home=explicit_home)
+
+    is_interactive_tty = (
+        install_mode == "interactive"
+        and not had_owner
+        and not explicit_home
+        and not user_name
+        and not github_repo
+        and raw_clients_arg is None
+        and raw_harvest_arg is None
+        and not os.environ.get("CI")
+        and sys.stdin.isatty()
+        and sys.stdout.isatty()
     )
 
     if san_lang_arg:
@@ -8399,19 +8974,19 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
             cfg["language"] = san_ex if (san_ex and not err_ex) else "en"
         elif is_legacy_pre:
             cfg["language"] = "zh-CN"
-        elif (
-            install_mode == "interactive"
-            and not had_owner
-            and not explicit_home
-            and not user_name
-            and not github_repo
-            and not os.environ.get("CI")
-            and sys.stdin.isatty()
-            and sys.stdout.isatty()
-        ):
-            cfg["language"] = _prompt_interactive_language()
+        elif is_interactive_tty:
+            inferred_tty_lang, _ = _infer_preferred_language(home_dir, allow_system_locale=True)
+            cfg["language"] = _prompt_interactive_language(default_lang=inferred_tty_lang)
         else:
-            cfg["language"] = "en"
+            inferred_auto_lang, _ = _infer_preferred_language(
+                home_dir, allow_system_locale=(not explicit_home)
+            )
+            cfg["language"] = inferred_auto_lang
+
+    tty_selected_clients: Optional[List[str]] = None
+    tty_harvest_choice: Optional[str] = None
+    if is_interactive_tty:
+        tty_selected_clients, tty_harvest_choice = _prompt_interactive_clients_and_harvest(detected_clients)
 
     preferred_lang = str(cfg["language"])
     ui_skeleton = _ui_skeleton_from_lang(preferred_lang)
@@ -8619,39 +9194,72 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         shell_block = "\n".join(shell_lines)
         _upsert_marked_block(shell_rc, shell_block)
 
-    codex_detected = (home_dir / ".codex").exists() or (not explicit_home and bool(shutil.which("codex")))
-    claude_detected = (home_dir / ".claude").exists() or (not explicit_home and bool(shutil.which("claude")))
-    cursor_detected = (home_dir / ".cursor").exists()
-    dsh_detected = (home_dir / ".dsh").exists()
-    agy_detected = (home_dir / ".gemini" / "config").exists() or (home_dir / ".gemini" / "antigravity").exists()
+    codex_detected = "codex" in detected_clients
+    claude_detected = "claude" in detected_clients
+    cursor_detected = "cursor" in detected_clients
+    dsh_detected = "dsh" in detected_clients
+    agy_detected = "antigravity" in detected_clients
+    t3_detected = "t3" in detected_clients
+
+    saved_local_state = _load_local_state(actual_root)
+    selective_mode = False
+    selected_clients: List[str] = list(CANONICAL_CLIENTS)
+    if raw_clients_arg is not None:
+        if clients_mode == "all":
+            selective_mode = False
+            selected_clients = list(detected_clients)
+        else:
+            selective_mode = True
+            selected_clients = list(parsed_clients)
+    elif tty_selected_clients is not None:
+        selective_mode = True
+        selected_clients = list(tty_selected_clients)
+    elif not explicit_home and isinstance(saved_local_state.get("connected_clients"), list):
+        raw_reused = ",".join(str(x) for x in saved_local_state["connected_clients"]) or "none"
+        r_mode, reused_c, r_err = _parse_client_spec(raw_reused, allow_same=False, harvest_only=False)
+        if not r_err and r_mode is not None:
+            selective_mode = True
+            selected_clients = list(detected_clients) if r_mode == "all" else list(reused_c)
+
+    selected_set: Set[str] = set(selected_clients)
 
     codex_agents: Optional[Path] = None
-    if codex_detected or bool(shutil.which("codex")) or explicit_home:
+    if (not selective_mode and (codex_detected or bool(shutil.which("codex")) or explicit_home)) or (
+        selective_mode and "codex" in selected_set
+    ):
         codex_agents = home_dir / ".codex" / "AGENTS.md"
         _upsert_marked_block(
             codex_agents,
             _render_codex_hook(kkmemo_bin, context_md, agents_md, ui_skeleton=ui_skeleton, preferred_lang=preferred_lang),
         )
+    elif selective_mode:
+        _remove_marked_block(home_dir / ".codex" / "AGENTS.md")
 
     claude_md: Optional[Path] = None
-    if claude_detected or bool(shutil.which("claude")) or explicit_home:
+    if (not selective_mode and (claude_detected or bool(shutil.which("claude")) or explicit_home)) or (
+        selective_mode and "claude" in selected_set
+    ):
         claude_md = home_dir / ".claude" / "CLAUDE.md"
         _upsert_marked_block(
             claude_md,
             _render_claude_hook(kkmemo_bin, context_md, agents_md, ui_skeleton=ui_skeleton, preferred_lang=preferred_lang),
         )
+    elif selective_mode:
+        _remove_marked_block(home_dir / ".claude" / "CLAUDE.md")
 
     dsh_agents: Optional[Path] = None
-    if dsh_detected:
+    if (not selective_mode and dsh_detected) or (selective_mode and "dsh" in selected_set):
         dsh_agents = home_dir / ".dsh" / "AGENTS.md"
         _upsert_marked_block(
             dsh_agents,
             _render_dsh_hook(kkmemo_bin, context_md, agents_md, ui_skeleton=ui_skeleton, preferred_lang=preferred_lang),
         )
+    elif selective_mode:
+        _remove_marked_block(home_dir / ".dsh" / "AGENTS.md")
 
     cursor_mdc: Optional[Path] = None
     cursor_mcp: Optional[Path] = None
-    if cursor_detected:
+    if (not selective_mode and cursor_detected) or (selective_mode and "cursor" in selected_set):
         (home_dir / ".cursor" / "rules" / "kkai-memory.mdc").unlink(missing_ok=True)
         cursor_mdc = home_dir / ".cursor" / "rules" / "kkmemo.mdc"
         cursor_mdc.parent.mkdir(parents=True, exist_ok=True)
@@ -8661,6 +9269,8 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         )
         cursor_mcp = home_dir / ".cursor" / "mcp.json"
         _merge_cursor_mcp_config(cursor_mcp, kkmemo_bin, repo_root=actual_root)
+    elif selective_mode:
+        _unwire_cursor_client(home_dir)
 
     def _write_agy_plugin_bundle(target_plugin_dir: Path) -> None:
         (target_plugin_dir / "rules").mkdir(parents=True, exist_ok=True)
@@ -8750,62 +9360,113 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         host_cfg_path.write_text(json.dumps(host_cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     agy_plugin_dir: Optional[Path] = None
-    if agy_detected:
+    if (not selective_mode and agy_detected) or (selective_mode and "antigravity" in selected_set):
         agy_plugin_dir = home_dir / ".gemini" / "config" / "plugins" / "kkmemo"
         _write_agy_plugin_bundle(agy_plugin_dir)
+    elif selective_mode:
+        _unwire_agy_plugin_bundle(home_dir / ".gemini" / "config" / "plugins" / "kkmemo")
 
-    t3_detected = (home_dir / ".t3").exists()
     t3_plugin_count = 0
     t3_agy_root = home_dir / ".t3" / "userdata" / "providers" / "antigravity"
-    if t3_agy_root.exists():
-        for prov_inst in sorted(t3_agy_root.iterdir()):
-            if prov_inst.is_dir() and not prov_inst.is_symlink():
-                _write_agy_plugin_bundle(prov_inst / "config" / "plugins" / "kkmemo")
-                t3_plugin_count += 1
+    t3_wired = False
+    if (not selective_mode) or ("t3" in selected_set):
+        if t3_agy_root.exists():
+            for prov_inst in sorted(t3_agy_root.iterdir()):
+                if prov_inst.is_dir() and not prov_inst.is_symlink():
+                    _write_agy_plugin_bundle(prov_inst / "config" / "plugins" / "kkmemo")
+                    t3_plugin_count += 1
+        t3_wired = t3_detected if (not selective_mode) else True
+    else:
+        if t3_agy_root.exists():
+            for prov_inst in sorted(t3_agy_root.iterdir()):
+                if prov_inst.is_dir() and not prov_inst.is_symlink():
+                    _unwire_agy_plugin_bundle(prov_inst / "config" / "plugins" / "kkmemo")
 
-    detected_labels: List[str] = []
-    if codex_detected:
-        detected_labels.append("Codex CLI")
-    if claude_detected:
-        detected_labels.append("Claude Code")
-    if cursor_detected:
-        detected_labels.append("Cursor")
-    if agy_detected:
-        detected_labels.append("Antigravity")
-    if t3_detected:
-        detected_labels.append("T3 Code")
-    if dsh_detected:
-        detected_labels.append("DeepSeek Harness")
+    local_state_updates: Dict[str, Any] = {}
+    if raw_clients_arg is not None or tty_selected_clients is not None:
+        eff_conn_list = list(detected_clients) if (raw_clients_arg is not None and clients_mode == "all") else list(selected_clients)
+        local_state_updates["connected_clients"] = eff_conn_list
+    else:
+        eff_conn_list = list(selected_clients) if selective_mode else list(detected_clients)
+
+    if raw_harvest_arg is not None:
+        if harvest_mode == "none":
+            local_state_updates["harvest_sources"] = []
+        elif harvest_mode == "all":
+            local_state_updates["harvest_sources"] = list(HARVESTABLE_CLIENTS)
+        elif harvest_mode == "same":
+            local_state_updates["harvest_sources"] = [c for c in eff_conn_list if c in HARVESTABLE_CLIENTS]
+        else:
+            local_state_updates["harvest_sources"] = list(parsed_harvest)
+    elif raw_clients_arg is not None:
+        if clients_mode == "all":
+            local_state_updates["harvest_sources"] = list(HARVESTABLE_CLIENTS)
+        else:
+            local_state_updates["harvest_sources"] = [c for c in eff_conn_list if c in HARVESTABLE_CLIENTS]
+    elif tty_harvest_choice is not None:
+        if tty_harvest_choice == "skip":
+            local_state_updates["harvest_sources"] = []
+        else:
+            local_state_updates["harvest_sources"] = [c for c in eff_conn_list if c in HARVESTABLE_CLIENTS]
+
+    if local_state_updates:
+        _save_local_state_updates(actual_root, local_state_updates)
+
+    active_client_flags: Dict[str, bool] = (
+        {
+            "codex": bool(codex_agents),
+            "claude": bool(claude_md),
+            "cursor": bool(cursor_mdc),
+            "antigravity": bool(agy_plugin_dir),
+            "t3": t3_wired,
+            "dsh": bool(dsh_agents),
+        }
+        if selective_mode
+        else {
+            "codex": codex_detected,
+            "claude": claude_detected,
+            "cursor": cursor_detected,
+            "antigravity": agy_detected,
+            "t3": t3_detected,
+            "dsh": dsh_detected,
+        }
+    )
+
+    detected_labels = [label for cid, label in CLIENT_DISPLAY_ORDER if active_client_flags.get(cid)]
     detected_summary = (
         " / ".join(detected_labels)
         if detected_labels
         else (
-            "Terminal CLI (re-run ./kkmemo install after installing desktop AI clients)"
+            "Terminal CLI (re-run ./kkmemo install after installing local AI coding agents)"
             if is_en
-            else "终端 CLI（安装桌面 AI 后重跑 ./kkmemo install 自动打通）"
+            else "终端 CLI（安装本地 Agent 后重跑 ./kkmemo install 自动打通）"
         )
     )
 
-    # Auto-register ONLY genuinely existing local agents into `Connected Agents` entity roster
-    if (cfg.get("owner_name") or user_name or github_repo) and not explicit_home:
+    # Auto-register connected local agents into `Connected Agents` entity roster (and prune unwired slots)
+    if ((cfg.get("owner_name") or user_name or github_repo) and not explicit_home) or (
+        raw_clients_arg is not None
+    ) or is_interactive_tty:
         cfg["auto_harvest_on_sync"] = True
         config_path.parent.mkdir(parents=True, exist_ok=True)
         config_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         host_slug = _get_local_host_slug()
 
+        slot_defs: Tuple[Tuple[str, str, str], ...] = (
+            ("codex", "codex", "~/.codex/AGENTS.md (Stateless-CLI Hook)"),
+            ("claude", "claude-code", "~/.claude/CLAUDE.md (Single-Scribe Hook)"),
+            ("cursor", "cursor", "~/.cursor/rules/kkmemo.mdc + mcp.json (Rule + MCP)"),
+            ("dsh", "deepseek-harness", "~/.dsh/AGENTS.md (Multi-Bot Single-Scribe)"),
+            ("antigravity", "antigravity", "~/.gemini/config/plugins/kkmemo (Plugin + MCP)"),
+            ("t3", "t3-code", "~/.t3/userdata/providers (Plugin + Auto-Harvest)"),
+        )
         auto_slots: List[str] = []
-        if codex_detected:
-            auto_slots.append(f"{host_slug}::codex=~/.codex/AGENTS.md (Stateless-CLI Hook)")
-        if claude_detected:
-            auto_slots.append(f"{host_slug}::claude-code=~/.claude/CLAUDE.md (Single-Scribe Hook)")
-        if cursor_detected:
-            auto_slots.append(f"{host_slug}::cursor=~/.cursor/rules/kkmemo.mdc + mcp.json (Rule + MCP)")
-        if dsh_detected:
-            auto_slots.append(f"{host_slug}::deepseek-harness=~/.dsh/AGENTS.md (Multi-Bot Single-Scribe)")
-        if agy_plugin_dir:
-            auto_slots.append(f"{host_slug}::antigravity=~/.gemini/config/plugins/kkmemo (Plugin + MCP)")
-        if t3_detected:
-            auto_slots.append(f"{host_slug}::t3-code=~/.t3/userdata/providers (Plugin + Auto-Harvest)")
+        stale_slots: List[str] = []
+        for cid, slot_suffix, slot_desc in slot_defs:
+            if active_client_flags.get(cid):
+                auto_slots.append(f"{host_slug}::{slot_suffix}={slot_desc}")
+            elif selective_mode:
+                stale_slots.append(f"{host_slug}::{slot_suffix}")
 
         if auto_slots:
             roster_content = (
@@ -8824,7 +9485,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
                 file=None,
                 scope="general",
                 slot=auto_slots,
-                del_slot=[],
+                del_slot=stale_slots,
                 confirmed_by_user=True,
                 done=False,
                 untrusted=False,
@@ -8832,6 +9493,49 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
                 now=None,
             )
             cmd_remember(roster_ns, actual_root)
+        elif stale_slots:
+            ent_file = actual_root / "01-state" / "entities.md"
+            if ent_file.is_file() and "Connected Agents" in ent_file.read_text(encoding="utf-8", errors="ignore"):
+                cmd_slot(
+                    argparse.Namespace(
+                        target="connected-agents",
+                        set_slot=[],
+                        del_slot=stale_slots,
+                        type="entity",
+                        scope="general",
+                        source="kkmemo-install",
+                        now=None,
+                    ),
+                    actual_root,
+                )
+
+    if tty_harvest_choice in ("14d", "all"):
+        tty_srcs = local_state_updates.get("harvest_sources") or []
+        if tty_srcs:
+            cmd_harvest(
+                argparse.Namespace(
+                    codex=False,
+                    dsh=False,
+                    claude=False,
+                    antigravity=False,
+                    t3=False,
+                    all_local=False,
+                    sources=",".join(tty_srcs),
+                    all_time=(tty_harvest_choice == "all"),
+                    chatgpt=None,
+                    codex_dir=None,
+                    dsh_dir=None,
+                    claude_dir=None,
+                    antigravity_dir=None,
+                    t3_dir=None,
+                    home_dir=str(home_dir),
+                    since_days=14,
+                    dry_run=False,
+                    quiet=False,
+                    skip_recompile=True,
+                ),
+                actual_root,
+            )
 
     idx_data = build_catalog_and_stats(actual_root)
     compile_hot_context(actual_root, idx_data)
@@ -8856,7 +9560,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         print(f"  DeepSeek Hook    : {dsh_agents}")
     if agy_plugin_dir:
         print(f"  Antigravity Plug : {agy_plugin_dir} (rules/AGENTS.md + MCP)")
-    if t3_detected:
+    if t3_wired and t3_detected:
         print(f"  T3 Code          : {home_dir / '.t3' / 'userdata'} ({t3_plugin_count} ACP plugin bundle(s) + Auto-Harvest)")
     if hook_path:
         print(f"  Git Pre-Commit   : {hook_path} (Zero-Secret Guardrail)")
@@ -8865,8 +9569,9 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
     eff_repo_val = str(cfg.get("github_repo") or github_repo or "").strip()
     if is_en:
         print("  💡 Next Steps & Optional Features (see 99-system/ONBOARDING.md):")
-        print("     - Import Local AI Chats : ./kkmemo harvest --all-local --since-days 365")
+        print("     - Import Local AI Chats : ./kkmemo harvest --all-local --since-days 365 (or --sources <csv> --all-time)")
         print("     - Import ChatGPT Export : ./kkmemo harvest --chatgpt <export.zip>")
+        print("     - Selective Client Wire : ./kkmemo install --clients <claude,codex,cursor,antigravity,t3,dsh|none>")
         print("     - 24/7 Autonomous Agent : ./kkmemo install --mode autonomous --agent <name>")
         print("     - Repo Post-Commit Hook : kkmemo-hook-repo /path/to/project")
         repo_url_hint = (
@@ -8876,18 +9581,19 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         )
         print("------------------------------------------------------------")
         print("[AI Assistant Relay Guide — summarize these 3 points concisely for the user]:")
-        print(f"  1. Ready: Private memory vault deployed at {actual_root}{repo_url_hint} and connected to local clients ({detected_summary}).")
+        print(f"  1. Ready: Private memory vault deployed at {actual_root}{repo_url_hint} and connected to local AI coding agents ({detected_summary}).")
         print("  2. First-Time Memory Import (start with existing context — pick any that apply):")
-        print("     - 1) Local desktop AI chats: run ./kkmemo harvest --all-local --since-days 365 to auto-import past sessions;")
-        print('     - 2) Previous web AI memory (ChatGPT / Claude): say "Help me export memory from my old AI" to get the copy-paste extraction prompt;')
+        print("     - 1) Local AI coding agent chats: run ./kkmemo harvest --all-local --since-days 365 (or --sources <csv> --all-time) to auto-import past sessions;")
+        print('     - 2) Previous Chat AI memory (ChatGPT / Claude): say "Help me export memory from my old AI" to get the copy-paste extraction prompt;')
         print("     - 3) Official ChatGPT archive: run ./kkmemo harvest --chatgpt <export.zip> to import your full history.")
-        print("  3. Everyday Natural Usage (intent examples, NOT fixed commands — speak naturally in your own words):")
+        print("  3. Everyday Natural Usage & Chat AI App Bridges (intent examples, NOT fixed commands — speak naturally in your own words):")
         print("     - Work normally; confirmed decisions and parameter changes are saved automatically in-turn;")
-        print('     - Ask naturally whenever needed — e.g., "Remember this: ...", "Read my memory and pick up where we left off", "Search past memory about ...", or "Review inbox" (for 24/7 bots or web/mobile bridges, see README.md or 99-system/ONBOARDING.md).')
+        print('     - Ask naturally whenever needed — e.g., "Remember this: ...", "Read my memory and pick up where we left off", "Search past memory about ...", or "Review inbox" (to connect Chat AI apps via GitHub Connector or Notion bridge, or set up 24/7 bots, see README.md or 99-system/ONBOARDING.md).')
     else:
         print("  💡 下一步与可选功能（详见 99-system/ONBOARDING.md）:")
-        print("     - 导入本机客户端历史对话 : ./kkmemo harvest --all-local --since-days 365")
+        print("     - 导入本机客户端历史对话 : ./kkmemo harvest --all-local --since-days 365（或 --sources <csv> --all-time）")
         print("     - 导入 ChatGPT 官方导出包: ./kkmemo harvest --chatgpt <export.zip>")
+        print("     - 按需勾选本机接入工具   : ./kkmemo install --clients <claude,codex,cursor,antigravity,t3,dsh|none>")
         print("     - 接入常驻管家型 Agent   : ./kkmemo install --mode autonomous --agent <name>")
         print("     - 绑定代码仓提交自动记录 : kkmemo-hook-repo /path/to/project")
         repo_url_hint = (
@@ -8897,14 +9603,14 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         )
         print("------------------------------------------------------------")
         print("[AI 助手汇报指引 — 请用简明自然的语言向用户说明以下 3 点，勿堆砌命令行参数]:")
-        print(f"  1. 已就绪状态：私有记忆库已部署在 {actual_root}{repo_url_hint}，并自动接入本机已安装的客户端（{detected_summary}）。")
+        print(f"  1. 已就绪状态：私有记忆库已部署在 {actual_root}{repo_url_hint}，并接入本机本地 Agent（{detected_summary}）。")
         print("  2. 首次导入既有记忆（三种方式按需任选，不必从空白库起步）：")
-        print("     - ① 自动导入本机桌面端历史对话：运行 ./kkmemo harvest --all-local --since-days 365 扫描归档本机客户端过往会话；")
-        print("     - ② 提炼旧网页端 AI 记忆（如 ChatGPT / Claude）：直接说「帮我导出旧 AI 的记忆」获取复制即用的提取提示词；")
+        print("     - ① 自动导入本机本地 Agent 历史对话：运行 ./kkmemo harvest --all-local --since-days 365（或 --sources <csv> --all-time）扫描归档过往会话；")
+        print("     - ② 提炼旧对话型 AI 记忆（如 ChatGPT / Claude）：直接说「帮我导出旧 AI 的记忆」获取复制即用的提取提示词；")
         print("     - ③ 导入 ChatGPT 官方数据导出包：运行 ./kkmemo harvest --chatgpt <export.zip> 完整归档历史对话。")
-        print("  3. 日常自然对话（以下说法仅为自然意图示例，并非固定口令，按平时习惯怎么自然怎么说即可）：")
+        print("  3. 日常自然对话与对话型 AI 桥接（以下说法仅为自然意图示例，并非固定口令，按平时习惯怎么自然怎么说即可）：")
         print("     - 平时正常聊天、写代码或修改配置即可，关键变更与确认结论会自动记录；")
-        print("     - 想主动记录、跨工具续接、查历史或整理规则时，随口表达意图即可——例如「你记住：……」「读下记忆，接着上次做」「查一下之前关于……的记忆」「盘点收件箱」（接入 OpenClaw 等常驻 Agent 或网页/移动端桥接见 README.md 或 99-system/ONBOARDING.md）。")
+        print("     - 想主动记录、跨工具续接、查历史或整理规则时，随口表达意图即可——例如「你记住：……」「读下记忆，接着上次做」「查一下之前关于……的记忆」「盘点收件箱」（接入对话型 AI 的 GitHub 连接器 / Notion 桥接或常驻 Agent 见 README.md 或 99-system/ONBOARDING.md）。")
     print("============================================================")
     return 0
 
@@ -8944,6 +9650,7 @@ def cmd_upgrade_engine(args: argparse.Namespace, repo_root: Path) -> int:
             "kkmemo",
             "kkmemo.cmd",
             "99-system/ONBOARDING.md",
+            "99-system/INSTALL.md",
             "AGENTS.md",
             "CLAUDE.md",
             ".cursorrules",
@@ -9922,25 +10629,61 @@ def _maybe_auto_harvest_local(repo_root: Path, home_override: Optional[str] = No
         return 0
     if not cfg.get("auto_harvest_on_sync"):
         return 0
-    h_ns = argparse.Namespace(
-        codex=False,
-        dsh=False,
-        claude=False,
-        antigravity=False,
-        t3=False,
-        all_local=True,
-        chatgpt=None,
-        codex_dir=None,
-        dsh_dir=None,
-        claude_dir=None,
-        antigravity_dir=None,
-        t3_dir=None,
-        home_dir=home_override,
-        since_days=14,
-        dry_run=False,
-        quiet=True,
-        skip_recompile=True,
-    )
+
+    local_state = _load_local_state(repo_root)
+    hs_raw = local_state.get("harvest_sources")
+    if isinstance(hs_raw, list):
+        if len(hs_raw) == 0:
+            return 0
+        _, hs_parsed, hs_err = _parse_client_spec(
+            ",".join(str(x) for x in hs_raw), allow_same=False, harvest_only=True
+        )
+        if hs_err or not hs_parsed:
+            return 0
+        hs_set = set(hs_parsed)
+        h_ns = argparse.Namespace(
+            codex=("codex" in hs_set),
+            dsh=("dsh" in hs_set),
+            claude=("claude" in hs_set),
+            antigravity=("antigravity" in hs_set),
+            t3=("t3" in hs_set),
+            all_local=False,
+            sources=None,
+            all_time=False,
+            chatgpt=None,
+            codex_dir=None,
+            dsh_dir=None,
+            claude_dir=None,
+            antigravity_dir=None,
+            t3_dir=None,
+            home_dir=home_override,
+            since_days=14,
+            dry_run=False,
+            quiet=True,
+            skip_recompile=True,
+        )
+    else:
+        h_ns = argparse.Namespace(
+            codex=False,
+            dsh=False,
+            claude=False,
+            antigravity=False,
+            t3=False,
+            all_local=True,
+            sources=None,
+            all_time=False,
+            chatgpt=None,
+            codex_dir=None,
+            dsh_dir=None,
+            claude_dir=None,
+            antigravity_dir=None,
+            t3_dir=None,
+            home_dir=home_override,
+            since_days=14,
+            dry_run=False,
+            quiet=True,
+            skip_recompile=True,
+        )
     cmd_harvest(h_ns, repo_root)
     return int(getattr(h_ns, "_harvested_count", 0))
 
@@ -11067,6 +11810,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_harv.add_argument("--antigravity", action="store_true", help="Scan ~/.gemini/antigravity/brain")
     p_harv.add_argument("--t3", action="store_true", help="Scan ~/.t3/userdata/providers")
     p_harv.add_argument("--all-local", action="store_true", help="Scan all local CLI/IDE/T3 session directories")
+    p_harv.add_argument(
+        "--sources",
+        default=None,
+        help="Comma-separated local sources to scan (claude,codex,antigravity,t3,dsh,all,none)",
+    )
+    p_harv.add_argument(
+        "--all-time",
+        action="store_true",
+        help="Import all historical local sessions regardless of age",
+    )
     p_harv.add_argument("--chatgpt", default=None, help="Path to OpenAI ChatGPT export .zip or conversations.json")
     p_harv.add_argument("--codex-dir", default=None, help="Custom codex sessions directory override")
     p_harv.add_argument("--dsh-dir", default=None, help="Custom dsh sessions directory override")
@@ -11092,6 +11845,21 @@ def build_parser() -> argparse.ArgumentParser:
         p_inst.add_argument("--home-dir", default=None)
         p_inst.add_argument("--mode", choices=["interactive", "autonomous"], default="interactive")
         p_inst.add_argument("--agent", default=None, help="Agent name when --mode autonomous")
+        p_inst.add_argument(
+            "--probe",
+            action="store_true",
+            help="Read-only JSON environment & language probe (modifies zero files)",
+        )
+        p_inst.add_argument(
+            "--clients",
+            default=None,
+            help="Selective local client wiring: <csv|all|none> (claude,codex,cursor,antigravity,t3,dsh)",
+        )
+        p_inst.add_argument(
+            "--harvest-sources",
+            default=None,
+            help="Per-machine auto-harvest sources on sync: <csv|same|all|none>",
+        )
 
     p_hook = sub.add_parser("hook-repo", help="Install lightweight post-commit passive pulse hook in a code repo")
     p_hook.add_argument("target_repo", help="Path to git code repository")
@@ -11186,7 +11954,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         "sync", "pull", "undo", "handoff", "log-session", "harvest",
         "install", "init", "hook-repo", "upgrade-engine",
     }
-    if args.command in mutating_cmds or (args.command == "redact" and getattr(args, "in_place", False)):
+    is_readonly_probe = args.command in ("install", "init") and bool(getattr(args, "probe", False))
+    if not is_readonly_probe and (
+        args.command in mutating_cmds or (args.command == "redact" and getattr(args, "in_place", False))
+    ):
         return int(_with_repo_lock(repo_root, lambda: _dispatch_command(args, repo_root)))
     return _dispatch_command(args, repo_root)
 

@@ -1,34 +1,36 @@
-# Web Bridges & Autonomous Agent Coordination
+# Chat AI App Bridges & Autonomous Agent Coordination
 
 **English** | [简体中文](./zh-CN/04-web-and-agents.md)
 
 ← Back to Overview: [README.md](../README.md) · Related Guides: [Multi-Device Sync & Session Harvesting](./03-sync-and-harvest.md) · [Engine Upgrades, CLI Reference & Extension APIs](./05-upgrade-and-dev.md)
 
-This guide covers the two cloud integration paths for web and mobile chat clients (such as `ChatGPT` and `Claude` on web and mobile) that lack local terminal access, along with lightweight sparse-checkout setup, dual-track memory, and coordination rules for optional 24/7 autonomous agents (such as `OpenClaw` and `Muse`). Ready-to-paste `Custom Instructions` templates live in [`99-system/templates/en/ONBOARDING.md`](../99-system/templates/en/ONBOARDING.md) (installed at `99-system/ONBOARDING.md` in English vaults).
+While local AI coding agents (CLI & desktop tools such as `Claude Code`, `Codex`, or `Cursor`) run `./kkmemo` directly on your computer, **Chat AI apps** (web, mobile & desktop chat apps such as `ChatGPT` or `Claude`) do not execute local terminal commands. This guide covers the two cloud integration paths for Chat AI apps—**Path A (Official GitHub Connector + Custom Instructions, recommended)** and **Path B (Two-Way Online Notebook Bridge via Notion)**—along with lightweight sparse-checkout setup, dual-track memory, and coordination rules for optional 24/7 autonomous agents (such as `OpenClaw` and `Muse`). Ready-to-paste `Custom Instructions` templates live in [`99-system/templates/en/ONBOARDING.md`](../99-system/templates/en/ONBOARDING.md) (installed at `99-system/ONBOARDING.md` in English vaults).
 
 ---
 
-## 1. Dual Web & Mobile Integration Paths
+## 1. Connecting Chat AI Apps (Web, Mobile & Desktop Chat Apps)
 
-Web and mobile chat apps cannot run `./kkmemo` locally. `kkMemo` provides two cloud options:
+Because Chat AI apps across browsers, phones, and desktop chat clients cannot run `./kkmemo` locally, `kkMemo` provides a primary path and a universal fallback bridge:
 
-| Dimension | Path 1: Direct GitHub Connector (`connector` mode) | Path 2: Bidirectional Notion Bridge |
+| Dimension | Path A: Official GitHub Connector + Custom Instructions (Recommended) | Path B: Two-Way Online Notebook Bridge via Notion |
 | :--- | :--- | :--- |
-| **Target Environments** | `Claude` web/mobile, enterprise plans, or any client whose GitHub connector supports private repositories | Any web/mobile client with a Notion connector (including consumer `ChatGPT`, which restricts private GitHub repo reads) |
+| **When to Choose** | **Primary choice** whenever your Chat AI app (`Claude`, enterprise `ChatGPT`, etc.) offers a working GitHub connector with private repo access | **Fallback choice** when a GitHub connector is unavailable, restricts private Markdown repos (common on consumer `ChatGPT`), or feels sluggish |
 | **Least-Privilege Scope** | Authorize `Only select repositories` in GitHub, selecting solely your private `kkMemo` repository | Authorize only the top-level `kkMemo Exchange` page under Notion `Connections` |
-| **Read Entrypoint** | Reads `00-lenses/advisor.md` (`<= 180`-line compiled web/mobile summary view) and `AGENTS.md` (root collaboration rules) | Reads the `kkMemo Advisor Panorama` child page in Notion (a body mirror of `advisor.md`) |
-| **Write-Back & Recompilation** | Commits incremental edits to `01-state/` (active profile & project state) or `02-playbooks/` (reusable task handbooks), or opens a prefixed GitHub Issue; GitHub Actions scrubs secrets and recompiles views | Appends dated notes to the `kkMemo Inbox` child page; synced bidirectionally on demand from a desktop client or daily by an optional steward bot |
+| **Read Entrypoint** | Reads `00-lenses/advisor.md` (`<= 180`-line compiled summary view for Chat AI apps) and `AGENTS.md` (root collaboration rules) | Reads the `kkMemo Advisor Panorama` child page in Notion (a body mirror of `advisor.md`) |
+| **Write-Back & Recompilation** | Commits incremental edits to `01-state/` (active profile & project state) or `02-playbooks/` (reusable task handbooks), or opens a prefixed GitHub Issue; GitHub Actions scrubs secrets and recompiles views | Appends dated notes to the `kkMemo Inbox` child page; synced two ways on demand from a local agent (`Claude Code`, `Codex`, `Cursor`) or daily by an optional steward bot |
 
-### 1.1 Path 1: Direct GitHub Connector & Issue Triggers
+### 1.1 Path A: Official GitHub Connector & Issue Triggers (Recommended Primary Path)
 
-1. **On-Demand Tiered Reads & Graceful Mobile Fallback**:
-   - When the GitHub connector is active and your prompt touches personal projects, preferences, or prior context, the AI reads `00-lenses/advisor.md` once per session (falling back to the global startup summary `CONTEXT.md` on a brand-new vault). It reads domain-specific views (`00-lenses/<scope>.md`, such as `dev.md`) only when drilling into a single domain, and never scans `03-episodes/**` (archived raw chat transcripts).
-   - In mobile chat modes where the GitHub plugin is unavailable, the AI falls back to its built-in memory instead of interrupting the chat with connection errors.
+Whenever your Chat AI app supports connecting to private GitHub repositories, pairing its **official GitHub connector** with the generated **`Custom Instructions`** snippet (printed automatically at the end of setup and available in `99-system/ONBOARDING.md`) gives zero-middleman access across web, mobile, and desktop chat apps:
+
+1. **On-Demand Tiered Reads & Graceful Offline Fallback**:
+   - When the GitHub connector is active and your prompt touches personal projects, preferences, or prior context, the Chat AI app reads `00-lenses/advisor.md` once per session (falling back to the global startup summary `CONTEXT.md` on a brand-new vault). It reads domain-specific views (`00-lenses/<scope>.md`, such as `dev.md`) only when drilling into a single domain, and never scans `03-episodes/**` (archived raw chat transcripts).
+   - In chat modes where the GitHub connector is toggled off or unavailable on mobile, the app falls back cleanly to its built-in memory instead of interrupting your conversation with connection errors.
 2. **Incremental Source Commits & Cloud Auto-Compilation**:
-   - When write access is enabled, web clients edit only `01-state/` (reading the target file in full first so parameter tables and notes written by other tools stay intact) or add new handbooks under `02-playbooks/<slug>.md`. They never hand-edit generated files (`CONTEXT.md`, `00-lenses/**`) or engine internals (`99-system/**`).
+   - When write access is enabled, Chat AI apps edit only `01-state/` (reading the target file in full first so parameter tables and notes written by other tools stay intact) or add new handbooks under `02-playbooks/<slug>.md`. They never hand-edit generated files (`CONTEXT.md`, `00-lenses/**`) or engine internals (`99-system/**`).
    - Any push to source folders without `[kkmemo-sync]` in the commit message triggers [`.github/workflows/kkmemo-auto-compile.yml`](../.github/workflows/kkmemo-auto-compile.yml), which runs cloud secret scrubbing, executes `consolidate` lifecycle cleanup, and recompiles all views.
 3. **Asynchronous GitHub Issue Triggers**:
-   - When editing Markdown tables via a web connector is inconvenient or only Issue creation is permitted, the repository owner can open a prefixed Issue in the private `kkMemo` repository. The workflow verifies `repository.private == true` and `issue.user.login == repository_owner`, ingests the entry, recompiles all views, and closes the Issue automatically:
+   - When editing Markdown tables through a chat connector is inconvenient or only Issue creation is permitted, the repository owner can open a prefixed Issue in the private `kkMemo` repository. The workflow verifies `repository.private == true` and `issue.user.login == repository_owner`, ingests the entry, recompiles all views, and closes the Issue automatically:
 
 | Issue Title Prefix | Issue `Body` | Equivalent Cloud Action |
 | :--- | :--- | :--- |
@@ -38,23 +40,26 @@ Web and mobile chat apps cannot run `./kkmemo` locally. `kkMemo` provides two cl
 | `[SESSION:<source>] <session title>` | Session summary or key transcript excerpt | `./kkmemo log-session --source=<source> --title=<session title> ...` |
 
 > [!TIP]
-> Consumer `ChatGPT`'s built-in GitHub connector restricts reads on private Markdown repositories and often returns empty results. If that happens, use the Notion bridge below for reliable web and mobile read/write access.
+> **Why Path B exists**: On consumer `ChatGPT` plans, the built-in GitHub connector restricts reads on private Markdown repositories and frequently returns empty results, while several other Chat AI apps do not offer a GitHub connector at all. Switching to the two-way online notebook bridge below solves this cleanly across browser, mobile, and desktop chat apps.
 
-### 1.2 Path 2: Bidirectional Notion Bridge (On-Demand Desktop Sync or Scheduled Steward Sync)
+### 1.2 Path B: Two-Way Online Notebook Bridge via Notion
 
-Create a top-level Notion page named **`kkMemo Exchange`**, share only that page with your web/mobile AI under Notion `Connections`, and create two child pages inside it:
+Create a top-level Notion page named **`kkMemo Exchange`**, share only that page with your Chat AI app under Notion `Connections`, and create two child pages inside it:
 
-- **`kkMemo Advisor Panorama` (Read-Only Mirror)**: holds the body of `00-lenses/advisor.md` (with YAML frontmatter stripped) for single-read startup context on web and mobile;
-- **`kkMemo Inbox` (Append-Only Buffer)**: holds a `## Pending Items` section at the bottom where web and mobile chats append dated decisions, preference updates, or tasks (never overwriting earlier items, never editing `kkMemo Advisor Panorama`, and never storing passwords or API keys).
+- **`kkMemo Advisor Panorama` (Read-Only Mirror)**: holds the body of `00-lenses/advisor.md` (with YAML frontmatter stripped) for single-read startup context across web, mobile, and desktop chat apps;
+- **`kkMemo Inbox` (Append-Only Buffer)**: holds a `## Pending Items` section at the bottom where Chat AI apps append dated decisions, preference updates, or tasks (never overwriting earlier items, never editing `kkMemo Advisor Panorama`, and never storing passwords or API keys).
 
-Bidirectional sync works **with or without a 24/7 server**:
+Two-way sync works **with or without a 24/7 server**:
 
-1. **Option A: On-Demand Desktop Sync (No 24/7 Bot Required)**
-   - Enable the official Notion MCP (Model Context Protocol) server in a desktop client such as `Cursor` or `Claude Code`;
-   - Whenever you want to pull in mobile notes, tell your desktop AI: **"Sync Notion Exchange"** (or ask naturally in your own words). The desktop AI reads new items from `kkMemo Inbox`, saves them into your local vault via `remember` or `inbox add`, recompiles views, refreshes `kkMemo Advisor Panorama` with the latest `00-lenses/advisor.md` body, and runs `./kkmemo sync --push`.
-2. **Option B: Automated Daily Sync (With an Optional 24/7 Steward Bot)**
+1. **Option 1: On-Demand Local Agent Sync (No 24/7 Bot Required)**
+   - Enable the official Notion MCP (Model Context Protocol) server in a local AI coding agent such as `Claude Code`, `Codex`, or `Cursor`;
+   - Whenever you want to pull in notes from your Chat AI apps, tell your local agent: **"Sync Notion Exchange"** (or ask naturally in your own words). Your local agent reads new items from `kkMemo Inbox`, saves them into your vault via `remember` or `inbox add`, recompiles views, refreshes `kkMemo Advisor Panorama` with the latest `00-lenses/advisor.md` body, and runs `./kkmemo sync --push`.
+2. **Option 2: Automated Daily Sync (With an Optional 24/7 Steward Bot)**
    - The steward bot claims an exclusive timer lock via `./kkmemo automation set --id notion-kkmemo-daily-bridge --runner <steward> --status running`;
    - Once a day, it ingests new `kkMemo Inbox` items and updates the `kkMemo Advisor Panorama` child page in place only when `00-lenses/advisor.md` has changed (never overwriting the parent `kkMemo Exchange` page so child page IDs stay stable, and performing zero writes or pushes when nothing changed).
+
+> [!NOTE]
+> **Using Other Online Notebooks**: While Notion is documented above as a turnkey setup, **any online notebook or cloud doc service with API/connector access in your Chat AI app and MCP/CLI access on your computer** (such as Feishu/Lark Docs, Yuque, or cloud-synced Markdown notebooks) follows the exact same two-page bridge pattern: one read-only mirror of `00-lenses/advisor.md` plus one append-only inbox page synced by your local agent or steward bot.
 
 ---
 
@@ -82,7 +87,7 @@ git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system
 
 **Two important setup rules**:
 - **Never clone with `--depth 1`**: Excluding `03-episodes/` via `sparse-checkout` already skips downloading raw historical chat blobs (while the compiler preserves unmaterialized episode entries in the metadata index `99-system/catalog.jsonl` so search counts and summaries remain complete). Keeping the full Git commit history is required so Git can find merge bases during multi-device `git rebase` syncs.
-- **Namespace container-private slots**: Prefix container-only paths or secret aliases with `<agent>-internal:` (for example, `muse-internal:sandbox_dir=/workspace`) so your laptops do not treat container paths as local machine paths.
+- **Namespace container-private slots**: Prefix container-only paths or secret aliases with `<agent>-internal:` (for example, `muse-internal:sandbox_dir=/workspace`) so your personal computers do not treat container paths as local machine paths.
 
 ### 2.2 Dual-Track Memory & Wake-Context Routing
 
