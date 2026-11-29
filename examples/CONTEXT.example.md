@@ -9,7 +9,7 @@ generator: "./kkmemo compile"
 
 # kkMemo — Global Cognitive Kernel (Global Kernel)
 
-> **English** | [简体中文](./CONTEXT.zh-CN.example.md)
+> **English User Example** | [简体中文用户示例 (`Preferred Language: zh-CN`)](./CONTEXT.zh-CN.example.md)
 > 🟢 Interactive coding/CLI agents: read this file + [`../AGENTS.md`](../AGENTS.md) and run `./kkmemo context --cwd "$PWD"`; autonomous bots: read `00-lenses/steward.md`; web/mobile advisors (e.g. ChatGPT): read `00-lenses/advisor.md` (never scan `03-episodes/`).
 - **Live Counts**: State `7` | Playbooks `6` | Episodes `4` | Inbox `3` | Lenses `3`
 - ✈️ **Active [AWAY] / DND Window**: **Kyoto Autumn Break** (until `2026-11-24`) — autonomous agents pause non-urgent home/local nudges

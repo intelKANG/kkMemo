@@ -36,22 +36,55 @@ import redact  # noqa: E402
 
 
 def _init_v5_blank_repo(root: Path) -> None:
+    oss_root = Path(__file__).resolve().parents[3]
     for d in ("00-lenses", "01-state/projects", "02-playbooks", "03-episodes", "04-inbox", "99-system"):
         (root / d).mkdir(parents=True, exist_ok=True)
     (root / ".gitignore").write_text(
         "99-system/.kkmemo_fts.db\n99-system/.kkmemo_fts.db-*\n99-system/.kkmemo_fts.db.tmp.*\n99-system/.ingest_state.json\n99-system/.harvest_state.json\n99-system/.kkmemo_local_state.json\n99-system/.kkmemo.lock\n",
         encoding="utf-8",
     )
+    for rel_f in ("AGENTS.md", "CLAUDE.md", ".cursorrules", "99-system/INSTALL.md", "99-system/ONBOARDING.md"):
+        src_f = oss_root / rel_f
+        if src_f.is_file():
+            dst_f = root / rel_f
+            dst_f.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src_f, dst_f)
     (root / "01-state" / "profile.md").write_text(
-        "---\nid: \"state-profile\"\nlayer: STATE\ntype: preference\ntitle: \"个人核心画像与全局协作偏好\"\nstatus: active\nlocked: true\nupdated_at: \"2026-11-19T00:00:00Z\"\n---\n\n# 个人核心画像与全局协作偏好\n\n## 1. 个人身份与长期背景\n\n- *(空白待建立：仅在核准后填入)*\n\n## 2. 全局 AI 协作偏好与长期规则\n\n- *(空白待建立：仅记录硬性偏好)*\n\n## 3. 长期目标\n\n- *(空白待建立)*\n\n## 历史演进记录 (Bi-Temporal History)\n\n| 生效起 (valid_from) | 生效止 (valid_until) | 变更说明 | 来源 Agent |\n| :--- | :--- | :--- | :--- |\n| `2026-11-19` | `present` | 初始化 | `system-init` |\n",
+        '---\nid: "state-profile"\nlayer: STATE\ntype: preference\ntitle: "Global Profile & Collaboration Preferences"\nstatus: active\nlocked: true\nupdated_at: "2026-11-19T00:00:00Z"\n---\n\n# Global Profile & Collaboration Preferences\n\n## 1. Identity & Long-Term Background\n\n- *(Empty — populated after explicit user approval)*\n\n## 2. Global Preferences & Rules\n\n- *(Empty — record durable preferences only)*\n\n## 3. Long-Term Goals\n\n- *(Empty)*\n\n## Bi-Temporal History\n\n| valid_from | valid_until | Change Summary | Source Agent |\n| :--- | :--- | :--- | :--- |\n| `2026-11-19` | `present` | Initialized | `system-init` |\n',
         encoding="utf-8",
     )
     (root / "01-state" / "entities.md").write_text(
-        "---\nid: \"state-entities\"\nlayer: STATE\ntype: entity\ntitle: \"规范化实体注册表与事实槽位\"\nstatus: active\nlocked: true\nupdated_at: \"2026-11-19T00:00:00Z\"\n---\n\n# 规范化实体注册表与事实槽位\n\n## 1. 核心实体台账\n\n- *(空白待建立：在初始化或日常使用中登记)*\n\n## 历史演进记录 (Bi-Temporal History)\n\n| 生效起 (valid_from) | 生效止 (valid_until) | 变更说明 | 来源 Agent |\n| :--- | :--- | :--- | :--- |\n| `2026-11-19` | `present` | 初始化 | `system-init` |\n",
+        '---\nid: "state-entities"\nlayer: STATE\ntype: entity\ntitle: "Canonical Entity Registry & Atomic Slots"\nstatus: active\nlocked: true\nupdated_at: "2026-11-19T00:00:00Z"\n---\n\n# Canonical Entity Registry & Atomic Slots\n\n## 1. Canonical Entity Registry\n\n- *(Empty — populated during setup or daily work)*\n\n## Bi-Temporal History\n\n| valid_from | valid_until | Change Summary | Source Agent |\n| :--- | :--- | :--- | :--- |\n| `2026-11-19` | `present` | Initialized | `system-init` |\n',
         encoding="utf-8",
     )
     (root / "01-state" / "handoff.md").write_text(
-        "---\nid: \"state-handoff-and-tasks\"\nlayer: STATE\ntype: handoff\ntitle: \"跨 Agent 动态事项交接台与活跃待办\"\nstatus: active\nupdated_at: \"2026-11-19T00:00:00Z\"\n---\n\n# 跨 Agent 动态事项交接台与活跃待办\n\n## 1. 活跃事项实时交接表 (Active Workstreams — 接手必读)\n\n| 事项 / 项目 (`focus`) | 域 (`scope`) | 最近执勤 (`last_agent`) | 更新时间 | 刚完成 (`completed`) | 下一步紧接动作 (`next_steps`) |\n| :--- | :--- | :--- | :--- | :--- | :--- |\n| *(空白待建立 — 随工作推进按事项动态生成)* | - | - | - | - | - |\n\n## 2. 跨会话活跃待办事项队列 (Active Tasks Queue)\n\n| 任务 ID | 关联事项/项目 | 优先级 | 状态 | 任务描述 |\n| :--- | :--- | :--- | :--- | :--- |\n| *(暂无活跃待办)* | - | - | - | - |\n\n## 历史演进记录 (Bi-Temporal History)\n\n| 生效起 (valid_from) | 生效止 (valid_until) | 执勤 Agent | 阶段交接摘要 |\n| :--- | :--- | :--- | :--- |\n| `2026-11-19` | `present` | `system-init` | 初始化 |\n",
+        '---\nid: "state-handoff-and-tasks"\nlayer: STATE\ntype: handoff\ntitle: "Dynamic Workstream Handoff & Active Tasks"\nstatus: active\nupdated_at: "2026-11-19T00:00:00Z"\n---\n\n# Dynamic Workstream Handoff & Active Tasks\n\n## 1. Active Workstreams\n\n| Workstream (`focus`) | Scope (`scope`) | Last Agent (`last_agent`) | Updated | Completed (`completed`) | Next Steps (`next_steps`) |\n| :--- | :--- | :--- | :--- | :--- | :--- |\n| *(Empty — populated dynamically as work progresses)* | - | - | - | - | - |\n\n## 2. Active Schedule & Tasks Queue\n\n| Task ID | Title (`title`) | Type (`kind`) | Steward (`steward`) | Expires (`expires`) | Nudge State (`nudge_state`) | Details |\n| :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n| *(No active tasks)* | - | - | - | - | - | - |\n\n## Bi-Temporal History\n\n| valid_from | valid_until | Agent | Handoff Summary |\n| :--- | :--- | :--- | :--- |\n| `2026-11-19` | `present` | `system-init` | Initialized |\n',
+        encoding="utf-8",
+    )
+    (root / "01-state" / "automations.md").write_text(
+        '---\nid: "state-automations"\nlayer: STATE\ntype: automation\ntitle: "Exclusive Automation Registry"\nstatus: active\nlocked: true\nupdated_at: "2026-11-19T00:00:00Z"\n---\n\n# Exclusive Automation Registry\n\n## 1. Registered Automations\n\n| ID (`id`) | Automation (`title`) | Schedule (`schedule`) | Host Trigger (`host_trigger`) | Active Runner (`active_runner`) | Status (`status`) | Updated | Notes (`notes`) |\n| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n| *(No registered background automations)* | - | - | - | - | - | - | - |\n\n## Bi-Temporal History\n\n| valid_from | valid_until | Change Summary | Source Agent |\n| :--- | :--- | :--- | :--- |\n| `2026-11-19` | `present` | Initialized | `system-init` |\n',
+        encoding="utf-8",
+    )
+
+
+def _init_legacy_zh_repo(root: Path) -> None:
+    """Initialize a legacy pre-v1.4 `KKAI` Chinese-skeleton state directory for backward-compat testing."""
+    for d in ("00-lenses", "01-state/projects", "02-playbooks", "03-episodes", "04-inbox", "99-system"):
+        (root / d).mkdir(parents=True, exist_ok=True)
+    (root / "01-state" / "profile.md").write_text(
+        '---\nid: "state-profile"\nlayer: STATE\ntype: preference\ntitle: "个人核心画像与全局协作偏好"\nstatus: active\nlocked: true\nupdated_at: "2026-11-19T00:00:00Z"\n---\n\n# 个人核心画像与全局协作偏好\n\n## 1. 个人身份与长期背景\n\n- *(空白待建立：仅在核准后填入)*\n\n## 2. 全局 AI 协作偏好与长期规则\n\n- *(空白待建立：仅记录硬性偏好)*\n\n## 3. 长期目标\n\n- *(空白待建立)*\n\n## 历史演进记录 (Bi-Temporal History)\n\n| 生效起 (valid_from) | 生效止 (valid_until) | 变更说明 | 来源 Agent |\n| :--- | :--- | :--- | :--- |\n| `2026-11-19` | `present` | 初始化 | `system-init` |\n',
+        encoding="utf-8",
+    )
+    (root / "01-state" / "entities.md").write_text(
+        '---\nid: "state-entities"\nlayer: STATE\ntype: entity\ntitle: "规范化实体注册表与事实槽位"\nstatus: active\nlocked: true\nupdated_at: "2026-11-19T00:00:00Z"\n---\n\n# 规范化实体注册表与事实槽位\n\n## 1. 核心实体台账\n\n- *(空白待建立：在初始化或日常使用中登记)*\n\n## 历史演进记录 (Bi-Temporal History)\n\n| 生效起 (valid_from) | 生效止 (valid_until) | 变更说明 | 来源 Agent |\n| :--- | :--- | :--- | :--- |\n| `2026-11-19` | `present` | 初始化 | `system-init` |\n',
+        encoding="utf-8",
+    )
+    (root / "01-state" / "handoff.md").write_text(
+        '---\nid: "state-handoff-and-tasks"\nlayer: STATE\ntype: handoff\ntitle: "跨 Agent 动态事项交接台与活跃待办"\nstatus: active\nupdated_at: "2026-11-19T00:00:00Z"\n---\n\n# 跨 Agent 动态事项交接台与活跃待办\n\n## 1. 活跃事项实时交接表 (Active Workstreams — 接手必读)\n\n| 事项 / 项目 (`focus`) | 域 (`scope`) | 最近执勤 (`last_agent`) | 更新时间 | 刚完成 (`completed`) | 下一步紧接动作 (`next_steps`) |\n| :--- | :--- | :--- | :--- | :--- | :--- |\n| *(空白待建立 — 随工作推进按事项动态生成)* | - | - | - | - | - |\n\n## 2. 跨会话活跃待办事项队列 (Active Tasks Queue)\n\n| 任务 ID | 关联事项/项目 | 优先级 | 状态 | 任务描述 |\n| :--- | :--- | :--- | :--- | :--- |\n| *(暂无活跃待办)* | - | - | - | - |\n\n## 历史演进记录 (Bi-Temporal History)\n\n| 生效起 (valid_from) | 生效止 (valid_until) | 执勤 Agent | 阶段交接摘要 |\n| :--- | :--- | :--- | :--- |\n| `2026-11-19` | `present` | `system-init` | 初始化 |\n',
+        encoding="utf-8",
+    )
+    (root / "01-state" / "automations.md").write_text(
+        '---\nid: "state-automations"\nlayer: STATE\ntype: automation\ntitle: "后台自动化与常驻定时任务独占注册表"\nstatus: active\nlocked: true\nupdated_at: "2026-11-19T00:00:00Z"\n---\n\n# 后台自动化与常驻定时任务独占注册表\n\n## 1. 活跃与已登记自动化任务表 (Registered Automations)\n\n| 任务 ID (`id`) | 自动化/常驻任务 (`title`) | 周期/触发 (`schedule`) | 物理触发器 (`host_trigger`) | 独占执勤 (`active_runner`) | 状态 (`status`) | 更新时间 | 备注/红线 (`notes`) |\n| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n| *(暂无注册的后台自动化任务)* | - | - | - | - | - | - | - |\n\n## 历史演进记录 (Bi-Temporal History)\n\n| 生效起 (valid_from) | 生效止 (valid_until) | 变更说明 | 来源 Agent |\n| :--- | :--- | :--- | :--- |\n| `2026-11-19` | `present` | 初始化 | `system-init` |\n',
         encoding="utf-8",
     )
 
@@ -155,7 +188,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
                 "--title", f"偏好条目-{i:02d}", "--content", f"第 {i} 条协作规范。",
             ])
         prof_txt = (self.tmp_dir / "01-state" / "profile.md").read_text(encoding="utf-8")
-        self.assertNotIn("空白待建立", prof_txt)
+        self.assertNotIn("*(Empty", prof_txt)
         self.assertLess(prof_txt.index("偏好条目-12"), prof_txt.index("偏好条目-01"))
         ctx_txt = (self.tmp_dir / "CONTEXT.md").read_text(encoding="utf-8")
         for i in range(1, 13):
@@ -179,8 +212,8 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
             "--title", "Alpha | Beta", "--done",
         ])
         ho_after = (self.tmp_dir / "01-state" / "handoff.md").read_text(encoding="utf-8")
-        self.assertNotIn("Alpha \\| Beta", ho_after.split("## 历史演进记录")[0])
-        self.assertIn("Gamma Task", ho_after.split("## 历史演进记录")[0])
+        self.assertNotIn("Alpha \\| Beta", ho_after.split("## Bi-Temporal History")[0])
+        self.assertIn("Gamma Task", ho_after.split("## Bi-Temporal History")[0])
 
     def test_04_cognitive_4zone_routing_and_unified_playbooks(self) -> None:
         # All rule/ADR/SOP/insight types route cleanly into 02-playbooks/
@@ -451,9 +484,9 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         kkai_cli.main(["--repo-root", str(self.tmp_dir), "consolidate", "--now", "2027-03-01"])
         ctx_cool = (self.tmp_dir / "CONTEXT.md").read_text(encoding="utf-8")
         lens_cool = (self.tmp_dir / "00-lenses" / "dev.md").read_text(encoding="utf-8")
-        self.assertIn("休眠事项 >45天未触碰", ctx_cool)
+        self.assertIn("dormant workstream(s) >45d untouched", ctx_cool)
         self.assertIn("VacationSafe-WS-1", ctx_cool)  # Still visible in 1-line summary!
-        self.assertIn("休眠项目 (>90天未活跃", lens_cool)
+        self.assertIn("Dormant Projects (>90d inactive", lens_cool)
         self.assertIn("Evergreen-Playbook", lens_cool)
 
         # Re-awakening dormant workstream on touch
@@ -489,7 +522,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         # Low-signal >60d item moved non-destructively to 03-episodes/expired-inbox/, resonant item stays!
         self.assertEqual(len(list((self.tmp_dir / "04-inbox").glob("*.md"))), 1)
         self.assertEqual(len(list((self.tmp_dir / "03-episodes" / "expired-inbox").glob("*.md"))), 1)
-        self.assertIn("[高频共振 x2]", (self.tmp_dir / "CONTEXT.md").read_text(encoding="utf-8"))
+        self.assertIn("[Resonance x2]", (self.tmp_dir / "CONTEXT.md").read_text(encoding="utf-8"))
 
     def test_09_cjk_search_locked_supersede_and_sparse_episodes(self) -> None:
         kkai_cli.main([
@@ -813,11 +846,11 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         # 4. Auto-Expiry on `2026-11-26` evicts `2026-11-24` task & `2026-11-25` AWAY window into Bi-Temporal History!
         kkai_cli.main(["--repo-root", str(self.tmp_dir), "consolidate", "--now", "2026-11-26"])
         ho_after = (self.tmp_dir / "01-state" / "handoff.md").read_text(encoding="utf-8")
-        active_part, hist_part = ho_after.split("## 历史演进记录", 1)
+        active_part, hist_part = ho_after.split("## Bi-Temporal History", 1)
         self.assertNotIn("更换净水器滤芯", active_part)
         self.assertNotIn("京都休假出行", active_part)
         self.assertIn("季度账单对账", active_part)
-        self.assertIn("[到期自动归档]", hist_part)
+        self.assertIn("[Auto-Expired]", hist_part)
         self.assertNotIn("京都休假出行", (self.tmp_dir / "CONTEXT.md").read_text(encoding="utf-8"))
 
         # 5. CRDT Monotonic Task Merge: `muted` NEVER regresses to `nudges:1/2` on concurrent push!
@@ -844,7 +877,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         kkai_cli.main(["--repo-root", str(c_b), "task", "nudge", "体检预约", "--source", "openclaw"])
         self.assertEqual(kkai_cli.main(["--repo-root", str(c_b), "sync", "--push", "-m", "nudge"]), 0)
 
-        ho_merged = (c_b / "01-state" / "handoff.md").read_text(encoding="utf-8").split("## 历史演进记录")[0]
+        ho_merged = (c_b / "01-state" / "handoff.md").read_text(encoding="utf-8").split("## Bi-Temporal History")[0]
         self.assertIn("| `muted` |", ho_merged)
         self.assertEqual(list((c_b / "04-inbox").glob("conflict-*.md")), [])
 
@@ -937,7 +970,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         self.assertLessEqual(len(int_txt.splitlines()), 160)
         self.assertIn("CoreGateway", int_txt)
         self.assertIn("9443", int_txt)
-        self.assertNotIn("活跃后台自动化", int_txt)
+        self.assertNotIn("Active Automations", int_txt)
 
         # `--mode autonomous --agent steward-bot` <= 240 lines, spotlights `steward-bot/ops` & warns on `muse` lock
         buf_auto = io.StringIO()
@@ -945,7 +978,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
             kkai_cli.main(["--repo-root", str(self.tmp_dir), "context", "--mode", "autonomous", "--agent", "steward-bot"])
         auto_txt = buf_auto.getvalue()
         self.assertLessEqual(len(auto_txt.splitlines()), 240)
-        self.assertIn("他人独占任务", auto_txt)
+        self.assertIn("Claimed by Other Agents", auto_txt)
         self.assertIn("`morning-brief`->`muse`", auto_txt)
 
         # `--mode cron --agent steward-bot` <= 50 lines
@@ -1021,8 +1054,8 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         s_out = s_buf.getvalue()
         self.assertLess(s_out.index("现行网关集群配置"), s_out.index("半年前网关端口讨论"))
         self.assertLess(s_out.index("半年前网关端口讨论"), s_out.index("旧版网关端口规范"))
-        self.assertIn("[历史冷档·现行参数以01-state为准]", s_out)
-        self.assertIn("[已退役]", s_out)
+        self.assertIn("[COLD ARCHIVE · verify live state in 01-state/]", s_out)
+        self.assertIn("[RETIRED]", s_out)
 
         # 4. Multi-Bot Group Chat 6-Hour Resonance Cooldown
         kkai_cli.main([
@@ -1206,9 +1239,9 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         inst_out = inst_buf.getvalue()
 
         # Beginner-friendly AI Relay Summary & full detected desktop agent list
-        self.assertIn("[AI 助手汇报指引", inst_out)
+        self.assertIn("[AI Assistant Relay Guide", inst_out)
         self.assertIn("Codex / Claude Code / Cursor / Antigravity / DeepSeek Harness", inst_out)
-        self.assertIn("你记住：", inst_out)
+        self.assertIn("Remember this:", inst_out)
 
         # Verify tailored Codex hook
         codex_txt = (tmp_home / ".codex" / "AGENTS.md").read_text(encoding="utf-8")
@@ -1299,11 +1332,12 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         self.assertIn("00-lenses/steward.md", bot_out)
         self.assertIn("automations.md", bot_out)
 
-        # Verify `AGENTS.md` <= 50 lines and documents the 3rd `connector` archetype + `00-lenses/advisor.md`
+        # Verify `AGENTS.md` <= 50 lines and documents the 3rd `connector` archetype + `00-lenses/advisor.md` + INSTALL guard
         repo_agents_md = (Path(__file__).resolve().parents[3] / "AGENTS.md").read_text(encoding="utf-8")
         self.assertLessEqual(len(repo_agents_md.splitlines()), 50)
         self.assertIn("connector", repo_agents_md)
-        self.assertIn("云端插件型", repo_agents_md)
+        self.assertIn("INSTALL.md", repo_agents_md)
+        self.assertIn("Preferred Language", repo_agents_md)
         self.assertIn("00-lenses/advisor.md", repo_agents_md)
 
         # 3. Public README -> Private Hub README transition + `timezone: "auto"` resolution + Antigravity `.gemini/antigravity`
@@ -1338,10 +1372,10 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
             self.assertEqual(rc_priv, 0)
             priv_stdout = priv_buf.getvalue()
             self.assertIn("https://github.com/alex/kkmemo-private", priv_stdout)
-            self.assertIn("帮我导出旧 AI 的记忆", priv_stdout)
+            self.assertIn("Help me export memory from my old AI", priv_stdout)
             self.assertIn("harvest --all-local --since-days 365", priv_stdout)
             self.assertIn("harvest --chatgpt", priv_stdout)
-            self.assertIn("并非固定口令", priv_stdout)
+            self.assertIn("NOT fixed commands", priv_stdout)
             self.assertTrue((alex_home / ".gemini" / "config" / "plugins" / "kkmemo" / "plugin.json").exists())
         finally:
             if prev_tz is None:
@@ -1362,13 +1396,13 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         self.assertIn("alex/kkmemo-private", priv_readme)
         self.assertIn(f"{cloned_repo.resolve()}/99-system/ONBOARDING.md", priv_readme)
         self.assertIn("harvest --all-local --since-days 365", priv_readme)
-        self.assertIn("可搜索对话归档区", priv_readme)
+        self.assertIn("searchable chat archive", priv_readme)
         self.assertIn("harvest --chatgpt", priv_readme)
-        self.assertIn("并非固定口令", priv_readme)
-        self.assertIn("场景 A", priv_readme)
-        self.assertIn("场景 B", priv_readme)
-        self.assertIn("场景 C", priv_readme)
-        self.assertIn("场景 D", priv_readme)
+        self.assertIn("**not** fixed commands", priv_readme)
+        self.assertIn("Scenario A", priv_readme)
+        self.assertIn("Scenario B", priv_readme)
+        self.assertIn("Scenario C", priv_readme)
+        self.assertIn("Scenario D", priv_readme)
         self.assertIn("Custom Instructions", priv_readme)
         self.assertIn("Only select repositories", priv_readme)
         self.assertIn("00-lenses/advisor.md", priv_readme)
@@ -1927,8 +1961,8 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
 
         self.assertEqual(kkai_cli.main(["--repo-root", str(self.tmp_dir), "compile"]), 0)
         ctx_txt = (self.tmp_dir / "CONTEXT.md").read_text(encoding="utf-8")
-        self.assertIn("收件箱待盘点", ctx_txt)
-        self.assertIn("盘点收件箱", ctx_txt)
+        self.assertIn("Inbox Triage Pending", ctx_txt)
+        self.assertIn("Review inbox", ctx_txt)
 
         # Craft Handbook (`editing-handbook`, type=sop) MUST rank ahead of `audio-pop-fix` (type=insight) even though insight is newer!
         creator_lens = (self.tmp_dir / "00-lenses" / "creator.md").read_text(encoding="utf-8")
@@ -2021,7 +2055,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         self.assertTrue((old_wf_dir / "kkmemo-auto-compile.yml").exists())
         legacy_readme = (legacy_vault / "README.md").read_text(encoding="utf-8")
         self.assertIn("KKAI — Owner's Private AI Unified Memory Hub", legacy_readme)
-        self.assertIn("KKAI 交换区", legacy_readme)
+        self.assertIn("KKAI Exchange", legacy_readme)
         self.assertFalse((legacy_home / ".cursor" / "rules" / "kkai-memory.mdc").exists())
         self.assertTrue((legacy_home / ".cursor" / "rules" / "kkmemo.mdc").exists())
         cur_mcp = json.loads((legacy_home / ".cursor" / "mcp.json").read_text(encoding="utf-8"))
@@ -2149,7 +2183,6 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
             "CLAUDE.md",
             ".cursorrules",
             "README.md",
-            "99-system/ONBOARDING.md",
             "01-state/profile.md",
             "01-state/entities.md",
             "01-state/handoff.md",
@@ -2162,6 +2195,11 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
             txt_chk = (en_dev_a / rel_check).read_text(encoding="utf-8")
             self.assertIsNone(cjk_re.search(txt_chk), f"Unexpected Chinese character in English file {rel_check}")
 
+        onb_raw = (en_dev_a / "99-system" / "ONBOARDING.md").read_text(encoding="utf-8")
+        onb_outside_details = re.sub(r"<details>[\s\S]*?</details>", "", onb_raw)
+        self.assertIsNone(cjk_re.search(onb_outside_details), "Unexpected Chinese char outside <details> in ONBOARDING.md")
+        self.assertGreaterEqual(onb_raw.count("<details>"), 3)
+
         self.assertLessEqual(len((en_dev_a / "AGENTS.md").read_text(encoding="utf-8").splitlines()), 50)
         en_claude_hook = (en_home / ".claude" / "CLAUDE.md").read_text(encoding="utf-8")
         self.assertIn("Claude Code Integration", en_claude_hook)
@@ -2170,8 +2208,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         self.assertIn("Single-Scribe", en_claude_hook)
         self.assertIsNone(cjk_re.search(en_claude_hook))
 
-        # Verify `upgrade-engine` preserves English root charters rather than overwriting with Chinese,
-        # and re-running `install` without `--name`/`--github` refreshes ONBOARDING.md placeholders from config.json!
+        # Verify `upgrade-engine` preserves universal charters and re-running `install` refreshes ONBOARDING.md placeholders!
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(
                 kkai_cli.main(["--repo-root", str(en_dev_a), "upgrade-engine", "--from", str(oss_root)]),
@@ -2183,7 +2220,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
             )
         self.assertIsNone(cjk_re.search((en_dev_a / "AGENTS.md").read_text(encoding="utf-8")))
         en_onb_upgraded = (en_dev_a / "99-system" / "ONBOARDING.md").read_text(encoding="utf-8")
-        self.assertIsNone(cjk_re.search(en_onb_upgraded))
+        self.assertIsNone(cjk_re.search(re.sub(r"<details>[\s\S]*?</details>", "", en_onb_upgraded)))
         self.assertIn("jordan/kkmemo-en", en_onb_upgraded)
         self.assertNotIn("<YOUR_GITHUB_USER>/<YOUR_PRIVATE_REPO>", en_onb_upgraded)
         self.assertNotIn("<owner>/<repo>", en_onb_upgraded)
@@ -2276,10 +2313,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
                 0,
             )
 
-        expected_ja_directive = (
-            "🌐 **Preferred Language**: Always write memory summaries, titles, playbooks, handoff notes, "
-            "and user-facing replies in **日本語 (ja)** (keep structural Markdown section & table headers intact)."
-        )
+        expected_ja_directive = kkai_cli._language_directive_line("日本語 (ja)")
         # Write Japanese Katakana/Kanji playbook & Korean Hangul playbook
         self.assertEqual(
             kkai_cli.main([
@@ -2341,7 +2375,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         self.assertEqual(kkai_cli.slugify("本番サーバー・バックアップ"), "本番サーバー-バックアップ")
         self.assertEqual(kkai_cli.slugify("데이터베이스 자동화"), "데이터베이스-자동화")
 
-        # (c) Legacy `KKAI` and explicit `--lang zh-CN` vaults stay 100% Chinese without regression
+        # (c) Unified skeleton with `--lang zh-CN` emits Preferred Language directive, AND legacy `KKAI` Chinese state parses/merges with 0 data loss!
         zh_vault = self.tmp_dir / "zh_cn_vault"
         zh_vault.mkdir()
         _init_v5_blank_repo(zh_vault)
@@ -2364,9 +2398,45 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
                 ]),
                 0,
             )
-        self.assertIn("全局认知路由内核", (zh_vault / "CONTEXT.md").read_text(encoding="utf-8"))
-        self.assertIn("场景 A", (zh_vault / "README.md").read_text(encoding="utf-8"))
-        self.assertNotIn("Preferred Language", (zh_vault / "CONTEXT.md").read_text(encoding="utf-8"))
+        zh_ctx = (zh_vault / "CONTEXT.md").read_text(encoding="utf-8")
+        self.assertIn("Global Cognitive Kernel", zh_ctx)
+        self.assertIn("Preferred Language: Simplified Chinese (zh-CN)", zh_ctx)
+        self.assertIn("Scenario A", (zh_vault / "README.md").read_text(encoding="utf-8"))
+        self.assertIn("Preferred Language: Simplified Chinese (zh-CN)", (zh_vault / "README.md").read_text(encoding="utf-8"))
+
+        # Explicit Legacy `KKAI` Chinese-skeleton state compatibility (parse, update, compile & 3-way merge with zero data loss!)
+        leg_kkai = self.tmp_dir / "legacy_kkai_zh"
+        leg_kkai.mkdir()
+        _init_legacy_zh_repo(leg_kkai)
+        self.assertTrue(kkai_cli._is_legacy_zh_vault(leg_kkai))
+        self.assertEqual(
+            kkai_cli.main([
+                "--repo-root", str(leg_kkai),
+                "remember", "--type", "preference", "--confirmed-by-user", "--source", "codex",
+                "--title", "既有中文画像偏好", "--content", "保留历史中文状态无损演进。",
+            ]),
+            0,
+        )
+        self.assertEqual(
+            kkai_cli.main([
+                "--repo-root", str(leg_kkai),
+                "remember", "--type", "entity", "--scope", "ops", "--source", "codex",
+                "--title", "hk-node", "--slot", "port=2222", "--content", "香港边缘节点",
+            ]),
+            0,
+        )
+        self.assertEqual(
+            kkai_cli.main([
+                "--repo-root", str(leg_kkai),
+                "handoff", "--source", "claude", "--scope", "dev",
+                "--focus", "升版 SOP 校验", "--completed", "完成旧仓扫描", "--next", "执行无损合并",
+            ]),
+            0,
+        )
+        leg_ctx = (leg_kkai / "CONTEXT.md").read_text(encoding="utf-8")
+        self.assertIn("既有中文画像偏好", leg_ctx)
+        self.assertIn("升版 SOP 校验", leg_ctx)
+        self.assertIn("2222", (leg_kkai / "00-lenses" / "ops.md").read_text(encoding="utf-8"))
 
         # (d) Prompt-injection attempts inside `--lang` are strictly rejected!
         for bad_lang in (
@@ -2614,7 +2684,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         import re
 
         oss_root = Path(__file__).resolve().parents[3]
-        self.assertEqual(kkai_cli.VERSION, "1.3.2")
+        self.assertEqual(kkai_cli.VERSION, "1.4.0")
 
         # 1. Read-only `install --probe` JSON + `_infer_preferred_language` (zh-CN, ja, ko, zh-TW, empty explicit_home -> en)
         ro_probe_vault = self.tmp_dir / "ro_probe_vault"
@@ -2634,7 +2704,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         # `--probe` must be 100% read-only: creates ZERO files/folders (no .kkmemo.lock, no 99-system/config.json)
         self.assertEqual(list(ro_probe_vault.iterdir()), [])
         probe_empty = json.loads(probe_buf.getvalue())
-        self.assertEqual(probe_empty["version"], "1.3.2")
+        self.assertEqual(probe_empty["version"], "1.4.0")
         self.assertEqual(probe_empty["os_platform"], sys.platform)
         self.assertEqual(probe_empty["detected_clients"], [])
         self.assertEqual(probe_empty["harvestable_clients"], [])
@@ -2945,22 +3015,31 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
         self.assertFalse((hist_vault / "03-episodes" / "claude-code").exists())
         self.assertFalse((hist_vault / "03-episodes" / "t3-code").exists())
 
-        # Verify `99-system/INSTALL.md` & `99-system/templates/en/INSTALL.md` + `upgrade-engine` copy in both EN and ZH
+        # Verify single universal skeleton (obsolete templates folder removed!) + `upgrade-engine` sheds stale templates dir
         self.assertTrue((oss_root / "99-system" / "INSTALL.md").is_file())
-        self.assertTrue((oss_root / "99-system" / "templates" / "en" / "INSTALL.md").is_file())
+        stale_oss_tpl = oss_root / "99-system" / "templates"
+        self.assertFalse(stale_oss_tpl.exists())
         cjk_any_re = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]")
-        en_tpl_files = [
-            p for p in sorted((oss_root / "99-system" / "templates" / "en").iterdir()) if p.is_file()
-        ]
-        self.assertGreaterEqual(len(en_tpl_files), 8)
-        for en_tpl_p in en_tpl_files:
-            en_tpl_txt = en_tpl_p.read_text(encoding="utf-8")
-            self.assertIsNone(cjk_any_re.search(en_tpl_txt), f"Unexpected CJK char in templates/en/{en_tpl_p.name}")
+        for uni_rel in (
+            "AGENTS.md",
+            "CLAUDE.md",
+            ".cursorrules",
+            "99-system/INSTALL.md",
+            "01-state/profile.md",
+            "01-state/entities.md",
+            "01-state/handoff.md",
+            "01-state/automations.md",
+        ):
+            uni_txt = (oss_root / uni_rel).read_text(encoding="utf-8")
+            self.assertIsNone(cjk_any_re.search(uni_txt), f"Unexpected CJK char in universal file {uni_rel}")
 
         for lang_code, v_sub in (("en", "upg_install_en"), ("zh-CN", "upg_install_zh")):
             upg_v = self.tmp_dir / v_sub
             upg_v.mkdir()
             _init_v5_blank_repo(upg_v)
+            stale_sub_tpl = upg_v / "99-system" / "templates" / "en"
+            stale_sub_tpl.mkdir(parents=True, exist_ok=True)
+            (stale_sub_tpl / "OLD.md").write_text("obsolete", encoding="utf-8")
             (upg_v / "99-system" / "config.json").write_text(
                 json.dumps({"schema_version": "1.0", "language": lang_code}, indent=2) + "\n",
                 encoding="utf-8",
@@ -2970,6 +3049,7 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
                     kkai_cli.main(["--repo-root", str(upg_v), "upgrade-engine", "--from", str(oss_root)]),
                     0,
                 )
+            self.assertFalse((upg_v / "99-system" / "templates").exists())
             inst_md_path = upg_v / "99-system" / "INSTALL.md"
             self.assertTrue(inst_md_path.is_file())
             inst_md_txt = inst_md_path.read_text(encoding="utf-8")
@@ -2978,8 +3058,219 @@ class TestkkMemov5SelfMetabolizingOS(unittest.TestCase):
             self.assertIn("--probe", inst_md_txt)
             self.assertIn("--clients", inst_md_txt)
             self.assertIn("Notion", inst_md_txt)
-            if lang_code == "en":
-                self.assertIsNone(cjk_any_re.search(inst_md_txt))
+            self.assertIsNone(cjk_any_re.search(inst_md_txt))
+
+            # Simulate v1.3.x upgrade-engine chicken-and-egg: if old `templates` dir remained, `install` removes it!
+            leftover_tpl = upg_v / "99-system" / "templates" / "en"
+            leftover_tpl.mkdir(parents=True, exist_ok=True)
+            (leftover_tpl / "STALE.md").write_text("stale", encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(
+                    kkai_cli.main([
+                        "--repo-root", str(upg_v),
+                        "install", "--home-dir", str(empty_home), "--clients", "none",
+                    ]),
+                    0,
+                )
+            self.assertFalse((upg_v / "99-system" / "templates").exists())
+
+    def test_25_unified_global_skeleton_original_import_and_cn_en_search(self) -> None:
+        import re
+
+        oss_root = Path(__file__).resolve().parents[3]
+
+        # 1. Root Charters: byte-identical AGENTS.md / CLAUDE.md / .cursorrules <= 50 lines, Uninitialized Guard + Language Rule
+        agents_bytes = (oss_root / "AGENTS.md").read_bytes()
+        self.assertEqual(agents_bytes, (oss_root / "CLAUDE.md").read_bytes())
+        self.assertEqual(agents_bytes, (oss_root / ".cursorrules").read_bytes())
+        agents_txt = agents_bytes.decode("utf-8")
+        self.assertLessEqual(len(agents_txt.splitlines()), 50)
+        self.assertIn("Uninitialized Template Guard", agents_txt)
+        self.assertIn("intelKANG/kkMemo", agents_txt)
+        self.assertIn("./99-system/INSTALL.md", agents_txt)
+        self.assertIn("Global Language & Original-Source Rule", agents_txt)
+        self.assertIn("Chinese <-> English", agents_txt)
+
+        # Collapsible Chinese `<details>` blocks in unified `99-system/ONBOARDING.md`
+        onb_txt = (oss_root / "99-system" / "ONBOARDING.md").read_text(encoding="utf-8")
+        self.assertIn("中文用户可直接复制此版提取提示词", onb_txt)
+        self.assertGreaterEqual(onb_txt.count("中文版 Custom Instructions"), 2)
+        self.assertIn("../docs/04-web-and-agents.md", onb_txt)
+        self.assertNotIn("../../../docs/", onb_txt)
+
+        # 2. Chinese user vault (`--lang zh-CN`) & Spanish user vault (`--lang es`): universal English skeleton + Preferred Language
+        zh_v = self.tmp_dir / "sim_zh_vault"
+        zh_v.mkdir()
+        _init_v5_blank_repo(zh_v)
+        zh_home = self.tmp_dir / "sim_zh_home"
+        for d in (".claude", ".cursor"):
+            (zh_home / d).mkdir(parents=True, exist_ok=True)
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(
+                kkai_cli.main([
+                    "--repo-root", str(zh_v),
+                    "install",
+                    "--lang", "zh-CN",
+                    "--name", "林远",
+                    "--github", "linyuan/kkMemo",
+                    "--clients", "claude,cursor",
+                    "--home-dir", str(zh_home),
+                    "--private-readme",
+                ]),
+                0,
+            )
+
+        for p_chk in (
+            zh_v / "CONTEXT.md",
+            zh_v / "README.md",
+            zh_home / ".claude" / "CLAUDE.md",
+            zh_home / ".cursor" / "rules" / "kkmemo.mdc",
+        ):
+            t_chk = p_chk.read_text(encoding="utf-8")
+            self.assertIn("Preferred Language: Simplified Chinese (zh-CN)", t_chk, f"Missing zh-CN directive in {p_chk}")
+
+        es_v = self.tmp_dir / "sim_es_vault"
+        es_v.mkdir()
+        _init_v5_blank_repo(es_v)
+        es_home = self.tmp_dir / "sim_es_home"
+        (es_home / ".claude").mkdir(parents=True, exist_ok=True)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(
+                kkai_cli.main([
+                    "--repo-root", str(es_v),
+                    "install", "--lang", "es", "--name", "Mateo", "--github", "mateo/kkmemo",
+                    "--clients", "claude", "--home-dir", str(es_home), "--private-readme",
+                ]),
+                0,
+            )
+        self.assertIn("Spanish / Español (es)", (es_v / "CONTEXT.md").read_text(encoding="utf-8"))
+        self.assertEqual(
+            kkai_cli.main([
+                "--repo-root", str(es_v),
+                "remember", "--type", "project", "--scope", "dev", "--slug", "pay-api",
+                "--title", "Pasarela pay-api", "--slot", "port=8080",
+                "--content", "Configuración de pagos en producción con reintentos idempotentes.",
+            ]),
+            0,
+        )
+        es_search_buf = io.StringIO()
+        with contextlib.redirect_stdout(es_search_buf):
+            self.assertEqual(
+                kkai_cli.main(["--repo-root", str(es_v), "search", "¿Cómo configuramos pay-api?"]),
+                0,
+            )
+        self.assertIn("Pasarela pay-api", es_search_buf.getvalue())
+
+        # 3. Original-language Episode import + Cross-Language `CN <-> EN` Bridge + `简 <-> 繁` Folding + Japanese Recall
+        self.assertEqual(
+            kkai_cli.main([
+                "--repo-root", str(zh_v),
+                "log-session", "--source", "claude-code", "--session-id", "ep-en-ssl-01",
+                "--title", "SSL certificate renewal cron",
+                "--summary", "Automated Let's Encrypt TLS cert rotation via systemd timer",
+                "--content", "Fixed SSL certificate renewal cron on edge proxy and verified reload hook.",
+            ]),
+            0,
+        )
+        self.assertEqual(
+            kkai_cli.main([
+                "--repo-root", str(zh_v),
+                "log-session", "--source", "codex", "--session-id", "ep-en-cache-02",
+                "--title", "Redis cache TTL 300s",
+                "--summary", "Set session cache expiration to 300s",
+                "--content", "Adjusted Redis cache TTL 300s to prevent stale token lookups.",
+            ]),
+            0,
+        )
+        self.assertEqual(
+            kkai_cli.main([
+                "--repo-root", str(zh_v),
+                "log-session", "--source", "cursor", "--session-id", "ep-en-db-03",
+                "--title", "Database connection timeout troubleshooting",
+                "--summary", "Resolved Postgres pool exhaustion under burst load",
+                "--content", "Database connection timeout troubleshooting: raised pool max_connections to 50.",
+            ]),
+            0,
+        )
+        self.assertEqual(
+            kkai_cli.main([
+                "--repo-root", str(zh_v),
+                "remember", "--type", "playbook", "--scope", "ops", "--slug", "pay-gateway-ratelimit",
+                "--title", "支付网关限流方案与测试服端口证书配置",
+                "--content", "测试服端口 8443 启用双向证书校验，支付网关限流阈值 1500 RPS。",
+            ]),
+            0,
+        )
+        self.assertEqual(
+            kkai_cli.main([
+                "--repo-root", str(zh_v),
+                "log-session", "--source", "chatgpt", "--session-id", "ep-ja-cache-04",
+                "--title", "エッジサーバーのキャッシュ戦略メモ",
+                "--summary", "CDN キャッシュ戦略とパージ手順",
+                "--content", "キャッシュ戦略として静的アセットを長期保持する。",
+            ]),
+            0,
+        )
+
+        # Verify original English transcript was preserved verbatim (never force-translated!)
+        ssl_ep_files = list((zh_v / "03-episodes" / "claude-code").rglob("*.md"))
+        self.assertEqual(len(ssl_ep_files), 1)
+        self.assertIn("Fixed SSL certificate renewal cron on edge proxy", ssl_ep_files[0].read_text(encoding="utf-8"))
+
+        # Simplified Chinese conversational queries -> retrieve English episodes via `_CN_EN_SEARCH_BRIDGE`!
+        cross_cases = [
+            ("查查证书续期定时任务怎么解决的", "SSL certificate renewal cron"),
+            ("缓存过期时间是多少", "Redis cache TTL 300s"),
+            ("数据库连接超时排障", "Database connection timeout troubleshooting"),
+            # Traditional Chinese -> Simplified & English!
+            ("支付網關限流方案", "支付网关限流方案与测试服端口证书配置"),
+            ("測試服端口證書", "支付网关限流方案与测试服端口证书配置"),
+            ("證書續期", "SSL certificate renewal cron"),
+            # English -> Chinese (`gateway rate limit` -> `支付网关限流方案`)!
+            ("payment gateway rate limit", "支付网关限流方案与测试服端口证书配置"),
+            # Japanese query framing!
+            ("キャッシュ戦略について", "エッジサーバーのキャッシュ戦略メモ"),
+        ]
+        for query_str, expected_hit in cross_cases:
+            s_buf = io.StringIO()
+            with contextlib.redirect_stdout(s_buf):
+                rc_s = kkai_cli.main(["--repo-root", str(zh_v), "search", query_str])
+            self.assertEqual(rc_s, 0, f"Search failed for {query_str!r}")
+            self.assertIn(expected_hit, s_buf.getvalue(), f"Query {query_str!r} missed {expected_hit!r}:\n{s_buf.getvalue()}")
+
+        # Verify multi-concept cross-language episode ranks #1 ahead of boilerplate 01-state/*.md AND snippet is clean!
+        ttl_buf = io.StringIO()
+        with contextlib.redirect_stdout(ttl_buf):
+            self.assertEqual(kkai_cli.main(["--repo-root", str(zh_v), "search", "缓存过期时间是多少"]), 0)
+        ttl_out = ttl_buf.getvalue()
+        self.assertRegex(ttl_out, r"1\.\s+\[EPISODE\|[^\]]+\]\s+Redis cache TTL 300s")
+        self.assertIn("Adjusted Redis cache TTL 300s", ttl_out)
+        self.assertNotIn("Source Agent", ttl_out)
+
+        # Direct hit ranks strictly #1 ahead of cross-language bridge hit when both exist!
+        self.assertEqual(
+            kkai_cli.main([
+                "--repo-root", str(zh_v),
+                "remember", "--type", "sop", "--scope", "ops", "--slug", "cn-cert-sop",
+                "--title", "生产证书续期定时任务操作手册",
+                "--content", "每月 1 号自动检查证书续期定时任务状态。",
+            ]),
+            0,
+        )
+        rank_buf = io.StringIO()
+        with contextlib.redirect_stdout(rank_buf):
+            self.assertEqual(
+                kkai_cli.main(["--repo-root", str(zh_v), "search", "证书续期定时任务"]),
+                0,
+            )
+        rank_out = rank_buf.getvalue()
+        self.assertIn("生产证书续期定时任务操作手册", rank_out)
+        self.assertIn("SSL certificate renewal cron", rank_out)
+        self.assertLess(
+            rank_out.index("生产证书续期定时任务操作手册"),
+            rank_out.index("SSL certificate renewal cron"),
+        )
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@
 
 ← 返回总览：[README.zh-CN.md](../../README.zh-CN.md) · 相关文档：[多设备同步与历史会话归档](./03-sync-and-harvest.md) · [无损升级与二次开发接口](./05-upgrade-and-dev.md)
 
-桌面端 AI 与开发工具（如 `Claude Code`、`Codex`、`Cursor` 等，含可视化桌面端与 CLI）可在本机直接运行 `./kkmemo`；而**对话型 AI**（如 `ChatGPT`、`Claude` 等网页端、手机端或桌面聊天 App）没有本地命令行环境。本文介绍对话型 AI 读写 `kkMemo` 的两条云端路径——**路径 A（官方 GitHub 连接器 + 个性化指令，首选推荐）**与**路径 B（基于 Notion 等在线笔记的双向同步桥接）**——以及可选 7×24 常驻助手（如 `OpenClaw`、`Muse`）的轻量稀疏检出、双轨记忆与防冲突协同规则。可直接复制的 `Custom Instructions` 模板见 [`99-system/ONBOARDING.md`](../../99-system/ONBOARDING.md)。
+桌面端 AI 与开发工具（如 `Claude Code`、`Codex`、`Cursor` 等，含可视化桌面端与 CLI）可在本机直接运行 `./kkmemo`；而**对话型 AI**（如 `ChatGPT`、`Claude` 等网页端、手机端或桌面聊天 App）没有本地命令行环境。本文介绍对话型 AI 读写 `kkMemo` 的两条云端路径——**路径 A（官方 GitHub 连接器 + 个性化指令，首选推荐）**与**路径 B（基于 Notion 等在线笔记的双向同步桥接）**——以及可选 7×24 常驻助手（如 `OpenClaw`、`Muse`）的轻量稀疏检出、双轨记忆与防冲突协同规则。可直接复制的 `Custom Instructions` 片段（内置可折叠中文版）见 [`99-system/ONBOARDING.md`](../../99-system/ONBOARDING.md)。
 
 ---
 

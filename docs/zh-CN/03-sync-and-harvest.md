@@ -2,7 +2,7 @@
 
 [English](../03-sync-and-harvest.md) | **简体中文**
 
-← 返回总览：[README.zh-CN.md](../../README.zh-CN.md) · 相关文档：[四分区存储与视图裁剪](./02-architecture.md) · [网页端与常驻 Agent 协同](./04-web-and-agents.md)
+← 返回总览：[README.zh-CN.md](../../README.zh-CN.md) · 相关文档：[四分区存储与视图裁剪](./02-architecture.md) · [对话型 AI 接入与常驻 Agent 协同](./04-web-and-agents.md)
 
 本文说明 `kkMemo` 如何避免单机多窗口与多台电脑同时读写时的冲突、按字段自动合并多端改动，以及在建库首日导入旧记忆并在日常自动增量归档对话历史。
 
@@ -68,16 +68,16 @@
 
 新建 `kkMemo` 私有仓后无需从零积累。安装完成后，可通过以下三种互补方式把过往对话与现行背景一次性迁入仓库：
 
-1. **导入本机桌面端 AI 历史对话（`--all-local`）**：自动扫描本机已安装的桌面端 AI 与开发工具（`Claude Code`、`Codex`、`Google Antigravity`、`T3 Code`、`DeepSeek Harness`），自动脱敏敏感凭据并将过往对话归档至 `03-episodes/`，立即可供全文检索：
+1. **导入本机桌面端 AI 历史对话（`--all-local`）**：自动扫描本机已安装的桌面端 AI 与开发工具（`Claude Code`、`Codex`、`Google Antigravity`、`T3 Code`、`DeepSeek Harness`），自动脱敏敏感凭据并将过往对话按原语种原样归档至 `03-episodes/`，立即可供全文检索：
    ```bash
    # 导入本机各桌面客户端最近 90 天的历史对话（可加 --dry-run 先预览）
    ./kkmemo harvest --all-local --since-days 90
    ```
-2. **导入 OpenAI `ChatGPT` 官方导出压缩包（`--chatgpt <export.zip>`）**：在 ChatGPT 设置中导出 `.zip` 数据包（`Settings -> Data controls -> Export data`），直接导入全部完整历史对话（按 `session_id` 自动去重，重复执行不会产生副本）：
+2. **导入 OpenAI `ChatGPT` 官方导出压缩包（`--chatgpt <export.zip>`）**：在 ChatGPT 设置中导出 `.zip` 数据包（`Settings -> Data controls -> Export data`），按原语种完整导入全部历史对话（按 `session_id` 自动去重，重复执行不会产生副本）：
    ```bash
    ./kkmemo harvest --chatgpt ~/Downloads/chatgpt-export.zip
    ```
-3. **从旧网页端 AI 提取结构化画像与进行中项目**：上面两条命令负责充实可检索的历史对话库（`03-episodes/`）；若还想把旧网页端 AI（如 `ChatGPT` 或 `Claude`）里的个人偏好、常用设备与进行中项目直接转化为现行状态，只需对已接入的 AI 说 **「帮我导出旧 AI 的记忆」**（或复制 [`99-system/ONBOARDING.md`](../../99-system/ONBOARDING.md) 第 1 节中的提取提示词），发给旧 AI 生成结构化清单后再贴回，即可一键写入 `01-state/` 与 `02-playbooks/`。
+3. **从旧对话型 AI 提取结构化画像与进行中项目**：上面两条命令负责充实可检索的历史对话库（`03-episodes/`）；若还想把旧对话型 AI（如 `ChatGPT` 或 `Claude`）里的个人偏好、常用设备与进行中项目直接转化为现行状态，只需对已接入的 AI 说 **「帮我导出旧 AI 的记忆」**（或展开复制 [`99-system/ONBOARDING.md`](../../99-system/ONBOARDING.md) 第 1 节内置的中文提取提示词，提示词会自动保留项目名、仓库名与配置参数的原始拼写），发给旧 AI 生成结构化清单后再贴回，即可一键写入 `01-state/` 与 `02-playbooks/`。
 
 ### 3.2 日常增量水位线归档
 

@@ -12,7 +12,7 @@
 
 ### 1.1 纯手动命令行建仓与按需接入/归档参数
 
-日常推荐直接复制 [`README.zh-CN.md`](../../README.zh-CN.md) 中的三行引导词发给 `Claude Code` 或 `Codex`，按 `99-system/INSTALL.md` 交互完成配置。若你偏好纯手动命令行创建仓库，或在脚本中精细控制客户端接入与会话归档范围，可按以下步骤操作。
+日常推荐直接将仓库链接（`https://github.com/intelKANG/kkMemo`）或 [`README.zh-CN.md`](../../README.zh-CN.md) 中的三行引导词发给 `Claude Code`、`Codex` 或 `Cursor`，按 [`99-system/INSTALL.md`](../../99-system/INSTALL.md) 交互完成配置。若你偏好纯手动命令行创建仓库，或在脚本中精细控制客户端接入与会话归档范围，可按以下步骤操作。
 
 > [!CAUTION]
 > **请点击 `Use this template` 创建 `Private`（私有）仓库，严禁直接点击 `Fork`！** GitHub 不允许将公开仓库的 Fork 改为私有仓库，直接 Fork 会导致你的个人记忆公开暴露。请在模板仓右上角点击 **`Use this template` -> `Create a new repository`**，并将可见性设为 **`Private`**。
@@ -61,7 +61,7 @@ cd ~/Documents/kkMemo
 
 `upgrade-engine` 采用显式文件白名单拷贝，确保引擎更新绝不覆盖你的个人记忆：
 
-- **更新的引擎文件**：`./kkmemo` 与 `kkmemo.cmd` 入口脚本、`99-system/scripts/**`（核心引擎、脱敏扫描器与单元测试，自动跳过符号链接与编译缓存）、`.github/workflows/*.yml` 中的记忆库工作流（自动跳过公开模板仓的 `ci.yml`）、`docs/**`、`99-system/templates/**`、`.gitignore`，以及匹配当前仓库工作语言（英文或中文骨架）的 `AGENTS.md`、`CLAUDE.md`、`.cursorrules`、`99-system/INSTALL.md` 与 `99-system/ONBOARDING.md`；若旧仓尚无 `01-state/automations.md` 则自动创建空表，以 `setdefault` 补齐 `99-system/config.json` 新增默认项，并重新编译全部摘要视图（`CONTEXT.md` 与 `00-lenses/`）。
+- **更新的引擎文件**：`./kkmemo` 与 `kkmemo.cmd` 入口脚本、`99-system/scripts/**`（核心引擎、脱敏扫描器与单元测试，自动跳过符号链接与编译缓存）、`.github/workflows/*.yml` 中的记忆库工作流（自动跳过公开模板仓的 `ci.yml`）、`docs/**`、`.gitignore`，以及统一单骨架的根级与系统引导文件（`AGENTS.md`、`CLAUDE.md`、`.cursorrules`、`99-system/INSTALL.md` 与 `99-system/ONBOARDING.md`）；升级旧版仓库时自动清理已废弃的旧版多套模板目录，若尚无 `01-state/automations.md` 则自动创建空表，以 `setdefault` 补齐 `99-system/config.json` 新增默认项，并重新编译全部摘要视图（`CONTEXT.md` 与 `00-lenses/`）。
 - **完整保留的个人资产**：`01-state/`（个人画像、设备实体、进行中项目、交接记录与定时任务锁）、`02-playbooks/`（任务手册与架构决策）、`03-episodes/`（历史对话归档）、`04-inbox/`（待审草稿与隔离条目）、`99-system/config.json` 中已有的配置项（包括 `language`）、本机 `.kkmemo_local_state.json`，以及你的私有仓专属 `README.md`。
 
 ### 1.3 Stdio MCP 服务自动磁盘热重载（`mtime_ns`）
@@ -89,7 +89,7 @@ cd ~/Documents/kkMemo
   ```bash
   ./kkmemo install --name "Alex" --github "alex/kkMemo" --lang zh-CN --private-readme
   ```
-- **双语兼容模板与跨语言指令注入**：中文配置（`zh-CN` / `zh-TW`）部署中文结构模板，英文（`en`）及其他非中文语种自动部署 `99-system/templates/en/` 英文结构模板（含 `INSTALL.md` 与 `ONBOARDING.md`）。当所选语言不是纯 `en` 或 `zh-CN`（例如 `zh-TW`、`ja`、`ko`、`es`）时，`kkMemo` 在保持底层 Markdown 结构表头稳定可解析的同时，会在 `CONTEXT.md`、`00-lenses/`、客户端钩子与私有仓 `README.md` 顶部自动注入 **Preferred Language** 语言规则，使所有接入的 AI 统一按所选语言记录记忆并回复。
+- **统一通用结构骨架、原语种保留与 `Preferred Language` 指令注入**：所有仓库共用一套统一的英文 Markdown 结构表头与引导文档（涵盖 `01-state/*.md`、`AGENTS.md`、`CLAUDE.md`、`.cursorrules`、`99-system/INSTALL.md` 与内置中文可折叠提示词块的 `99-system/ONBOARDING.md`，同时完全兼容旧版中文 `01-state/*.md` 表格的无损解析与三路合并）。只要 `"language"` 为非英文（包括 `zh-CN`、`zh-TW`、`ja`、`ko`、`es` 等任意语种），`kkMemo` 都会在 `CONTEXT.md`、`00-lenses/`、客户端规则钩子与私有仓 `README.md` 顶部自动注入 **Preferred Language** 语言规则，使所有接入的 AI 统一用该语言与你沟通并撰写整理笔记，同时将导入的历史对话原稿与代码配置标识完整保留原语种。
 
 ---
 
@@ -103,7 +103,7 @@ cd ~/Documents/kkMemo
 | 命令分类 | 命令与核心参数 | 功能说明 |
 | :--- | :--- | :--- |
 | **视图与检索** | `./kkmemo context [--mode interactive\|autonomous\|advisor\|cron] [--cwd <dir>] [--scope <域>] [--agent <名>] [--refresh]` | 按调用角色与当前工作目录输出限行裁剪后的记忆摘要视图。 |
-| | `./kkmemo search "<关键词>" [--layer STATE\|PLAYBOOK\|EPISODE\|INBOX] [--scope <域>] [--source <源>] [--limit 10]` | 本地 SQLite FTS5 全文检索（支持汉字、日文假名、韩文谚文双字切分），现行状态与手册自动排在历史原稿之前。 |
+| | `./kkmemo search "<关键词>" [--layer STATE\|PLAYBOOK\|EPISODE\|INBOX] [--scope <域>] [--source <源>] [--limit 10]` | 本地 SQLite FTS5 全文检索（支持汉字/日文假名/韩文谚文双字切分、繁简互通折叠与 `中文 <-> English` 技术概念双向扩展），现行状态与手册自动排在历史原稿之前。 |
 | **状态与手册写入** | `./kkmemo remember --title "..." [--type decision\|adr\|insight\|playbook\|sop\|rule\|preference\|project\|entity\|task\|goal] [--scope <域>] [--new-scope] [--slug <名>] [--mode upsert\|append] [--slot k=v] [--del-slot k] [--content "..."] [--file <p>] [--confirmed-by-user] [--untrusted] [--done]` | 新增或更新 `01-state/` 与 `02-playbooks/` 并记录变更历史；外部网页/邮件内容传 `--untrusted` 隔离至 `04-inbox/`。 |
 | | `./kkmemo slot <target> [--type project\|entity] [--set k=v] [--del k] [--scope <域>] [--source <源>]` | 按名称、标识或别名定位项目/设备，原地增删改 `key=value` 参数槽位并输出新旧值对比。 |
 | **收件箱与生命周期** | `./kkmemo inbox list`<br>`./kkmemo inbox add --title "..." --content "..." [--type <类>] [--scope <域>] [--confidence high\|medium\|low]`<br>`./kkmemo inbox drop <candidate> [--reason "..."]` | 查看 `04-inbox/` 待审编号清单、暂存纠偏草稿（带 6 小时同标题去重合并）或丢弃无用草稿。 |

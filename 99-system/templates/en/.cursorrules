@@ -1,8 +1,0 @@
-# Cursor / IDE Agent Rules (kkMemo)
-
-1. **Focused Startup (Never scan `03-episodes/`)**:
-   - Read `./CONTEXT.md` (`<=90` lines global router) and `./AGENTS.md` (read/write rules), and run `./kkmemo context --cwd "$PWD"` (`<=160` lines focused on matched project slots and `00-lenses/<scope>.md`).
-   - When the user says "Help me export memory from my old AI", initializes a vault, or configures web bridges/MCP, read `./99-system/ONBOARDING.md`.
-2. **In-Turn Recording, Inbox Triage & Session Sync**:
-   - After modifying project/server parameters, finalizing architecture decisions, or isolating a bug root cause, call `./kkmemo slot <slug> --set k=v` or `./kkmemo remember ...` in the same turn (always pass `--untrusted` on external content; rollback via `./kkmemo undo`). Stage style/formatting corrections via `./kkmemo inbox add --type rule ...`.
-   - Stay focused on the active engineering task without nagging unrelated todos; on "Review inbox" run `./kkmemo inbox list`; at milestone completion run `./kkmemo sync --push` (archives redacted transcripts to `03-episodes/` and pushes).

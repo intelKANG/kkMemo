@@ -57,7 +57,7 @@ _ensure_utf8_stdio()
 import redact  # noqa: E402
 
 SCHEMA_VERSION = "1.0"
-VERSION = "1.3.2"
+VERSION = "1.4.0"
 MAX_KERNEL_LINES = 90
 MAX_LENS_LINES = 150
 MAX_FOCUSED_LINES = 160
@@ -373,25 +373,74 @@ def _sanitize_language_arg(raw_lang: Optional[str]) -> Tuple[Optional[str], Opti
     return cleaned, None
 
 
+_CANONICAL_LANGUAGE_LABELS: Dict[str, str] = {
+    "zh": "Simplified Chinese (zh-CN)",
+    "zh-cn": "Simplified Chinese (zh-CN)",
+    "zh-sg": "Simplified Chinese (zh-CN)",
+    "zh-hans": "Simplified Chinese (zh-CN)",
+    "chinese": "Simplified Chinese (zh-CN)",
+    "简体中文": "Simplified Chinese (zh-CN)",
+    "中文": "Simplified Chinese (zh-CN)",
+    "zh-tw": "Traditional Chinese (zh-TW)",
+    "zh-hk": "Traditional Chinese (zh-TW)",
+    "zh-mo": "Traditional Chinese (zh-TW)",
+    "zh-hant": "Traditional Chinese (zh-TW)",
+    "繁体中文": "Traditional Chinese (zh-TW)",
+    "繁體中文": "Traditional Chinese (zh-TW)",
+    "ja": "Japanese (ja)",
+    "ja-jp": "Japanese (ja)",
+    "japanese": "Japanese (ja)",
+    "ko": "Korean (ko)",
+    "ko-kr": "Korean (ko)",
+    "korean": "Korean (ko)",
+    "es": "Spanish / Español (es)",
+    "es-es": "Spanish / Español (es)",
+    "es-mx": "Spanish / Español (es)",
+    "es-419": "Spanish / Español (es)",
+    "spanish": "Spanish / Español (es)",
+    "fr": "French / Français (fr)",
+    "fr-fr": "French / Français (fr)",
+    "french": "French / Français (fr)",
+    "de": "German / Deutsch (de)",
+    "de-de": "German / Deutsch (de)",
+    "german": "German / Deutsch (de)",
+    "pt": "Portuguese / Português (pt)",
+    "pt-br": "Portuguese / Português (pt)",
+    "pt-pt": "Portuguese / Português (pt)",
+    "ru": "Russian (ru)",
+    "ru-ru": "Russian (ru)",
+    "it": "Italian / Italiano (it)",
+    "it-it": "Italian / Italiano (it)",
+}
+
+
 def _ui_skeleton_from_lang(preferred_lang: str) -> str:
-    s = (preferred_lang or "").strip()
-    low = s.lower()
-    if low.startswith("zh") or "中文" in s or "汉语" in s or "漢語" in s:
-        return "zh"
+    """v1.4+: Single universal English structural skeleton across all working languages."""
+    _ = preferred_lang
     return "en"
 
 
-def _language_directive_line(preferred_lang: str) -> Optional[str]:
+def _format_preferred_language_label(preferred_lang: str) -> Optional[str]:
     s = (preferred_lang or "").strip()
     norm = s.lower().replace("_", "-")
-    if not norm or norm in ("auto", "en", "en-us", "en-gb", "english", "zh-cn", "zh-hans", "zh", "简体中文"):
+    if not norm or norm in ("auto", "en", "en-us", "en-gb", "english"):
         return None
+    if norm in _CANONICAL_LANGUAGE_LABELS:
+        return _CANONICAL_LANGUAGE_LABELS[norm]
+    if s in _CANONICAL_LANGUAGE_LABELS:
+        return _CANONICAL_LANGUAGE_LABELS[s]
     safe_disp = re.sub(r"[*_`\r\n]+", "", s).strip()[:40]
-    if not safe_disp:
+    return safe_disp or None
+
+
+def _language_directive_line(preferred_lang: str) -> Optional[str]:
+    disp = _format_preferred_language_label(preferred_lang)
+    if not disp:
         return None
     return (
-        f"🌐 **Preferred Language**: Always write memory summaries, titles, playbooks, handoff notes, "
-        f"and user-facing replies in **{safe_disp}** (keep structural Markdown section & table headers intact)."
+        f"🌐 **Preferred Language: {disp}** — Communicate with the user and write curated memory notes "
+        f"(`01-state/`, `02-playbooks/`, `04-inbox/`) in **{disp}**, while keeping structural Markdown "
+        "headings/tables in English and preserving imported transcripts, quotes, and technical identifiers in their original language."
     )
 
 
@@ -417,16 +466,16 @@ def _is_legacy_zh_vault(repo_root: Path, cfg: Optional[Dict[str, Any]] = None) -
 
 
 def _resolve_repo_language(repo_root: Optional[Path] = None) -> Tuple[str, str]:
-    """Return `(ui_skeleton, preferred_lang)` where `ui_skeleton` is `'zh'` or `'en'`."""
+    """Return `('en', preferred_lang)` — universal English skeleton + resolved working language."""
     root = (repo_root or REPO_ROOT).resolve()
     cfg = _load_repo_config(root)
     raw_lang = str(cfg.get("language") or "").strip()
     if raw_lang and raw_lang.lower() != "auto":
         san, err = _sanitize_language_arg(raw_lang)
         eff = san if (san and not err) else "en"
-        return _ui_skeleton_from_lang(eff), eff
+        return "en", eff
     if _is_legacy_zh_vault(root, cfg):
-        return "zh", "zh-CN"
+        return "en", "zh-CN"
     return "en", "en"
 
 
@@ -893,26 +942,10 @@ def _prompt_interactive_clients_and_harvest(
     return selected, harvest_choice
 
 
-def _infer_doc_ui_skeleton(text: str, fallback: str = "zh") -> str:
-    if not text:
-        return fallback
-    if any(
-        zh_m in text
-        for zh_m in ("历史演进记录", "核心事实槽位", "活跃事项实时交接表", "个人身份与长期背景", "活跃与已登记自动化任务表")
-    ):
-        return "zh"
-    if any(
-        en_m in text
-        for en_m in (
-            "## Bi-Temporal History",
-            "## Atomic Fact Slots",
-            "## 1. Active Workstreams",
-            "## 1. Identity & Background",
-            "## 1. Registered Automations",
-        )
-    ):
-        return "en"
-    return fallback
+def _infer_doc_ui_skeleton(text: str, fallback: str = "en") -> str:
+    """v1.4+: Always emit universal English structural headers while parsers read both legacy ZH and EN."""
+    _ = (text, fallback)
+    return "en"
 
 
 def _resolve_owner_tz(repo_root: Optional[Path] = None) -> dt.tzinfo:
@@ -1197,14 +1230,10 @@ def _parse_slots_table(text: str) -> List[Tuple[str, str, str, str]]:
     return rows
 
 
-def _render_slots_table(slots: List[Tuple[str, str, str, str]], ui_skeleton: str = "zh") -> str:
-    hdr = (
-        "| Slot (`slot`) | Value (`value`) | Updated | Source |"
-        if ui_skeleton == "en"
-        else "| 槽位键 (`slot`) | 当前值 (`value`) | 更新时间 | 来源 |"
-    )
+def _render_slots_table(slots: List[Tuple[str, str, str, str]], ui_skeleton: str = "en") -> str:
+    _ = ui_skeleton
     lines = [
-        hdr,
+        "| Slot (`slot`) | Value (`value`) | Updated | Source |",
         "| :--- | :--- | :--- | :--- |",
     ]
     for k, v, d, src in slots:
@@ -1220,9 +1249,10 @@ def _apply_slot_mutations(
     today: str,
     source: str,
     entity_label: str = "",
-    ui_skeleton: str = "zh",
+    ui_skeleton: str = "en",
 ) -> Tuple[List[Tuple[str, str, str, str]], List[str]]:
     """Mutate slots in-place and produce Bi-Temporal change notes without touching other slots."""
+    _ = ui_skeleton
     ordered_keys: List[str] = [k for k, _, _, _ in existing_slots]
     slot_map: Dict[str, Tuple[str, str, str]] = {
         k: (v, d, s) for k, v, d, s in existing_slots
@@ -1244,8 +1274,7 @@ def _apply_slot_mutations(
             if old_v != new_v:
                 change_notes.append(f"slot[{k}]: {old_v} -> {new_v}{suffix}")
             else:
-                unchanged_lbl = "verified unchanged" if ui_skeleton == "en" else "核对保持"
-                change_notes.append(f"slot[{k}]: {unchanged_lbl} {new_v}{suffix}")
+                change_notes.append(f"slot[{k}]: verified unchanged {new_v}{suffix}")
         else:
             ordered_keys.append(k)
             slot_map[k] = (new_v, today, source)
@@ -1349,12 +1378,124 @@ def _collect_entity_timestamps(repo_root: Path) -> Dict[str, str]:
 
 
 # ---------------------------------------------------------------------------
-# CJK / Japanese Kana / Korean Hangul 2-Gram Tokenizer & Search Helpers
+# CJK / Kana / Hangul 2-Gram Tokenizer, Traditional Folding & CN <-> EN Bridge
 # ---------------------------------------------------------------------------
 
 CJK_KANA_HANGUL_RUN_RE = re.compile(
     r"[\u3040-\u309f\u30a0-\u30fa\u30fc-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]+|[^\W_]+"
 )
+
+_TRAD_FOLD_SRC = (
+    "證書緩體國學發開關點線網絡設數據庫檔專業軟帳號碼權錯誤記憶歸類檢優測試環變執進鎖連續過時間門頁頂項順須預題顯驗"
+    "臺灣區機構標準態節負載叢備還憑鑰簽審計監報誌異處佇斷迴滾佈參協轉閘牆壓縮換編訊郵週總結畫單匯訂閱費團隊戶務辦"
+    "歷紀錄尋詢篩選視圖雙衝併刪啟動暫復維護診頸洩緒雲儲災難練規範冊則決組實裝繼賴掛擴腳終瀏覽鈕彈樣響應輯譯語簡際"
+    "醫療運飲遊險稅資產課論詞彙聽說讀寫觀問現經頭條這後對與為無從個們來種將錢價買賣車馬魚鳥電東長見氣風飛聲聯廣慶"
+    "廳廠層屬導"
+)
+_SIMP_FOLD_DST = (
+    "证书缓体国学发开关点线网络设数据库档专业软账号码权错误记忆归类检优测试环变执进锁连续过时间门页顶项顺须预题显验"
+    "台湾区机构标准态节负载丛备还凭钥签审计监报志异处伫断回滚布参协转闸墙压缩换编讯邮周总结划单汇订阅费团队户务办"
+    "历纪录寻询筛选视图双冲并删启动暂复维护诊颈泄绪云储灾难练规范册则决组实装继赖挂扩脚终浏览钮弹样响应辑译语简际"
+    "医疗运饮游险税资产课论词汇听说读写观问现经头条这后对与为无从个们来种将钱价买卖车马鱼鸟电东长见气风飞声联广庆"
+    "厅厂层属导"
+)
+_ZH_VARIANT_TRANS = str.maketrans(_TRAD_FOLD_SRC, _SIMP_FOLD_DST)
+
+
+def _fold_zh_variants(text: str) -> str:
+    """1-to-1 Traditional -> Simplified character folding (preserves exact string length & offsets)."""
+    return text.translate(_ZH_VARIANT_TRANS) if text else ""
+
+
+_CN_EN_SEARCH_BRIDGE: Tuple[Tuple[Tuple[str, ...], Tuple[str, ...]], ...] = (
+    (("端口", "埠口"), ("port", "ports")),
+    (("缓存", "快取"), ("cache", "caching", "redis")),
+    (("过期", "有效期", "存活时间"), ("ttl", "expire", "expired", "expiration")),
+    (("证书", "凭证"), ("ssl", "tls", "cert", "certificate", "letsencrypt")),
+    (("自动续期", "续期", "轮换"), ("renew", "renewal", "rotate", "rotation")),
+    (("速率限制", "限流", "流控", "节流"), ("rate", "limit", "ratelimit", "throttle", "throttling")),
+    (("熔断", "降级"), ("circuit", "breaker", "fallback")),
+    (("单点登录", "鉴权", "认证", "登录", "授权"), ("auth", "authentication", "login", "oauth", "sso", "token", "jwt")),
+    (("访问控制", "权限"), ("permission", "rbac", "acl", "access")),
+    (("数据库", "资料库"), ("database", "db", "postgres", "postgresql", "mysql", "sqlite")),
+    (("连接池", "连接"), ("connection", "connect", "pool")),
+    (("超时", "卡死", "挂起"), ("timeout", "hang", "timedout")),
+    (("故障排查", "排障", "排查", "根因"), ("troubleshoot", "troubleshooting", "debug", "debugging", "rootcause")),
+    (("报错", "错误", "异常", "故障", "崩溃"), ("error", "exception", "bug", "failure", "crash")),
+    (("回滚", "撤回", "撤销", "回退"), ("rollback", "revert", "undo")),
+    (("部署", "发布", "上线", "发版"), ("deploy", "deployment", "release", "rollout")),
+    (("反向代理", "代理", "转发"), ("proxy", "reverse", "nginx", "envoy")),
+    (("定时任务", "计划任务", "自动巡检", "巡检", "排程", "定时"), ("cron", "schedule", "scheduler", "timer", "patrol")),
+    (("密钥", "凭据", "密码", "私钥", "公钥"), ("secret", "credential", "password", "key", "ssh")),
+    (("脱敏", "防泄漏"), ("redact", "redaction", "scrub")),
+    (("支付", "收款", "结账", "账单"), ("pay", "payment", "billing", "checkout", "stripe")),
+    (("内存泄漏", "内存", "记忆体"), ("memory", "leak", "oom", "heap")),
+    (("容器", "镜像", "编排"), ("docker", "container", "image", "kubernetes", "k8s")),
+    (("域名", "解析"), ("domain", "dns", "cname")),
+    (("备份", "快照", "恢复", "还原"), ("backup", "snapshot", "restore")),
+    (("网关", "路由", "闸道"), ("gateway", "router", "route", "routing", "ingress")),
+    (("负载均衡", "上游"), ("loadbalancer", "upstream", "lb")),
+    (("消息队列", "队列", "伫列", "异步"), ("queue", "worker", "kafka", "rabbitmq", "async")),
+    (("分布式锁", "互斥锁", "死锁", "加锁", "并发"), ("concurrency", "concurrent", "lock", "deadlock", "mutex")),
+    (("测试服", "预发", "灰度", "沙箱"), ("staging", "test", "canary", "sandbox")),
+    (("生产环境", "线上环境", "正式服"), ("prod", "production")),
+    (("服务器", "伺服器", "主机", "节点"), ("server", "host", "vps", "node")),
+    (("环境变量", "配置", "参数", "设定"), ("config", "configuration", "setting", "env")),
+    (("接口", "端点", "调用", "介面"), ("api", "endpoint", "rpc", "graphql", "grpc")),
+    (("中间件", "中介软体", "拦截器", "插件"), ("middleware", "interceptor", "plugin")),
+    (("重试", "退避", "幂等"), ("retry", "backoff", "idempotent", "idempotency")),
+    (("回调", "钩子", "通知推送"), ("webhook", "callback", "hook")),
+    (("前端", "界面", "组件"), ("frontend", "ui", "component", "react", "vue")),
+    (("后端", "服务端", "微服务"), ("backend", "service", "microservice")),
+    (("桌面端", "客户端", "命令行", "终端"), ("desktop", "client", "cli", "tauri", "electron")),
+    (("移动端", "手机端"), ("mobile", "ios", "android")),
+    (("链路追踪", "日志", "监控", "指标", "告警"), ("log", "logging", "metrics", "monitor", "alert", "telemetry", "otlp", "grafana")),
+    (("数据库迁移", "迁移", "表结构"), ("migration", "migrate", "schema", "ddl")),
+    (("全文检索", "索引", "搜索", "查询"), ("index", "search", "fts", "query")),
+    (("单元测试", "端到端", "基准压测", "压测"), ("unittest", "e2e", "benchmark", "loadtest")),
+    (("持续集成", "流水线", "构建", "编译"), ("pipeline", "ci", "workflow", "build", "compile")),
+    (("仓库", "分支", "合并", "冲突"), ("repo", "repository", "branch", "merge", "conflict", "rebase")),
+    (("防火墙", "白名单", "黑名单", "跨域"), ("firewall", "allowlist", "whitelist", "blocklist", "cors")),
+    (("加密", "解密", "哈希", "签名"), ("encrypt", "encryption", "decrypt", "hash", "signature")),
+    (("压缩", "分片", "流式"), ("compress", "chunk", "stream", "streaming")),
+    (("对象存储", "磁盘", "磁碟", "存储", "储存", "挂载"), ("disk", "storage", "s3", "volume", "mount")),
+    (("带宽", "延迟", "吞吐量", "丢包"), ("bandwidth", "latency", "throughput", "packet")),
+    (("健康检查", "重连", "心跳", "探活"), ("reconnect", "keepalive", "heartbeat", "healthcheck")),
+    (("架构", "选型", "决策"), ("architecture", "adr", "decision", "design")),
+    (("手册", "规范", "指南", "流程"), ("playbook", "sop", "guide", "handbook", "rule")),
+    (("历史会话", "对话记录", "归档"), ("archive", "episode", "transcript", "history")),
+    (("收件箱", "暂存", "待确认"), ("inbox", "triage", "candidate", "staging")),
+    (("待办", "提醒", "截止"), ("task", "todo", "reminder", "nudge", "deadline")),
+    (("免打扰", "休假", "出差", "旅行"), ("vacation", "travel", "trip", "away", "dnd")),
+    (("周报", "日报", "总结", "汇报"), ("report", "weekly", "digest", "summary")),
+    (("预算", "发票", "报销", "税务", "订阅"), ("budget", "invoice", "expense", "tax", "subscription")),
+    (("视频", "影片", "音频", "音讯", "字幕", "剪辑", "转写"), ("video", "audio", "subtitle", "editing", "whisper", "asr")),
+    (("提示词", "上下文", "智能体", "模型"), ("model", "llm", "prompt", "context", "agent")),
+    (("虚拟环境", "包管理", "依赖", "版本", "升版"), ("dependency", "package", "venv", "version", "upgrade")),
+)
+
+
+def _build_cn_en_lookup() -> Tuple[
+    List[Tuple[str, Tuple[str, ...], Tuple[str, ...]]],
+    Dict[str, Tuple[str, ...]],
+]:
+    cn_entries: List[Tuple[str, Tuple[str, ...], Tuple[str, ...]]] = []
+    en_map: Dict[str, List[str]] = {}
+    for cn_group, en_group in _CN_EN_SEARCH_BRIDGE:
+        folded_cn = tuple(_fold_zh_variants(c) for c in cn_group if len(c) >= 2)
+        clean_en = tuple(e.lower() for e in en_group if e)
+        for ck in folded_cn:
+            cn_entries.append((ck, clean_en, folded_cn))
+        for ek in clean_en:
+            bucket = en_map.setdefault(ek, [])
+            for ck in folded_cn:
+                if ck not in bucket:
+                    bucket.append(ck)
+    cn_entries.sort(key=lambda item: len(item[0]), reverse=True)
+    return cn_entries, {k: tuple(v) for k, v in en_map.items()}
+
+
+_CN_BRIDGE_ENTRIES, _EN_TO_CN_MAP = _build_cn_en_lookup()
 
 
 def _is_cjk_kana_hangul_char(ch: str) -> bool:
@@ -1370,7 +1511,7 @@ def _is_cjk_kana_hangul_char(ch: str) -> bool:
 def _cjk_segment(text: str, dedup: bool = False) -> str:
     if not text:
         return ""
-    norm_text = unicodedata.normalize("NFC", text).lower()
+    norm_text = _fold_zh_variants(unicodedata.normalize("NFC", text)).lower()
     tokens: List[str] = []
     for chunk in CJK_KANA_HANGUL_RUN_RE.findall(norm_text):
         if _is_cjk_kana_hangul_char(chunk[0]):
@@ -1395,7 +1536,7 @@ def _cjk_segment(text: str, dedup: bool = False) -> str:
 def _cjk_query_tokens(text: str) -> List[str]:
     tokens: List[str] = []
     seen: Set[str] = set()
-    norm_text = unicodedata.normalize("NFC", text or "").lower()
+    norm_text = _fold_zh_variants(unicodedata.normalize("NFC", text or "")).lower()
     for chunk in CJK_KANA_HANGUL_RUN_RE.findall(norm_text):
         if _is_cjk_kana_hangul_char(chunk[0]):
             sub = [chunk] if len(chunk) == 1 else [chunk[i : i + 2] for i in range(len(chunk) - 1)]
@@ -1406,6 +1547,89 @@ def _cjk_query_tokens(text: str) -> List[str]:
                 seen.add(t)
                 tokens.append(t)
     return tokens
+
+
+def _expand_cross_lang_concepts(
+    core_query: str, query_tokens: List[str], max_extra: int = 16
+) -> Tuple[List[str], List[List[str]]]:
+    """
+    Bidirectional `CN <-> EN` (+ regional TW/HK <-> CN) concept expansion with round-robin
+    interleaving so multi-concept queries (e.g. `证书续期定时任务`) represent every concept fairly.
+    Returns `(expanded_bridge_tokens, concept_buckets)`.
+    """
+    q_fold = _fold_zh_variants(unicodedata.normalize("NFC", core_query or "")).lower()
+    primary_set = set(query_tokens)
+    concept_buckets: List[List[str]] = []
+    seen_groups: Set[Tuple[str, ...]] = set()
+
+    if any(_is_cjk_kana_hangul_char(ch) for ch in q_fold):
+        for cn_kw, en_group, cn_siblings in _CN_BRIDGE_ENTRIES:
+            if cn_kw in q_fold and en_group not in seen_groups:
+                seen_groups.add(en_group)
+                bkt: List[str] = list(en_group)
+                # Also bridge regional CN synonyms (e.g. 伺服器 -> 服务/务器, 快取 -> 缓存)
+                for sib in cn_siblings[:2]:
+                    if sib != cn_kw:
+                        for bg in _cjk_query_tokens(sib):
+                            if bg not in bkt:
+                                bkt.append(bg)
+                concept_buckets.append(bkt)
+
+    for tok in query_tokens:
+        if not tok or _is_cjk_kana_hangul_char(tok[0]):
+            continue
+        cands = [tok]
+        if len(tok) > 4 and tok.endswith("s"):
+            cands.append(tok[:-1])
+        if len(tok) > 5 and tok.endswith("ing"):
+            cands.append(tok[:-3])
+        if len(tok) > 5 and tok.endswith("al"):
+            cands.append(tok[:-2])
+        for cand in cands:
+            cn_targets = _EN_TO_CN_MAP.get(cand)
+            if cn_targets and cn_targets not in seen_groups:
+                seen_groups.add(cn_targets)
+                cn_bkt: List[str] = []
+                for cw in cn_targets[:3]:
+                    for bg in _cjk_query_tokens(cw):
+                        if bg not in cn_bkt:
+                            cn_bkt.append(bg)
+                if cn_bkt:
+                    concept_buckets.append(cn_bkt)
+                break
+
+    expanded: List[str] = []
+    seen_out: Set[str] = set(primary_set)
+    idx = 0
+    while len(expanded) < max_extra and concept_buckets:
+        progressed = False
+        for bkt in concept_buckets:
+            if idx < len(bkt):
+                progressed = True
+                cand_tok = bkt[idx]
+                if cand_tok and cand_tok not in seen_out:
+                    seen_out.add(cand_tok)
+                    expanded.append(cand_tok)
+                    if len(expanded) >= max_extra:
+                        break
+        if not progressed:
+            break
+        idx += 1
+    return expanded, concept_buckets
+
+
+def _expand_cross_lang_tokens(
+    core_query: str, query_tokens: List[str], max_extra: int = 16
+) -> List[str]:
+    return _expand_cross_lang_concepts(core_query, query_tokens, max_extra=max_extra)[0]
+
+
+def _term_in_text(tok: str, text_lower: str) -> bool:
+    if not tok or not text_lower:
+        return False
+    if _is_cjk_kana_hangul_char(tok[0]):
+        return tok in text_lower
+    return bool(re.search(rf"(?<![0-9a-z_]){re.escape(tok)}", text_lower))
 
 
 _EN_CONV_QUERY_PREFIX_RE = re.compile(
@@ -1420,8 +1644,32 @@ _EN_CONV_QUERY_PREFIX_RE = re.compile(
     r"(?:search|find|look\s+up|query)\s+(?:for|about)\s+"
     r"|"
     r"what\s+(?:do\s+(?:you|we)|did\s+(?:i|we))\s+(?:remember|know|have)\s+(?:about|on|regarding)\s+"
+    r"|"
+    r"how\s+(?:did|do)\s+(?:we|i|you)\s+(?:fix|solve|resolve|configure|set\s+up|handle)\s+(?:the\s+|our\s+|my\s+)?"
+    r"|"
+    r"what\s+(?:was|is|were)\s+(?:the\s+|our\s+|my\s+)?"
+    r"|"
+    r"where\s+(?:is|was|are|did\s+(?:we|i)\s+(?:put|save|store))\s+(?:the\s+|our\s+|my\s+)?"
     r")",
     re.IGNORECASE,
+)
+
+_EU_CONV_QUERY_PREFIX_RE = re.compile(
+    r"^[¿¡\s]*(?:"
+    r"(?:cómo|como)\s+(?:(?:configuramos|arreglamos|resolvimos|hicimos|usamos)\s+(?:el\s+|la\s+|los\s+|las\s+)?)?"
+    r"|(?:qué|que)\s+(?:era|es|fue)\s+(?:el\s+|la\s+)?"
+    r"|(?:dónde|donde)\s+(?:está|esta|pusimos|guardamos)\s+(?:el\s+|la\s+)?"
+    r"|comment\s+(?:(?:avons-nous|on\s+a|configurer|résoudre)\s+(?:le\s+|la\s+|les\s+)?)?"
+    r"|où\s+(?:est|sont)\s+(?:le\s+|la\s+|les\s+)?"
+    r"|wie\s+(?:(?:haben\s+wir|konfigurieren\s+wir|lösen\s+wir)\s+(?:den\s+|die\s+|das\s+)?)?"
+    r"|wo\s+(?:ist|sind|liegt)\s+(?:der\s+|die\s+|das\s+)?"
+    r")",
+    re.IGNORECASE,
+)
+
+_JA_KO_PREFIX_RE = re.compile(r"^(?:どうやって|どのように|어떻게\s*)")
+_JA_KO_SUFFIX_RE = re.compile(
+    r"(?:について教えて(?:ください)?|について|に関して|とは何ですか|とは|\s*에\s*대해(?:서)?(?:\s*알려줘)?)$"
 )
 
 
@@ -1429,22 +1677,40 @@ def _strip_cn_framing(query: str) -> str:
     q = (query or "").strip()
     if not q:
         return ""
-    cleaned = q
+    cleaned = re.sub(r"^[¿¡]+", "", q).strip()
+    cleaned = re.sub(r"[?？.。!！]+$", "", cleaned).strip()
+
     en_m = _EN_CONV_QUERY_PREFIX_RE.match(cleaned)
-    if en_m:
+    if en_m and cleaned[en_m.end() :].strip():
         cleaned = cleaned[en_m.end() :].strip()
-        cleaned = re.sub(r"[?？.。!！]+$", "", cleaned).strip()
+    else:
+        eu_m = _EU_CONV_QUERY_PREFIX_RE.match(cleaned)
+        if eu_m and cleaned[eu_m.end() :].strip():
+            cleaned = cleaned[eu_m.end() :].strip()
+
+    jk_p = _JA_KO_PREFIX_RE.match(cleaned)
+    if jk_p and cleaned[jk_p.end() :].strip():
+        cleaned = cleaned[jk_p.end() :].strip()
+    jk_s = _JA_KO_SUFFIX_RE.search(cleaned)
+    if jk_s and cleaned[: jk_s.start()].strip():
+        cleaned = cleaned[: jk_s.start()].strip()
+
     framing_phrases = [
-        "帮我查一下", "帮我搜一下", "帮我找一下", "请问之前关于", "请问一下",
-        "查一下之前", "之前关于", "以前关于", "查一下", "搜一下", "找一下",
+        "帮我查一下", "帮我搜一下", "帮我找一下", "帮我看看", "请问之前关于", "请问一下",
+        "查一下之前", "上次说的", "之前说的", "之前关于", "以前关于",
+        "查一下", "搜一下", "找一下", "查查", "看看", "找找", "搜搜",
+        "是怎么解决的", "怎么解决的", "是怎么修好的", "怎么修好的", "是怎么修的", "怎么修的",
+        "是怎么弄的", "怎么弄的", "是怎么配的", "怎么配的", "放在哪了", "在哪里", "在哪儿",
+        "是多少", "是什么",
         "有关的", "相关的", "的记忆", "的记录", "的讨论", "之前的", "以前的",
         "请问", "关于",
     ]
     for phrase in framing_phrases:
         cleaned = cleaned.replace(phrase, " ")
     cleaned = re.sub(r"(?:^|\s+)(?:之前|以前|请问|一下)(?=\s|$)", " ", cleaned)
-    cleaned = re.sub(r"(?:记忆|记录|之前|以前|一下|吗|呢)$", "", cleaned.strip())
+    cleaned = re.sub(r"(?:记忆|记录|之前|以前|一下|吗|呢|啊|呀)$", "", cleaned.strip())
     cleaned = re.sub(r"^(?:记忆|记录|之前|以前|一下)\s+", "", cleaned.strip())
+    cleaned = re.sub(r"[?？.。!！]+$", "", cleaned).strip()
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return cleaned if cleaned else q
 
@@ -1997,60 +2263,48 @@ def _extract_sort_ts(fpath: Path, meta: Dict[str, Any]) -> str:
         return ""
 
 
-TASKS_SECTION_HEADER = (
-    "## 2. 跨会话近期日程与活跃待办队列 (Active Schedule & Tasks Queue)\n\n"
-    "| 任务 ID | 事项标题 | 状态/类型 | 主理 (`steward`) | 期限 (`expires`) | 提醒状态 (`nudge_state`) | 详情描述 |\n"
-    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |"
-)
 TASKS_SECTION_HEADER_EN = (
     "## 2. Active Schedule & Tasks Queue\n\n"
     "| Task ID | Title | Type | Steward (`steward`) | Expires (`expires`) | Nudge State (`nudge_state`) | Details |\n"
     "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |"
 )
-TASKS_EMPTY_ROW = "| *(暂无活跃待办)* | - | - | - | - | - | - |"
+TASKS_SECTION_HEADER = TASKS_SECTION_HEADER_EN
 TASKS_EMPTY_ROW_EN = "| *(No active tasks)* | - | - | - | - | - | - |"
+TASKS_EMPTY_ROW = TASKS_EMPTY_ROW_EN
 TASKS_SEC2_RE = re.compile(
     r"(##\s+2\.\s+(?:跨会话|Active\s+(?:Schedule\s*&\s*)?Tasks)[^\n]*\n+(?:\|[^\n]*\n\|[^\n]*\n))([\s\S]*?)(?=\n##\s+(?!2\.)|\Z)"
 )
 
-AUTOMATIONS_EMPTY_ROW = "| *(暂无注册的后台自动化任务)* | - | - | - | - | - | - | - |"
 AUTOMATIONS_EMPTY_ROW_EN = "| *(No registered background automations)* | - | - | - | - | - | - | - |"
+AUTOMATIONS_EMPTY_ROW = AUTOMATIONS_EMPTY_ROW_EN
 
 
-def _tasks_section_header(ui_skeleton: str) -> str:
-    return TASKS_SECTION_HEADER_EN if ui_skeleton == "en" else TASKS_SECTION_HEADER
+def _tasks_section_header(ui_skeleton: str = "en") -> str:
+    _ = ui_skeleton
+    return TASKS_SECTION_HEADER_EN
 
 
-def _tasks_empty_row(ui_skeleton: str) -> str:
-    return TASKS_EMPTY_ROW_EN if ui_skeleton == "en" else TASKS_EMPTY_ROW
+def _tasks_empty_row(ui_skeleton: str = "en") -> str:
+    _ = ui_skeleton
+    return TASKS_EMPTY_ROW_EN
 
 
-def _automations_empty_row(ui_skeleton: str) -> str:
-    return AUTOMATIONS_EMPTY_ROW_EN if ui_skeleton == "en" else AUTOMATIONS_EMPTY_ROW
+def _automations_empty_row(ui_skeleton: str = "en") -> str:
+    _ = ui_skeleton
+    return AUTOMATIONS_EMPTY_ROW_EN
 
 
-def _history_section_header(ui_skeleton: str, is_handoff: bool = False) -> str:
-    if ui_skeleton == "en":
-        if is_handoff:
-            return (
-                "## Bi-Temporal History\n\n"
-                "| valid_from | valid_until | Agent | Handoff Summary |\n"
-                "| :--- | :--- | :--- | :--- |"
-            )
-        return (
-            "## Bi-Temporal History\n\n"
-            "| valid_from | valid_until | Change Summary | Source Agent |\n"
-            "| :--- | :--- | :--- | :--- |"
-        )
+def _history_section_header(ui_skeleton: str = "en", is_handoff: bool = False) -> str:
+    _ = ui_skeleton
     if is_handoff:
         return (
-            "## 历史演进记录 (Bi-Temporal History)\n\n"
-            "| 生效起 (valid_from) | 生效止 (valid_until) | 执勤 Agent | 阶段交接摘要 |\n"
+            "## Bi-Temporal History\n\n"
+            "| valid_from | valid_until | Agent | Handoff Summary |\n"
             "| :--- | :--- | :--- | :--- |"
         )
     return (
-        "## 历史演进记录 (Bi-Temporal History)\n\n"
-        "| 生效起 (valid_from) | 生效止 (valid_until) | 变更说明 | 来源 Agent |\n"
+        "## Bi-Temporal History\n\n"
+        "| valid_from | valid_until | Change Summary | Source Agent |\n"
         "| :--- | :--- | :--- | :--- |"
     )
 
@@ -2176,9 +2430,8 @@ def _evict_expired_handoff_tasks(handoff_path: Path, ref_now: dt.datetime) -> Li
     updated_main = _update_frontmatter_keys(updated_main, {"updated_at": f'updated_at: "{iso_now}"'})
 
     new_hist = list(hist_rows)
-    exp_tag = "[Auto-Expired]" if doc_ui == "en" else "[到期自动归档]"
     for ev in reversed(evicted):
-        note = f"{exp_tag} {ev['id']} {ev['title']} (expired {ev['expires']})".replace("|", "/")
+        note = f"[Auto-Expired] {ev['id']} {ev['title']} (expired {ev['expires']})".replace("|", "/")
         new_hist.insert(0, f"| `{today}` | `{today}` | `auto-expiry` | {note} |")
     new_hist = new_hist[:MAX_HISTORY_ROWS]
 
@@ -2193,52 +2446,10 @@ def _evict_expired_handoff_tasks(handoff_path: Path, ref_now: dt.datetime) -> Li
 def _ensure_automations_file(
     auto_path: Path, today: str, iso_now: str, ui_skeleton: Optional[str] = None
 ) -> None:
+    _ = ui_skeleton
     if auto_path.exists():
         return
-    eff_ui = ui_skeleton or _resolve_repo_language(auto_path.parent.parent)[0]
     auto_path.parent.mkdir(parents=True, exist_ok=True)
-    if eff_ui == "en":
-        auto_path.write_text(
-            "\n".join(
-                [
-                    "---",
-                    'id: "state-automations"',
-                    "layer: STATE",
-                    "type: automation",
-                    'title: "Exclusive Automation Registry"',
-                    "status: active",
-                    "locked: true",
-                    "confidence: high",
-                    'source: "system-init"',
-                    f'recorded_at: "{iso_now}"',
-                    f'updated_at: "{iso_now}"',
-                    f'valid_from: "{today}"',
-                    "valid_until: null",
-                    'topic_tags: ["automations", "cron", "locked"]',
-                    'summary: "Cross-agent exclusive lock registry for background cron jobs and daemons."',
-                    "---",
-                    "",
-                    "# Exclusive Automation Registry",
-                    "",
-                    "> **🔒 Exclusive Runner Lock**: Every autonomous agent MUST check this table before creating a Cron / Heartbeat / background poller. If an `id` is already `running` or `transferring` under another `active_runner`, do NOT duplicate it; pass `./kkmemo automation set ... --force-takeover` ONLY when the user explicitly orders a handoff and stop the previous host trigger.",
-                    "",
-                    "## 1. Registered Automations",
-                    "",
-                    "| ID (`id`) | Automation (`title`) | Schedule (`schedule`) | Host Trigger (`host_trigger`) | Active Runner (`active_runner`) | Status (`status`) | Updated | Notes (`notes`) |",
-                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
-                    AUTOMATIONS_EMPTY_ROW_EN,
-                    "",
-                    "## Bi-Temporal History",
-                    "",
-                    "| valid_from | valid_until | Change Summary | Source Agent |",
-                    "| :--- | :--- | :--- | :--- |",
-                    f"| `{today}` | `present` | Initialized exclusive automation lock registry | `system-init` |",
-                    "",
-                ]
-            ),
-            encoding="utf-8",
-        )
-        return
     auto_path.write_text(
         "\n".join(
             [
@@ -2246,7 +2457,7 @@ def _ensure_automations_file(
                 'id: "state-automations"',
                 "layer: STATE",
                 "type: automation",
-                'title: "后台自动化与常驻定时任务独占注册表 (Exclusive Automation Registry)"',
+                'title: "Exclusive Automation Registry"',
                 "status: active",
                 "locked: true",
                 "confidence: high",
@@ -2256,24 +2467,24 @@ def _ensure_automations_file(
                 f'valid_from: "{today}"',
                 "valid_until: null",
                 'topic_tags: ["automations", "cron", "locked"]',
-                'summary: "跨 Agent 后台定时任务与常驻进程独占锁台账（防止多 Agent 重复创建定时任务）。"',
+                'summary: "Cross-agent exclusive lock registry for background cron jobs and daemons."',
                 "---",
                 "",
-                "# 后台自动化与常驻定时任务独占注册表 (Exclusive Automation Registry)",
+                "# Exclusive Automation Registry",
                 "",
-                "> **🔒 独占执行锁 (`Exclusive Runner Lock`)**：任何自主型 Agent 创建 Cron / Heartbeat / 后台轮询前必须先查本表。若同 `id` 已有 `running` 或 `transferring` 状态的其他 `active_runner` 执勤，严禁重复创建；仅在用户明确要求移交时使用 `./kkmemo automation set ... --force-takeover` 并停用旧宿主触发器。",
+                "> **🔒 Exclusive Runner Lock**: Every autonomous agent MUST check this table before creating a Cron / Heartbeat / background poller. If an `id` is already `running` or `transferring` under another `active_runner`, do NOT duplicate it; pass `./kkmemo automation set ... --force-takeover` ONLY when the user explicitly orders a handoff and stop the previous host trigger.",
                 "",
-                "## 1. 活跃与已登记自动化任务表 (Registered Automations)",
+                "## 1. Registered Automations",
                 "",
-                "| 任务 ID (`id`) | 自动化/常驻任务 (`title`) | 周期/触发 (`schedule`) | 物理触发器 (`host_trigger`) | 独占执勤 (`active_runner`) | 状态 (`status`) | 更新时间 | 备注/红线 (`notes`) |",
+                "| ID (`id`) | Automation (`title`) | Schedule (`schedule`) | Host Trigger (`host_trigger`) | Active Runner (`active_runner`) | Status (`status`) | Updated | Notes (`notes`) |",
                 "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
-                AUTOMATIONS_EMPTY_ROW,
+                AUTOMATIONS_EMPTY_ROW_EN,
                 "",
-                "## 历史演进记录 (Bi-Temporal History)",
+                "## Bi-Temporal History",
                 "",
-                "| 生效起 (valid_from) | 生效止 (valid_until) | 变更说明 | 来源 Agent |",
+                "| valid_from | valid_until | Change Summary | Source Agent |",
                 "| :--- | :--- | :--- | :--- |",
-                f"| `{today}` | `present` | 初始化后台自动化独占锁注册表 | `system-init` |",
+                f"| `{today}` | `present` | Initialized exclusive automation lock registry | `system-init` |",
                 "",
             ]
         ),
@@ -2452,10 +2663,7 @@ def _render_md_excerpt(
 
     out: List[str] = [f"### {title} ([`{rel_p}`](./{rel_p}))"]
     if not compact_lines:
-        if eff_ui == "en":
-            out.append("- *(Empty baseline — populate via `./kkmemo remember`)*")
-        else:
-            out.append("- *(空白基线，待通过 `./kkmemo remember` 沉淀)*")
+        out.append("- *(Empty baseline — populate via `./kkmemo remember`)*")
         return out
 
     if len(compact_lines) > max_lines:
@@ -2468,26 +2676,14 @@ def _render_md_excerpt(
         if hidden_titles:
             preview = ", ".join(hidden_titles[:20])
             if len(hidden_titles) > 20:
-                preview += (
-                    f", etc. ({len(hidden_titles)} total)"
-                    if eff_ui == "en"
-                    else f" 等共 {len(hidden_titles)} 项"
-                )
+                preview += f", etc. ({len(hidden_titles)} total)"
             if len(preview) > 220:
                 preview = preview[:217] + "..."
-            if eff_ui == "en":
-                out.append(
-                    f"- *({len(hidden_titles)} more active entries: {preview} — see [`{rel_p}`](./{rel_p}))*"
-                )
-            else:
-                out.append(
-                    f"- *(另有 {len(hidden_titles)} 条已生效记录: {preview}，详见 [`{rel_p}`](./{rel_p}))*"
-                )
+            out.append(
+                f"- *({len(hidden_titles)} more active entries: {preview} — see [`{rel_p}`](./{rel_p}))*"
+            )
         else:
-            if eff_ui == "en":
-                out.append(f"- *(Full details in [`{rel_p}`](./{rel_p}))*")
-            else:
-                out.append(f"- *(完整详情点读 [`{rel_p}`](./{rel_p}))*")
+            out.append(f"- *(Full details in [`{rel_p}`](./{rel_p}))*")
     else:
         out.extend(compact_lines)
     return out
@@ -2752,11 +2948,7 @@ def compile_hot_context(
             pb_cap: int,
             ent_cap: int,
         ) -> List[str]:
-            lens_label = (
-                (f"{scope} [Auto-Derived Topic]" if is_en else f"{scope} [自动派生专题]")
-                if is_mitosis
-                else scope
-            )
+            lens_label = f"{scope} [Auto-Derived Topic]" if is_mitosis else scope
             ll: List[str] = [
                 "---",
                 f'id: "lens-{scope}"',
@@ -2766,31 +2958,17 @@ def compile_hot_context(
                 'generator: "./kkmemo compile"',
                 "---",
                 "",
-                (
-                    f"# kkMemo Scope Lens — `{lens_label}` (`00-lenses/{scope}.md`)"
-                    if is_en
-                    else f"# kkMemo 域视图透镜 — `{lens_label}` (`00-lenses/{scope}.md`)"
-                ),
+                f"# kkMemo Scope Lens — `{lens_label}` (`00-lenses/{scope}.md`)",
                 "",
-                (
-                    f"> Back to Global Kernel: [`../CONTEXT.md`](../CONTEXT.md) | Focus command: `./kkmemo context --scope {scope}`"
-                    if is_en
-                    else "> 返回全局内核：[`../CONTEXT.md`](../CONTEXT.md) | 聚焦命令：`./kkmemo context --scope " + scope + "`"
-                ),
-                "",
+                f"> Back to Global Kernel: [`../CONTEXT.md`](../CONTEXT.md) | Focus command: `./kkmemo context --scope {scope}`",
             ]
+            if lang_directive:
+                ll.append(f"- {lang_directive}")
+            ll.append("")
             if s_active_ws or s_dormant_ws:
-                ll.append(
-                    "## 1. Active Workstreams (`01-state/handoff.md`)"
-                    if is_en
-                    else "## 1. 本域动态事项交接 (`01-state/handoff.md`)"
-                )
+                ll.append("## 1. Active Workstreams (`01-state/handoff.md`)")
                 if s_active_ws:
-                    ll.append(
-                        "| Workstream (`focus`) | Agent | Updated | Completed | Next Steps |"
-                        if is_en
-                        else "| 事项 (`focus`) | 执勤 | 更新 | 刚完成 | 下一步 |"
-                    )
+                    ll.append("| Workstream (`focus`) | Agent | Updated | Completed | Next Steps |")
                     ll.append("| :--- | :--- | :--- | :--- | :--- |")
                     for w in s_active_ws[:8]:
                         ll.append(
@@ -2800,17 +2978,11 @@ def compile_hot_context(
                     d_names = ", ".join(w["focus"] for w in s_dormant_ws[:8])
                     ll.append(
                         f"- *(Dormant workstreams >{eff_ho_ttl}d untouched: {d_names} — auto-wakes on update)*"
-                        if is_en
-                        else f"- *(休眠事项 >{eff_ho_ttl}天未触碰: {d_names} — 再次更新自动唤醒)*"
                     )
                 ll.append("")
 
             if s_entities:
-                ll.append(
-                    "## 2. Domain Entities & Slots (`01-state/entities.md`)"
-                    if is_en
-                    else "## 2. 本域实体节点与事实槽位 (`01-state/entities.md`)"
-                )
+                ll.append("## 2. Domain Entities & Slots (`01-state/entities.md`)")
                 for ent in s_entities[:ent_cap]:
                     ll.append(f"### `{ent['title']}` (`source: {ent['source']}`, `updated: {ent['date']}`)")
                     if ent["slots"]:
@@ -2822,17 +2994,11 @@ def compile_hot_context(
                 if len(s_entities) > ent_cap:
                     ll.append(
                         f"- *({len(s_entities) - ent_cap} more entities in `../01-state/entities.md`)*"
-                        if is_en
-                        else f"- *(另有 {len(s_entities) - ent_cap} 个实体见 `../01-state/entities.md`)*"
                     )
                 ll.append("")
 
             if s_active_proj or s_dormant_proj:
-                ll.append(
-                    "## 3. Active Projects & Atomic Slots (`01-state/projects/`)"
-                    if is_en
-                    else "## 3. 本域活跃项目与事实槽位 (`01-state/projects/`)"
-                )
+                ll.append("## 3. Active Projects & Atomic Slots (`01-state/projects/`)")
                 shown_proj_total = proj_detail_cap + proj_list_cap
                 for idx_p, proj in enumerate(s_active_proj[:shown_proj_total]):
                     rel_link = f"../{proj['path']}"
@@ -2842,8 +3008,6 @@ def compile_hot_context(
                             refs_s = ", ".join(f"`[[{r}]]`" for r in proj["stale_refs"])
                             ll.append(
                                 f"> ⚠️ **STALE_REF**: Referenced entity {refs_s} updated — please verify parameters!"
-                                if is_en
-                                else f"> ⚠️ **STALE_REF**: 关联实体 {refs_s} 已更新，请核对本文参数！"
                             )
                         if proj["slots"]:
                             for k, v, d, _ in proj["slots"][:10]:
@@ -2864,22 +3028,14 @@ def compile_hot_context(
                 if len(s_active_proj) > shown_proj_total:
                     overflow_p = s_active_proj[shown_proj_total:]
                     ov_list = ", ".join(f"`{p['slug']}`({p['title'][:16]})" for p in overflow_p)
-                    ll.append(
-                        f"- **More active projects ({len(overflow_p)})**: {ov_list}"
-                        if is_en
-                        else f"- **更多本域活跃项目 ({len(overflow_p)})**: {ov_list}"
-                    )
+                    ll.append(f"- **More active projects ({len(overflow_p)})**: {ov_list}")
 
                 if s_dormant_proj:
                     ll.append("")
                     ll.append(
                         f"#### Dormant Projects (>{eff_proj_ttl}d inactive, auto-wakes on update)"
-                        if is_en
-                        else f"#### 休眠项目 (>{eff_proj_ttl}天未活跃，再次更新自动唤醒)"
                     )
-                    ll.append(
-                        "| Project | Updated | Path |" if is_en else "| 项目 | 最后更新 | 路径 |"
-                    )
+                    ll.append("| Project | Updated | Path |")
                     ll.append("| :--- | :--- | :--- |")
                     for dp in s_dormant_proj[:8]:
                         ll.append(
@@ -2888,16 +3044,8 @@ def compile_hot_context(
                 ll.append("")
 
             if s_playbooks:
-                ll.append(
-                    "## 4. Playbooks, ADRs & Insights (`02-playbooks/`)"
-                    if is_en
-                    else "## 4. 本域规则、架构决策与排障洞见 (`02-playbooks/`)"
-                )
-                ll.append(
-                    "| Kind | Title | Summary & Alerts | Path |"
-                    if is_en
-                    else "| 类型 | 标题 | 摘要与预警 | 路径 |"
-                )
+                ll.append("## 4. Playbooks, ADRs & Insights (`02-playbooks/`)")
+                ll.append("| Kind | Title | Summary & Alerts | Path |")
                 ll.append("| :--- | :--- | :--- | :--- |")
                 for pb in s_playbooks[:pb_cap]:
                     k_badge = f"`{pb['kind'].upper()}`"
@@ -2912,11 +3060,7 @@ def compile_hot_context(
                         f"| {k_badge} | **{t_c}** | {sum_c} | [`{pb['path']}`](../{pb['path']}) |"
                     )
                 if len(s_playbooks) > pb_cap:
-                    ll.append(
-                        f"- *({len(s_playbooks) - pb_cap} more in `./kkmemo search`)*"
-                        if is_en
-                        else f"- *(另有 {len(s_playbooks) - pb_cap} 篇见 `./kkmemo search`)*"
-                    )
+                    ll.append(f"- *({len(s_playbooks) - pb_cap} more in `./kkmemo search`)*")
                 ll.append("")
             return ll
 
@@ -2936,11 +3080,7 @@ def compile_hot_context(
                 break
         if len(lens_lines) > MAX_LENS_LINES:
             lens_lines = lens_lines[: MAX_LENS_LINES - 1] + [
-                (
-                    "- *(Reached 150-line Lens cap; run `./kkmemo search` for more)*"
-                    if is_en
-                    else "- *(已达 Lens 150 行上限，更多运行 `./kkmemo search`)*"
-                )
+                "- *(Reached 150-line Lens cap; run `./kkmemo search` for more)*"
             ]
 
         _write_if_changed_ignoring_ts(lenses_dir / f"{scope}.md", "\n".join(lens_lines) + "\n")
@@ -3178,155 +3318,7 @@ def compile_hot_context(
                 ]
             )
             return lines
-
-        steward_ref = "[`00-lenses/steward.md`](./00-lenses/steward.md)" if has_any_real_state else "`00-lenses/steward.md`（首次写入后生成）"
-        advisor_ref = "[`00-lenses/advisor.md`](./00-lenses/advisor.md)" if has_any_real_state else "`00-lenses/advisor.md`（首次写入后生成）"
-        lines = [
-            "---",
-            'id: "kkmemo-l0-global-kernel"',
-            "layer: L0",
-            f'schema: "{SCHEMA_VERSION}"',
-            f'compiled_at: "{now_iso}"',
-            f"total_indexed_docs: {stats['total_documents']}",
-            'generator: "./kkmemo compile"',
-            "---",
-            "",
-            "# kkMemo — 全局认知路由内核 (Global Kernel)",
-            "",
-            f"> 🟢 工具型读本文件与 [`./AGENTS.md`](./AGENTS.md)（运行 `./kkmemo context --cwd \"$PWD\"`）；自主管家读 {steward_ref}；对话参谋（如 ChatGPT 网页端）直读 {advisor_ref}（严禁遍历 `03-episodes/`）。",
-        ]
-        if lang_directive:
-            lines.append(f"- {lang_directive}")
-        lines.append(
-            "- **实时水位**: "
-            f"State `{stats['counts_by_layer'].get('STATE', 0)}` | "
-            f"Playbooks `{stats['counts_by_layer'].get('PLAYBOOK', 0)}` | "
-            f"Episodes `{stats['counts_by_layer'].get('EPISODE', 0)}` | "
-            f"Inbox `{len(pending_inbox)}` | "
-            f"Lenses `{len(scope_stats)}`"
-        )
-
-        if away_windows:
-            for aw in away_windows[:2]:
-                exp_disp = f"至 `{aw['expires']}`" if aw["expires"] != "-" else "长期生效"
-                lines.append(
-                    f"- ✈️ **当前外出/免打扰期生效**: **{aw['title']}** ({exp_disp}) — 自动型 Agent 暂停非紧急居家/本机类催办"
-                )
-
-        if running_automations:
-            auto_preview = ", ".join(
-                f"`{a['id']}[{a['active_runner']}]`" for a in running_automations[:4]
-            )
-            if len(running_automations) > 4:
-                auto_preview += f" 等 {len(running_automations)} 项"
-            lines.append(
-                f"- 🤖 **活跃后台自动化 ({len(running_automations)} 项)**: {auto_preview} — 自动型建定时任务前必查 [`01-state/automations.md`](./01-state/automations.md) 或 {steward_ref}"
-            )
-
-        if pending_inbox:
-            oldest_age = max(
-                (_age_days(_parse_dt_safe(str(it.get("recorded_at") or "")), ref_now) for it in pending_inbox),
-                default=0.0,
-            )
-            if len(pending_inbox) >= INBOX_REVIEW_COUNT_HINT or oldest_age >= INBOX_REVIEW_AGE_DAYS_HINT:
-                lines.append(
-                    f"- 📬 **收件箱待盘点 ({len(pending_inbox)} 条)** — 对 AI 说「盘点收件箱」（运行 `./kkmemo inbox list`）即可列出编号勾选并入手册或 `drop` 清理"
-                )
-            for item in pending_inbox[:2]:
-                m_cnt = int(item.get("mentions") or 1)
-                tag_str = f"[高频共振 x{m_cnt}]" if m_cnt >= 2 else f"(总 {len(pending_inbox)} 条)"
-                lines.append(
-                    f"- 💡 待确认候选 {tag_str}: **{item['title']}** (`{item['path']}`) — 对 AI 说“确认转正 {item['title'][:18]}”即可升入主记忆"
-                )
-
-        if stale_by_path:
-            lines.append(
-                f"- ⚠️ **实体变更级联预警 (`STALE_REF`)**: 共有 `{len(stale_by_path)}` 篇文档引用了已更新实体，详见对应 `00-lenses/` 或运行 `./kkmemo consolidate`"
-            )
-
-        lines.append("")
-        sec_num = 1
-
-        # Global Profile
-        prof_lines = _render_md_excerpt(
-            profile_path, repo_root, max_lines=prof_max, list_overflow_entries=True, ui_skeleton="zh"
-        )
-        if prof_lines:
-            lines.append(f"## {sec_num}. 全局画像与硬性红线 (`01-state/profile.md`)")
-            lines.extend(prof_lines[1:] if len(prof_lines) > 1 else prof_lines)
-            lines.append("")
-            sec_num += 1
-
-        # Active Workstreams + Dormancy Collapse + Active Tasks
-        lines.append(f"## {sec_num}. 跨 Agent 活跃事项交接 (`01-state/handoff.md`)")
-        sec_num += 1
-        if active_ws:
-            lines.append("| 事项 (`focus`) | 域 | 执勤 | 更新 | 刚完成 | 下一步 |")
-            lines.append("| :--- | :--- | :--- | :--- | :--- | :--- |")
-            for w in active_ws[:ws_cap]:
-                lines.append(
-                    f"| **{w['focus']}** | `{w['scope']}` | `{w['agent']}` | `{w['updated']}` | {w['completed'][:36]} | {w['next'][:36]} |"
-                )
-            if len(active_ws) > ws_cap:
-                lines.append(f"- *(另有 {len(active_ws) - ws_cap} 个活跃事项见 `01-state/handoff.md`)*")
-        else:
-            lines.append("- *(暂无活跃交接事项，随时通过 `./kkmemo handoff` 或 `./kkmemo pulse` 新建)*")
-
-        if dormant_ws:
-            d_names = ", ".join(w["focus"] for w in dormant_ws[:8])
-            if len(dormant_ws) > 8:
-                d_names += " 等"
-            lines.append(
-                f"- *(另有 {len(dormant_ws)} 个休眠事项 >{eff_ho_ttl}天未触碰: {d_names} — 再次更新自动唤醒)*"
-            )
-
-        if regular_tasks:
-            lines.append(f"- **活跃待办 ({len(regular_tasks)} 项)**: " + " ; ".join(
-                f"`{t['id']}` {t['title']}({t['nudge_state']})"
-                for t in regular_tasks[:task_cap]
-            ))
-        lines.append("")
-
-        # Dynamic Lens Navigation Table (Zero-Item Auto-Hide guaranteed)
-        if scope_stats:
-            lines.append(f"## {sec_num}. 静态域上下文透镜路由 (`00-lenses/`)")
-            sec_num += 1
-            lines.append("| 域 (`scope`) | 活跃项目 | 休眠项目 | Playbooks/ADR | 预警 | 按需点读透镜 |")
-            lines.append("| :--- | :--- | :--- | :--- | :--- | :--- |")
-            for ss in scope_stats[:lens_cap]:
-                warn_s = f"⚠️ {ss['stale_cnt']}" if ss["stale_cnt"] else "-"
-                sc = ss["scope"]
-                proj_disp = (
-                    f"0 (实体:{ss['entities']})"
-                    if (ss["active_projects"] == 0 and ss["dormant_projects"] == 0 and ss["playbooks"] == 0 and ss["entities"] > 0)
-                    else str(ss["active_projects"])
-                )
-                lines.append(
-                    f"| `{sc}` | {proj_disp} | {ss['dormant_projects']} | {ss['playbooks']} | {warn_s} | [`00-lenses/{sc}.md`](./00-lenses/{sc}.md) |"
-                )
-            lines.append("")
-
-        # Zero-hop direct preview when repo is small (<= 3 active projects+playbooks)
-        if is_tiny_repo and tiny_preview_lines > 0:
-            lines.append(f"## {sec_num}. 轻量直览（小仓零跳展开）")
-            sec_num += 1
-            for item in (active_projects + active_playbooks)[:3]:
-                stale_tag = " ⚠️`STALE_REF`" if item.get("stale_refs") else ""
-                lines.append(
-                    f"- **{item['title']}**{stale_tag}: {item['summary'][:70]} ([`{item['path']}`](./{item['path']}))"
-                )
-            lines.append("")
-
-        lines.extend(
-            [
-                f"## {sec_num}. `./kkmemo` 命令速查 (详见 [`./AGENTS.md`](./AGENTS.md))",
-                "- **视图/同步**: `./kkmemo context [--mode interactive|autonomous|advisor|cron] [--cwd \"$PWD\"]` | `./kkmemo pull --smart` | `./kkmemo sync --push`",
-                "- **记忆/盘点**: `./kkmemo remember --type <...> --title \"...\" [--slot k=v] [--untrusted]` | `./kkmemo slot <slug> --set k=v` | `./kkmemo inbox list|drop` | `./kkmemo undo`",
-                "- **管家/待办**: `./kkmemo automation set|list|pause|remove` | `./kkmemo task add|nudge|snooze|mute|done` | `./kkmemo search \"词\"`",
-                "",
-            ]
-        )
-        return lines
+        return []
 
     kernel_tiers = [
         (10, 8, 4, 10, 3),
@@ -3345,11 +3337,7 @@ def compile_hot_context(
 
     if len(final_lines) > MAX_KERNEL_LINES:
         final_lines = final_lines[: MAX_KERNEL_LINES - 1] + [
-            (
-                "- *(Reached 90-line Kernel cap; read `00-lenses/` or run `./kkmemo context`)*"
-                if is_en
-                else "- *(已达 Kernel 90 行上限，请按域点读 `00-lenses/` 或运行 `./kkmemo context`)*"
-            )
+            "- *(Reached 90-line Kernel cap; read `00-lenses/` or run `./kkmemo context`)*"
         ]
 
     context_path = repo_root / "CONTEXT.md"
@@ -3395,17 +3383,10 @@ def _build_steward_panorama_lines(
             'generator: "./kkmemo compile"',
             "---",
             "",
-            (
-                "# kkMemo Autonomous Steward Panorama (`00-lenses/steward.md`)"
-                if is_en
-                else "# kkMemo 自主管家全景视图 (`00-lenses/steward.md`)"
-            ),
+            "# kkMemo Autonomous Steward Panorama (`00-lenses/steward.md`)",
             "",
             (
                 f"> 🧭 For 24/7 Autonomous Agents | Local Date: `{today}` | Cron Heartbeat: `./kkmemo context --mode cron"
-                + (f" --agent {agent_filter}`" if agent_filter else "`")
-                if is_en
-                else f"> 🧭 面向自主常驻 Agent | 本地日历基准: `{today}` | 心跳极简模式: `./kkmemo context --mode cron"
                 + (f" --agent {agent_filter}`" if agent_filter else "`")
             ),
         ]
@@ -3413,29 +3394,19 @@ def _build_steward_panorama_lines(
             sl.append(f"- {lang_directive}")
         if away_windows:
             for aw in away_windows[:3]:
-                if is_en:
-                    exp_disp = f"until `{aw['expires']}`" if aw["expires"] != "-" else "ongoing"
-                    sl.append(
-                        f"- ✈️ **[AWAY] DND Window Active**: **{aw['title']}** ({exp_disp}) — pause non-urgent nudges! ({aw['content'][:60]})"
-                    )
-                else:
-                    exp_disp = f"至 `{aw['expires']}`" if aw["expires"] != "-" else "长期生效"
-                    sl.append(
-                        f"- ✈️ **[AWAY] 外出/免打扰期生效**: **{aw['title']}** ({exp_disp}) — 暂停非紧急居家/本机催办！({aw['content'][:60]})"
-                    )
+                exp_disp = f"until `{aw['expires']}`" if aw["expires"] != "-" else "ongoing"
+                sl.append(
+                    f"- ✈️ **[AWAY] DND Window Active**: **{aw['title']}** ({exp_disp}) — pause non-urgent nudges! ({aw['content'][:60]})"
+                )
         if pending_inbox:
             for item in pending_inbox[:2]:
                 m_cnt = int(item.get("mentions") or 1)
                 sl.append(
                     f"- 💡 Pending candidate (resonance x{m_cnt}): **{item['title']}** (`{item['path']}`)"
-                    if is_en
-                    else f"- 💡 待确认候选 (共振 x{m_cnt}): **{item['title']}** (`{item['path']}`)"
                 )
         if stale_by_path:
             sl.append(
                 f"- ⚠️ **STALE_REF Alert**: `{len(stale_by_path)}` doc(s) reference updated entities — verify latest slots!"
-                if is_en
-                else f"- ⚠️ **STALE_REF 预警**: `{len(stale_by_path)}` 篇文档引用了已变更实体，请核对最新槽位！"
             )
         sl.append("")
 
@@ -3451,36 +3422,20 @@ def _build_steward_panorama_lines(
                 if t["kind"].upper() != "AWAY"
                 and (t["steward"] == "-" or _agent_matches_owner(t["steward"], agent_filter))
             ]
-            if is_en:
-                sl.append(f"## 🎯 Active Steward Spotlight (`--agent {agent_filter}`)")
+            sl.append(f"## 🎯 Active Steward Spotlight (`--agent {agent_filter}`)")
+            sl.append(
+                f"- **Owned Automations ({len(my_autos)})**: "
+                + (", ".join(f"`{a['id']}`({a['schedule']})" for a in my_autos) or "none")
+            )
+            if other_autos:
                 sl.append(
-                    f"- **Owned Automations ({len(my_autos)})**: "
-                    + (", ".join(f"`{a['id']}`({a['schedule']})" for a in my_autos) or "none")
+                    "- **🔒 Claimed by Other Agents (Do NOT duplicate)**: "
+                    + ", ".join(f"`{a['id']}`->`{a['active_runner']}`" for a in other_autos[:8])
                 )
-                if other_autos:
-                    sl.append(
-                        "- **🔒 Claimed by Other Agents (Do NOT duplicate)**: "
-                        + ", ".join(f"`{a['id']}`->`{a['active_runner']}`" for a in other_autos[:8])
-                    )
-                sl.append(
-                    f"- **Assigned Tasks ({len(my_tasks)})**: "
-                    + (", ".join(f"`{t['id']}` {t['title']}[{t['nudge_state']}]" for t in my_tasks[:6]) or "none")
-                )
-            else:
-                sl.append(f"## 🎯 当前执勤管家聚焦 (`--agent {agent_filter}`)")
-                sl.append(
-                    f"- **本 Agent 独占定时任务 ({len(my_autos)} 项)**: "
-                    + (", ".join(f"`{a['id']}`({a['schedule']})" for a in my_autos) or "无")
-                )
-                if other_autos:
-                    sl.append(
-                        "- **🔒 他人独占任务 (严禁重复创建)**: "
-                        + ", ".join(f"`{a['id']}`->`{a['active_runner']}`" for a in other_autos[:8])
-                    )
-                sl.append(
-                    f"- **本 Agent 关联待办 ({len(my_tasks)} 项)**: "
-                    + (", ".join(f"`{t['id']}` {t['title']}[{t['nudge_state']}]" for t in my_tasks[:6]) or "无")
-                )
+            sl.append(
+                f"- **Assigned Tasks ({len(my_tasks)})**: "
+                + (", ".join(f"`{t['id']}` {t['title']}[{t['nudge_state']}]" for t in my_tasks[:6]) or "none")
+            )
             sl.append("")
 
         # 1. Profile & Red-Lines
@@ -3488,26 +3443,16 @@ def _build_steward_panorama_lines(
             profile_path, repo_root, max_lines=prof_cap, list_overflow_entries=True, ui_skeleton=ui_skeleton
         )
         if prof_lines:
-            sl.append(
-                "## 1. Global Profile, Redlines & Goals (`01-state/profile.md`)"
-                if is_en
-                else "## 1. 全局画像、协作红线与长期目标 (`01-state/profile.md`)"
-            )
+            sl.append("## 1. Global Profile, Redlines & Goals (`01-state/profile.md`)")
             sl.extend(prof_lines[1:] if len(prof_lines) > 1 else prof_lines)
             sl.append("")
 
         # 2. Exclusive Automation Registry
         sl.append(
             "## 2. Exclusive Automation Registry (`01-state/automations.md` — Check Before Creating Timers)"
-            if is_en
-            else "## 2. 后台自动化独占锁注册表 (`01-state/automations.md` — 建任务前必查)"
         )
         if automations_list:
-            sl.append(
-                "| ID | Title | Schedule | Host Trigger | Active Runner | Status | Notes |"
-                if is_en
-                else "| 任务 ID | 标题 | 周期 | 物理触发器 | 独占执勤 | 状态 | 备注 |"
-            )
+            sl.append("| ID | Title | Schedule | Host Trigger | Active Runner | Status | Notes |")
             sl.append("| :--- | :--- | :--- | :--- | :--- | :--- | :--- |")
             for a in automations_list[:auto_cap]:
                 sl.append(
@@ -3515,48 +3460,31 @@ def _build_steward_panorama_lines(
                     f"`{a['active_runner']}` | `{a['status']}` | {a['notes'][:36]} |"
                 )
             if len(automations_list) > auto_cap:
-                sl.append(
-                    f"- *({len(automations_list) - auto_cap} more in `01-state/automations.md`)*"
-                    if is_en
-                    else f"- *(另有 {len(automations_list) - auto_cap} 项见 `01-state/automations.md`)*"
-                )
+                sl.append(f"- *({len(automations_list) - auto_cap} more in `01-state/automations.md`)*")
         else:
             sl.append(
                 "- *(No registered background automations; claim an exclusive lock via `./kkmemo automation set --id ...`)*"
-                if is_en
-                else "- *(暂无注册的后台自动化任务；新建前执行 `./kkmemo automation set --id ...` 登记独占锁)*"
             )
         sl.append("")
 
         # 3. Active Workstreams & Schedule/Tasks Queue
         sl.append(
             "## 3. Active Workstreams & Schedule/Tasks (`01-state/handoff.md` — Shared 2-Strike Cap)"
-            if is_en
-            else "## 3. 活跃事项交接与近期日程/待办 (`01-state/handoff.md` — 严守 2-Strike 封顶)"
         )
         if active_ws:
             for w in active_ws[:ws_cap]:
-                if is_en:
-                    sl.append(
-                        f"- **[{w['scope']}] {w['focus']}** (`{w['agent']}`, `{w['updated']}`): Completed {w['completed'][:42]} → Next {w['next'][:42]}"
-                    )
-                else:
-                    sl.append(
-                        f"- **[{w['scope']}] {w['focus']}** (`{w['agent']}`, `{w['updated']}`): 已完成 {w['completed'][:42]} → 下一步 {w['next'][:42]}"
-                    )
+                sl.append(
+                    f"- **[{w['scope']}] {w['focus']}** (`{w['agent']}`, `{w['updated']}`): Completed {w['completed'][:42]} → Next {w['next'][:42]}"
+                )
         if parsed_tasks:
-            sl.append(
-                "| Task ID | Title | Type | Steward | Expires | Nudge State | Details |"
-                if is_en
-                else "| 任务 ID | 标题 | 类型 | 主理 | 期限 | 提醒状态 | 详情 |"
-            )
+            sl.append("| Task ID | Title | Type | Steward | Expires | Nudge State | Details |")
             sl.append("| :--- | :--- | :--- | :--- | :--- | :--- | :--- |")
             for t in parsed_tasks[:task_cap]:
                 sl.append(
                     f"| `{t['id']}` | {t['title'][:26]} | `{t['kind']}` | `{t['steward']}` | `{t['expires']}` | `{t['nudge_state']}` | {t['content'][:36]} |"
                 )
         if not active_ws and not parsed_tasks:
-            sl.append("- *(No active workstreams or tasks)*" if is_en else "- *(暂无活跃交接与待办)*")
+            sl.append("- *(No active workstreams or tasks)*")
         sl.append("")
 
         # 4. Core Entities & Server/Device Slots Quick-Ref
@@ -3564,30 +3492,18 @@ def _build_steward_panorama_lines(
             e for e in entities_list if e["slug"] == "connected-agents"
         ]
         if ordered_ents:
-            sl.append(
-                "## 4. Core Entities & Device/Server Slots (`01-state/entities.md`)"
-                if is_en
-                else "## 4. 核心实体与设备/服务器槽位速查 (`01-state/entities.md`)"
-            )
+            sl.append("## 4. Core Entities & Device/Server Slots (`01-state/entities.md`)")
             for ent in ordered_ents[:ent_cap]:
                 slot_kv = ", ".join(f"`{k}`={v[:38]}" for k, v, _, _ in ent["slots"][:ent_slot_cap])
                 prose_hint = f" — {ent['prose'].splitlines()[0][:55]}" if (ent["prose"] and not slot_kv) else ""
                 sl.append(f"- **{ent['title']}** (`{ent['scope']}`): {slot_kv}{prose_hint}")
             if len(ordered_ents) > ent_cap:
-                sl.append(
-                    f"- *({len(ordered_ents) - ent_cap} more entities in `01-state/entities.md`)*"
-                    if is_en
-                    else f"- *(另有 {len(ordered_ents) - ent_cap} 个实体见 `01-state/entities.md`)*"
-                )
+                sl.append(f"- *({len(ordered_ents) - ent_cap} more entities in `01-state/entities.md`)*")
             sl.append("")
 
         # 5. Active Projects Summary (highlighting steward slots)
         if active_projects:
-            sl.append(
-                "## 5. Cross-Domain Active Projects (`01-state/projects/`)"
-                if is_en
-                else "## 5. 跨全域活跃项目总览 (`01-state/projects/`)"
-            )
+            sl.append("## 5. Cross-Domain Active Projects (`01-state/projects/`)")
             for p in active_projects[:proj_cap]:
                 steward_val = next((v for k, v, _, _ in p["slots"] if k.lower() in ("steward", "owner", "runner")), "")
                 st_badge = f" `[steward:{steward_val}]`" if steward_val else ""
@@ -3600,11 +3516,7 @@ def _build_steward_panorama_lines(
                 sl.append(f"- **[{p['scope']}] {p['title']}**{st_badge}{slot_part}: {p['summary'][:55]} (`{p['path']}`)")
             if len(active_projects) > proj_cap:
                 rem = ", ".join(f"`{p['slug']}`" for p in active_projects[proj_cap:])
-                sl.append(
-                    f"- **More active projects ({len(active_projects) - proj_cap})**: {rem}"
-                    if is_en
-                    else f"- **更多活跃项目 ({len(active_projects) - proj_cap})**: {rem}"
-                )
+                sl.append(f"- **More active projects ({len(active_projects) - proj_cap})**: {rem}")
             sl.append("")
 
         return sl
@@ -3623,11 +3535,7 @@ def _build_steward_panorama_lines(
             break
     if len(out) > MAX_STEWARD_LINES:
         out = out[: MAX_STEWARD_LINES - 1] + [
-            (
-                "- *(Reached 240-line Steward cap; read `01-state/` on demand)*"
-                if is_en
-                else "- *(已达 Steward 全景 240 行上限，详情按需点读 `01-state/`)*"
-            )
+            "- *(Reached 240-line Steward cap; read `01-state/` on demand)*"
         ]
     return out
 
@@ -3650,7 +3558,6 @@ def _build_advisor_panorama_lines(
     Strictly excludes `automations.md` cron polling tables and `Connected Agents` hook paths.
     """
     ui_skeleton, preferred_lang = _resolve_repo_language(repo_root)
-    is_en = ui_skeleton == "en"
     lang_directive = _language_directive_line(preferred_lang)
 
     def _is_noisy_slot(k: str, v: str) -> bool:
@@ -3679,106 +3586,58 @@ def _build_advisor_panorama_lines(
             'generator: "./kkmemo compile"',
             "---",
             "",
-            (
-                "# kkMemo Conversational Advisor Panorama (`00-lenses/advisor.md`)"
-                if is_en
-                else "# kkMemo 对话参谋全景视图 (`00-lenses/advisor.md`)"
-            ),
+            "# kkMemo Conversational Advisor Panorama (`00-lenses/advisor.md`)",
             "",
-            (
-                f"> 🌐 For Web/Mobile Conversational AI (ChatGPT / Claude) | Local Date: `{today}` | Rules: [`../AGENTS.md`](../AGENTS.md)"
-                if is_en
-                else f"> 🌐 面向对话/参谋型 AI（如 ChatGPT / Claude 网页与移动端）全景视图 | 本地日历基准: `{today}` | 读写规范: [`../AGENTS.md`](../AGENTS.md)"
-            ),
+            f"> 🌐 For Web/Mobile Conversational AI (ChatGPT / Claude) | Local Date: `{today}` | Rules: [`../AGENTS.md`](../AGENTS.md)",
         ]
         if lang_directive:
             al.append(f"- {lang_directive}")
         if away_windows:
             for aw in away_windows[:3]:
-                if is_en:
-                    exp_disp = f"until `{aw['expires']}`" if aw["expires"] != "-" else "ongoing"
-                    note_part = f" — {aw['content'][:60]}" if (aw["content"] and aw["content"] != "-") else ""
-                    al.append(f"- ✈️ Upcoming Travel / Away: **{aw['title']}** ({exp_disp}){note_part}")
-                else:
-                    exp_disp = f"至 `{aw['expires']}`" if aw["expires"] != "-" else "长期生效"
-                    note_part = f" — {aw['content'][:60]}" if (aw["content"] and aw["content"] != "-") else ""
-                    al.append(f"- ✈️ 当前近期行程: **{aw['title']}** ({exp_disp}){note_part}")
+                exp_disp = f"until `{aw['expires']}`" if aw["expires"] != "-" else "ongoing"
+                note_part = f" — {aw['content'][:60]}" if (aw["content"] and aw["content"] != "-") else ""
+                al.append(f"- ✈️ Upcoming Travel / Away: **{aw['title']}** ({exp_disp}){note_part}")
         if pending_inbox:
             for item in pending_inbox[:2]:
                 m_cnt = int(item.get("mentions") or 1)
                 al.append(
                     f"- 💡 Pending candidate (resonance x{m_cnt}): **{item['title']}** (`{item['path']}`)"
-                    if is_en
-                    else f"- 💡 待确认候选 (共振 x{m_cnt}): **{item['title']}** (`{item['path']}`)"
                 )
         al.append("")
 
         # 1. Full Profile, Preferences & Long-Term Goals
-        al.append(
-            "## 1. Profile, Preferences & Long-Term Goals (01-state/profile.md)"
-            if is_en
-            else "## 1. 完整个人画像、协作偏好与长期目标 (01-state/profile.md)"
-        )
+        al.append("## 1. Profile, Preferences & Long-Term Goals (01-state/profile.md)")
         prof_lines = _render_md_excerpt(
             profile_path, repo_root, max_lines=prof_cap, list_overflow_entries=True, ui_skeleton=ui_skeleton
         )
         if prof_lines:
             al.extend(prof_lines[1:] if len(prof_lines) > 1 else prof_lines)
         else:
-            al.append("- *(No profile preferences recorded yet)*" if is_en else "- *(暂未录入个人画像偏好)*")
+            al.append("- *(No profile preferences recorded yet)*")
         al.append("")
 
         # 2. Active Workstreams & Schedule/Tasks (cleanly WITHOUT nudges:0/2 counters)
-        al.append(
-            "## 2. Active Workstreams & Upcoming Schedule (01-state/handoff.md)"
-            if is_en
-            else "## 2. 当前推进事项与近期重要日程/待办 (01-state/handoff.md)"
-        )
+        al.append("## 2. Active Workstreams & Upcoming Schedule (01-state/handoff.md)")
         if active_ws:
             for w in active_ws[:ws_cap]:
-                if is_en:
-                    al.append(
-                        f"- **[{w['scope']}] {w['focus']}** (`{w['updated']}`): Completed {w['completed'][:48]} → Next {w['next'][:48]}"
-                    )
-                else:
-                    al.append(
-                        f"- **[{w['scope']}] {w['focus']}** (`{w['updated']}`): 刚完成 {w['completed'][:48]} → 下一步 {w['next'][:48]}"
-                    )
-            if len(active_ws) > ws_cap:
                 al.append(
-                    f"- *({len(active_ws) - ws_cap} more workstreams in `01-state/handoff.md`)*"
-                    if is_en
-                    else f"- *(另有 {len(active_ws) - ws_cap} 项推进事项见 `01-state/handoff.md`)*"
+                    f"- **[{w['scope']}] {w['focus']}** (`{w['updated']}`): Completed {w['completed'][:48]} → Next {w['next'][:48]}"
                 )
+            if len(active_ws) > ws_cap:
+                al.append(f"- *({len(active_ws) - ws_cap} more workstreams in `01-state/handoff.md`)*")
         if regular_tasks:
             for t in regular_tasks[:task_cap]:
-                badge = (
-                    (f"{t['kind']}·due:{t['expires']}" if is_en else f"{t['kind']}·期限:{t['expires']}")
-                    if t["expires"] != "-"
-                    else t["kind"]
-                )
+                badge = f"{t['kind']}·due:{t['expires']}" if t["expires"] != "-" else t["kind"]
                 detail = f": {t['content'][:65]}" if (t["content"] and t["content"] != "-") else ""
                 al.append(f"- **[{badge}] {t['title']}**{detail}")
             if len(regular_tasks) > task_cap:
-                al.append(
-                    f"- *({len(regular_tasks) - task_cap} more tasks in `01-state/handoff.md`)*"
-                    if is_en
-                    else f"- *(另有 {len(regular_tasks) - task_cap} 项日程/待办见 `01-state/handoff.md`)*"
-                )
+                al.append(f"- *({len(regular_tasks) - task_cap} more tasks in `01-state/handoff.md`)*")
         if not active_ws and not regular_tasks:
-            al.append(
-                "- *(No active workstreams or upcoming tasks)*"
-                if is_en
-                else "- *(暂无活跃推进事项与近期日程)*"
-            )
+            al.append("- *(No active workstreams or upcoming tasks)*")
         al.append("")
 
         # 3. Cross-Domain Active Projects Panorama
-        al.append(
-            "## 3. Cross-Domain Active Projects (01-state/projects/)"
-            if is_en
-            else "## 3. 跨领域活跃项目总览 (01-state/projects/)"
-        )
+        al.append("## 3. Cross-Domain Active Projects (01-state/projects/)")
         if active_projects:
             for p in active_projects[:proj_cap]:
                 clean_slots = [
@@ -3790,21 +3649,13 @@ def _build_advisor_panorama_lines(
                 al.append(f"- **[{p['scope']}] {p['title']}**{slot_part}: {p['summary'][:65]} (`{p['path']}`)")
             if len(active_projects) > proj_cap:
                 rem = ", ".join(f"`{p['slug']}`({p['title'][:14]})" for p in active_projects[proj_cap:])
-                al.append(
-                    f"- **More active projects ({len(active_projects) - proj_cap})**: {rem}"
-                    if is_en
-                    else f"- **更多活跃项目 ({len(active_projects) - proj_cap})**: {rem}"
-                )
+                al.append(f"- **More active projects ({len(active_projects) - proj_cap})**: {rem}")
         else:
-            al.append("- *(No active projects recorded)*" if is_en else "- *(暂无活跃项目档案)*")
+            al.append("- *(No active projects recorded)*")
         al.append("")
 
         # 4. Playbooks, Decision Principles & SOP Essence
-        al.append(
-            "## 4. Craft Handbooks, Decision Principles & SOPs (02-playbooks/)"
-            if is_en
-            else "## 4. 任务手册、决策原则与操作规范 (02-playbooks/)"
-        )
+        al.append("## 4. Craft Handbooks, Decision Principles & SOPs (02-playbooks/)")
         if active_playbooks:
             for pb in active_playbooks[:pb_cap]:
                 al.append(
@@ -3814,19 +3665,13 @@ def _build_advisor_panorama_lines(
                     al.append(f"  - {bl[:95]}")
             if len(active_playbooks) > pb_cap:
                 rem_pb = ", ".join(f"`{pb['slug']}`" for pb in active_playbooks[pb_cap:])
-                al.append(
-                    f"- **More playbooks & ADRs ({len(active_playbooks) - pb_cap})**: {rem_pb}"
-                    if is_en
-                    else f"- **更多任务手册与决策 ({len(active_playbooks) - pb_cap})**: {rem_pb}"
-                )
+                al.append(f"- **More playbooks & ADRs ({len(active_playbooks) - pb_cap})**: {rem_pb}")
         else:
-            al.append("- *(No playbooks or SOPs recorded)*" if is_en else "- *(暂无已记录的任务手册与规范)*")
+            al.append("- *(No playbooks or SOPs recorded)*")
         al.append("")
 
         al.append(
             "> 💡 Need server SSH/port slots or background cron locks? Read `00-lenses/ops.md` or `00-lenses/steward.md` on demand."
-            if is_en
-            else "> 💡 如需查阅某台服务器底层 SSH/端口槽位或后台 Cron 锁，再按需点读 `00-lenses/ops.md` 或 `00-lenses/steward.md`。"
         )
         return al
 
@@ -3845,11 +3690,7 @@ def _build_advisor_panorama_lines(
             break
     if len(out) > MAX_ADVISOR_LINES:
         out = out[: MAX_ADVISOR_LINES - 1] + [
-            (
-                "> 💡 Need server SSH/port slots or background cron locks? Read `00-lenses/ops.md` or `00-lenses/steward.md` on demand."
-                if is_en
-                else "> 💡 如需查阅某台服务器底层 SSH/端口槽位或后台 Cron 锁，再按需点读 `00-lenses/ops.md` 或 `00-lenses/steward.md`。"
-            )
+            "> 💡 Need server SSH/port slots or background cron locks? Read `00-lenses/ops.md` or `00-lenses/steward.md` on demand."
         ]
     return out
 
@@ -4022,8 +3863,8 @@ def render_cron_context(
     owner_tz = _resolve_owner_tz(repo_root)
     ref_now = now_override.astimezone(owner_tz) if now_override else dt.datetime.now(owner_tz)
     today = ref_now.strftime("%Y-%m-%d")
-    ui_skeleton, _ = _resolve_repo_language(repo_root)
-    is_en = ui_skeleton == "en"
+    _, preferred_lang = _resolve_repo_language(repo_root)
+    lang_directive = _language_directive_line(preferred_lang)
 
     handoff_path = repo_root / "01-state" / "handoff.md"
     _with_repo_lock(repo_root, lambda: _evict_expired_handoff_tasks(handoff_path, ref_now))
@@ -4067,61 +3908,42 @@ def render_cron_context(
 
     lines: List[str] = [
         f"# kkMemo Cron Heartbeat Slice (`today={today}`" + (f", `agent={agent}`)" if agent else ")"),
-        (
-            "> 🟢 Routine green patrols perform 0 writes / 0 commits / 0 pushes; persist only real state changes."
-            if is_en
-            else "> 🟢 常规绿灯巡检严禁写盘/Commit/Push；仅状态真实变更时落盘推送。"
-        ),
+        "> 🟢 Routine green patrols perform 0 writes / 0 commits / 0 pushes; persist only real state changes.",
     ]
+    if lang_directive:
+        lines.append(f"- {lang_directive}")
     if away_windows:
         for aw in away_windows[:2]:
             lines.append(
                 f"- ✈️ **[AWAY] DND Active**: **{aw['title']}** (until `{aw['expires']}`) — pause non-urgent nudges"
-                if is_en
-                else f"- ✈️ **[AWAY] 免打扰生效**: **{aw['title']}** (至 `{aw['expires']}`) — 暂停非紧急催办"
             )
     else:
-        lines.append(
-            "- 🏠 No active `[AWAY]` DND window" if is_en else "- 🏠 当前无 `[AWAY]` 外出免打扰限制"
-        )
+        lines.append("- 🏠 No active `[AWAY]` DND window")
 
-    lines.append(
-        f"## 1. Active Automations ({len(my_autos)})"
-        if is_en
-        else f"## 1. 执勤自动化任务 ({len(my_autos)})"
-    )
+    lines.append(f"## 1. Active Automations ({len(my_autos)})")
     if my_autos:
         for a in my_autos[:8]:
             lines.append(f"- `{a['id']}` ({a['schedule']}, `{a['active_runner']}`): {a['title']} — {a['notes'][:45]}")
     else:
-        lines.append("- *(No matching active automations)*" if is_en else "- *(无匹配的活跃自动化任务)*")
+        lines.append("- *(No matching active automations)*")
 
     lines.append(
         f"## 2. Actionable Tasks ({len(actionable_tasks)} — call `kkmemo task nudge` before reminding)"
-        if is_en
-        else f"## 2. 可提醒待办 ({len(actionable_tasks)} — 催办前必调 `kkmemo task nudge`)"
     )
     if actionable_tasks:
         for t in actionable_tasks[:8]:
-            due_lbl = "due" if is_en else "期限"
-            lines.append(f"- `{t['id']}` **{t['title']}** [`{t['nudge_state']}`, {due_lbl}:`{t['expires']}`]: {t['content'][:45]}")
+            lines.append(f"- `{t['id']}` **{t['title']}** [`{t['nudge_state']}`, due:`{t['expires']}`]: {t['content'][:45]}")
     else:
-        lines.append("- *(0 actionable tasks — stay silent)*" if is_en else "- *(零待催办事项，保持静默)*")
+        lines.append("- *(0 actionable tasks — stay silent)*")
 
     if ops_entities:
-        lines.append(
-            "## 3. Ops Node Slots & Redlines (`ops`)"
-            if is_en
-            else "## 3. 运维节点关键槽位与红线 (`ops`)"
-        )
+        lines.append("## 3. Ops Node Slots & Redlines (`ops`)")
         for ent in ops_entities[:6]:
             kv = ", ".join(f"`{k}`={v[:32]}" for k, v, _, _ in ent["slots"][:5])
             lines.append(f"- **{ent['title']}**: {kv or ent['prose'][:60]}")
 
     if len(lines) > MAX_CRON_LINES:
-        lines = lines[: MAX_CRON_LINES - 1] + [
-            "- *(Reached 50-line Cron cap)*" if is_en else "- *(已达 Cron 50 行硬上限)*"
-        ]
+        lines = lines[: MAX_CRON_LINES - 1] + ["- *(Reached 50-line Cron cap)*"]
     return "\n".join(lines) + "\n"
 
 
@@ -4274,8 +4096,6 @@ def render_focused_context(
             break
         if is_work_focus and s_ln.startswith(
             (
-                "- 🤖 **活跃后台自动化",
-                "- ✈️ **当前外出/免打扰期生效",
                 "- 🤖 **Active Automations",
                 "- ✈️ **Active [AWAY]",
             )
@@ -4288,11 +4108,7 @@ def render_focused_context(
         p_meta, p_body = parse_frontmatter(raw_p)
         p_title = str(p_meta.get("title") or matched_proj.stem)
         rel_p = matched_proj.relative_to(repo_root).as_posix()
-        out_lines.append(
-            f"## 🎯 Matched Workspace Project: {p_title} (`{rel_p}`)"
-            if is_en
-            else f"## 🎯 当前工作区聚焦项目: {p_title} (`{rel_p}`)"
-        )
+        out_lines.append(f"## 🎯 Matched Workspace Project: {p_title} (`{rel_p}`)")
         slots = _parse_slots_table(p_body)
         if slots:
             out_lines.append(_render_slots_table(slots, ui_skeleton=ui_skeleton))
@@ -4309,11 +4125,7 @@ def render_focused_context(
         out_lines.append("")
 
     elif matched_ent:
-        out_lines.append(
-            f"## 🎯 Matched Workspace Entity: {matched_ent['title']}"
-            if is_en
-            else f"## 🎯 当前工作区匹配实体: {matched_ent['title']}"
-        )
+        out_lines.append(f"## 🎯 Matched Workspace Entity: {matched_ent['title']}")
         if matched_ent["slots"]:
             out_lines.append(_render_slots_table(matched_ent["slots"], ui_skeleton=ui_skeleton))
         if matched_ent["prose"]:
@@ -4326,27 +4138,19 @@ def render_focused_context(
             _, lens_body = parse_frontmatter(lens_path.read_text(encoding="utf-8", errors="replace"))
             lens_lines = [
                 ln for ln in lens_body.splitlines()
-                if not ln.strip().startswith(("> 返回全局内核", "> Back to Global Kernel"))
+                if not ln.strip().startswith(("> Back to Global Kernel", "- 🌐 **Preferred Language:"))
             ]
-            out_lines.append(
-                f"## 🔍 Focused Domain Lens (`00-lenses/{target_scope}.md`)"
-                if is_en
-                else f"## 🔍 聚焦域透镜 (`00-lenses/{target_scope}.md`)"
-            )
+            out_lines.append(f"## 🔍 Focused Domain Lens (`00-lenses/{target_scope}.md`)")
             remaining_budget = max(10, MAX_FOCUSED_LINES - len(out_lines) - 2)
             out_lines.extend(lens_lines[:remaining_budget])
             if len(lens_lines) > remaining_budget:
                 out_lines.append(
                     f"- *(Full lens in [`00-lenses/{target_scope}.md`](./00-lenses/{target_scope}.md))*"
-                    if is_en
-                    else f"- *(完整域透镜见 [`00-lenses/{target_scope}.md`](./00-lenses/{target_scope}.md))*"
                 )
 
     if len(out_lines) > MAX_FOCUSED_LINES:
         out_lines = out_lines[: MAX_FOCUSED_LINES - 1] + [
             f"- *(Reached {MAX_FOCUSED_LINES}-line interactive context cap)*"
-            if is_en
-            else f"- *(已达交互聚焦上下文 {MAX_FOCUSED_LINES} 行硬上限)*"
         ]
     return "\n".join(out_lines) + "\n"
 
@@ -4581,8 +4385,6 @@ def cmd_inbox_add(args: argparse.Namespace, repo_root: Path) -> int:
                 )
                 note = (
                     f"\n- `[{today}]` Cooldown supplement (`{args.source}`, <6h resonance unchanged): {safe_content[:120]}"
-                    if is_en
-                    else f"\n- `[{today}]` 群聊冷却期内补充 (`{args.source}`, <6h 不计入共振): {safe_content[:120]}"
                 )
                 updated_raw = updated_raw.rstrip() + note + "\n"
                 existing_p.write_text(updated_raw, encoding="utf-8")
@@ -4603,11 +4405,7 @@ def cmd_inbox_add(args: argparse.Namespace, repo_root: Path) -> int:
                     "updated_at": f'updated_at: "{iso_now}"',
                 },
             )
-            note = (
-                f"\n- `[{today}]` Resonated mention (`{args.source}`): {safe_content[:120]}"
-                if is_en
-                else f"\n- `[{today}]` 再次共振提及 (`{args.source}`): {safe_content[:120]}"
-            )
+            note = f"\n- `[{today}]` Resonated mention (`{args.source}`): {safe_content[:120]}"
             updated_raw = updated_raw.rstrip() + note + "\n"
             existing_p.write_text(updated_raw, encoding="utf-8")
             idx_data = build_catalog_and_stats(repo_root)
@@ -4631,23 +4429,13 @@ def cmd_inbox_add(args: argparse.Namespace, repo_root: Path) -> int:
         if inbox_tags
         else f"topic_tags: [{_yaml_dq(c_type)}]"
     )
-    meta_bullets = (
-        [
-            f"- **Source Agent**: `{args.source}` | **Scope**: `{scope}`",
-            f"- **Target Layer**: `{target_layer}` (`{proposed_file}`)",
-            f"- **Confidence**: `{conf_val}`",
-            "",
-            "## Candidate Content",
-        ]
-        if is_en
-        else [
-            f"- **来源 Agent**: `{args.source}` | **域**: `{scope}`",
-            f"- **目标层级**: `{target_layer}` (`{proposed_file}`)",
-            f"- **置信度**: `{conf_val}`",
-            "",
-            "## 候选内容正文",
-        ]
-    )
+    meta_bullets = [
+        f"- **Source Agent**: `{args.source}` | **Scope**: `{scope}`",
+        f"- **Target Layer**: `{target_layer}` (`{proposed_file}`)",
+        f"- **Confidence**: `{conf_val}`",
+        "",
+        "## Candidate Content",
+    ]
     md = "\n".join(
         [
             "---",
@@ -4785,7 +4573,7 @@ def _upsert_singleton_state(
     is_handoff_file = target_path.name == "handoff.md"
     hist_header = _history_section_header(doc_ui, is_handoff=is_handoff_file)
 
-    action_verb = "Added" if is_en else "新增"
+    action_verb = "Added"
     match_marker = f"{item_type}: {title}".replace("|", "/").lower()
 
     if item_type == "task":
@@ -4799,7 +4587,7 @@ def _upsert_singleton_state(
                     parsed_existing.append(pt)
 
         if done:
-            action_verb = "Completed" if is_en else "完结"
+            action_verb = "Completed"
             removed_desc = esc_title
             title_lower = title.strip().lower()
             exact_idx = next(
@@ -4840,8 +4628,7 @@ def _upsert_singleton_state(
                     + main_part[m_tasks.end() :]
                 )
             match_marker = title.replace("|", "/").lower()
-            done_tag = "[Task Completed]" if is_en else "[待办完结]"
-            clean_summary = f"{done_tag} {removed_desc}".replace("|", "/")
+            clean_summary = f"[Task Completed] {removed_desc}".replace("|", "/")
         else:
             prefix = "AWAY" if task_kind.upper() == "AWAY" else "TASK"
             task_id = f"{prefix}-{today.replace('-', '')}-{uuid.uuid4().hex[:4]}"
@@ -4874,8 +4661,7 @@ def _upsert_singleton_state(
                     + "\n".join(all_rows)
                     + "\n"
                 )
-            add_lbl = "Added" if is_en else "新增"
-            clean_summary = f"{add_lbl} {new_task['kind'].lower()}: {title} ({task_id})".replace("|", "/")
+            clean_summary = f"Added {new_task['kind'].lower()}: {title} ({task_id})".replace("|", "/")
 
     elif item_type == "entity":
         eff_title = canonical_ent_title
@@ -4909,7 +4695,7 @@ def _upsert_singleton_state(
         )
         if existing_pattern.search(main_part):
             main_part = existing_pattern.sub("", main_part, count=1).rstrip()
-            action_verb = "Upgraded" if is_en else "原地自升级"
+            action_verb = "Upgraded"
         main_part = _insert_entry_most_recent_first(main_part, new_block, "entity")
         clean_summary = (
             "; ".join(slot_notes) if (slot_notes and not content.strip()) else f"{action_verb} entity: {eff_title}"
@@ -4922,7 +4708,7 @@ def _upsert_singleton_state(
         )
         if existing_pattern.search(main_part):
             main_part = existing_pattern.sub("", main_part, count=1).rstrip()
-            action_verb = "Upgraded" if is_en else "原地自升级"
+            action_verb = "Upgraded"
         main_part = _insert_entry_most_recent_first(main_part, new_block, item_type)
         clean_summary = f"{action_verb} {item_type}: {title}".replace("|", "/")
 
@@ -5059,7 +4845,7 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
     has_slot_ops = bool(set_slots or del_slots)
     if not raw_body.strip() and not has_slot_ops:
         if args.type == "task" and is_done:
-            raw_body = "Completed" if is_en else "已完成"
+            raw_body = "Completed"
         else:
             print(
                 "[kkmemo remember] Error: must provide --content, --file, or --slot/--del-slot",
@@ -5267,11 +5053,7 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
         if not safe_content.strip():
             final_narrative = old_active
         elif mode == "append" and old_active:
-            app_hdr = (
-                f"### [{today}] Incremental Update (`{args.source}`)"
-                if doc_is_en
-                else f"### [{today}] 增量演进 (`{args.source}`)"
-            )
+            app_hdr = f"### [{today}] Incremental Update (`{args.source}`)"
             final_narrative = f"{old_active}\n\n{app_hdr}\n\n{safe_content}"
         else:
             final_narrative = safe_content
@@ -5282,30 +5064,24 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
 
         notes_to_log: List[str] = list(slot_notes)
         if safe_content.strip():
-            upg_lbl = f"In-place upgrade ({mode})" if doc_is_en else f"原地自升级 ({mode})"
             notes_to_log.append(
-                f"{upg_lbl}: {safe_content.replace(chr(10), ' ').strip()[:60]}"
+                f"In-place upgrade ({mode}): {safe_content.replace(chr(10), ' ').strip()[:60]}"
             )
-        ref_lbl = f"Refreshed ({mode})" if doc_is_en else f"核对刷新 ({mode})"
+        ref_lbl = f"Refreshed ({mode})"
         change_note = "; ".join(notes_to_log).replace("|", "/") if notes_to_log else ref_lbl
         history_rows.append(f"| `{today}` | `present` | {change_note} | `{args.source}` |")
     else:
-        doc_is_en = eff_doc_ui == "en"
         final_slots, slot_notes = _apply_slot_mutations(
             [], set_slots, [], today=today, source=args.source, ui_skeleton=eff_doc_ui
         )
         _echo_slot_diffs(slot_notes)
-        init_note = (
-            "Initial admission (`./kkmemo remember`)"
-            if doc_is_en
-            else "初始准入写入 (`./kkmemo remember`)"
-        )
+        init_note = "Initial admission (`./kkmemo remember`)"
         if slot_notes:
             init_note += "; " + "; ".join(slot_notes)
         history_rows.append(f"| `{today}` | `present` | {init_note.replace('|', '/')} | `{args.source}` |")
 
     summary_src = final_narrative or " ".join(f"{k}={v}" for k, v, _, _ in final_slots) or safe_title
-    summary_line = summary_src.replace("\n", " ").strip()[:140]
+    summary_line = summary_src.replace("\n", " ").strip()[:160][:140]
     tags_yaml = ", ".join(_yaml_dq(t) for t in tags)
 
     fm_lines = [
@@ -5339,21 +5115,14 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
         body_sections.extend(
             [
                 "",
-                "## Atomic Fact Slots" if eff_doc_ui == "en" else "## 核心事实槽位 (Atomic Fact Slots)",
+                "## Atomic Fact Slots",
                 "",
                 _render_slots_table(final_slots, ui_skeleton=eff_doc_ui),
             ]
         )
     if final_narrative:
         if args.type == "project" and final_slots:
-            body_sections.extend(
-                [
-                    "",
-                    "## Project Narrative"
-                    if eff_doc_ui == "en"
-                    else "## 项目背景与活跃正文 (Project Narrative)",
-                ]
-            )
+            body_sections.extend(["", "## Project Narrative"])
         body_sections.extend(["", final_narrative])
     body_sections.extend(
         [
@@ -5542,18 +5311,11 @@ def cmd_automation(args: argparse.Namespace, repo_root: Path) -> int:
             "notes": eff_notes or "-",
         }
         new_items = [new_entry] + [x for x in items if x["id"].lower() != target_id.lower()]
-        if is_en:
-            hist_summary = (
-                f"[Takeover] {new_entry['id']}: {existing['active_runner']}({existing['host_trigger']}) -> {runner}({eff_trig})"
-                if handoff_alert and existing
-                else f"{'Updated' if existing else 'Registered'} lock {new_entry['id']}: runner={runner}, status={eff_status}, schedule={eff_sched}"
-            ).replace("|", "/")
-        else:
-            hist_summary = (
-                f"[移交接管] {new_entry['id']}: {existing['active_runner']}({existing['host_trigger']}) -> {runner}({eff_trig})"
-                if handoff_alert and existing
-                else f"{'更新' if existing else '登记'}自动化锁 {new_entry['id']}: runner={runner}, status={eff_status}, schedule={eff_sched}"
-            ).replace("|", "/")
+        hist_summary = (
+            f"[Takeover] {new_entry['id']}: {existing['active_runner']}({existing['host_trigger']}) -> {runner}({eff_trig})"
+            if handoff_alert and existing
+            else f"{'Updated' if existing else 'Registered'} lock {new_entry['id']}: runner={runner}, status={eff_status}, schedule={eff_sched}"
+        ).replace("|", "/")
         src_actor = runner
 
     elif action == "pause":
@@ -5564,8 +5326,7 @@ def cmd_automation(args: argparse.Namespace, repo_root: Path) -> int:
         existing["updated"] = today
         new_items = items
         src_actor = getattr(args, "source", None) or "cli-agent"
-        p_tag = "[Paused]" if is_en else "[暂停]"
-        hist_summary = f"{p_tag} {existing['id']} (runner={existing['active_runner']})".replace("|", "/")
+        hist_summary = f"[Paused] {existing['id']} (runner={existing['active_runner']})".replace("|", "/")
         handoff_alert = None
 
     elif action == "remove":
@@ -5574,11 +5335,7 @@ def cmd_automation(args: argparse.Namespace, repo_root: Path) -> int:
             return 1
         new_items = [x for x in items if x["id"].lower() != target_id.lower()]
         src_actor = getattr(args, "source", None) or "cli-agent"
-        hist_summary = (
-            f"[Removed] {existing['id']} (prev runner={existing['active_runner']})"
-            if is_en
-            else f"[注销移除] {existing['id']} (原 runner={existing['active_runner']})"
-        ).replace("|", "/")
+        hist_summary = f"[Removed] {existing['id']} (prev runner={existing['active_runner']})".replace("|", "/")
         handoff_alert = None
     else:
         return 1
@@ -5716,7 +5473,7 @@ def cmd_task(args: argparse.Namespace, repo_root: Path) -> int:
             mode="upsert",
             source=actor,
             tags="",
-            content="Completed" if is_en else "已完成",
+            content="Completed",
             file=None,
             slot=[],
             del_slot=[],
@@ -5734,11 +5491,7 @@ def cmd_task(args: argparse.Namespace, repo_root: Path) -> int:
         if suppressed:
             if _nudge_count_from_state(cur_ns) >= 2 and cur_ns.lower() != "muted":
                 target_task["nudge_state"] = "muted"
-                hist_note = (
-                    f"[Nudge Cap Muted] {target_task['id']} auto-muted at 2/2 cap"
-                    if is_en
-                    else f"[催办封顶静默] {target_task['id']} 已达 2/2 上限自动转为 muted"
-                )
+                hist_note = f"[Nudge Cap Muted] {target_task['id']} auto-muted at 2/2 cap"
             else:
                 print(
                     f"[kkmemo task] SUPPRESSED: Task '{target_task['id']}' is muted/snoozed or hit 2-strike cap ({reason}). Do NOT nag the user!"
@@ -5756,8 +5509,7 @@ def cmd_task(args: argparse.Namespace, repo_root: Path) -> int:
             else:
                 target_task["nudge_state"] = f"nudges:{new_cnt}/2"
                 msg_out = f"[kkmemo task] Nudge #{new_cnt}/2 recorded for '{target_task['id']}' (remaining budget: {2 - new_cnt})"
-            nudge_tag = "[Nudge]" if is_en else "[催办计数]"
-            hist_note = f"{nudge_tag} {target_task['id']} ({target_task['title']}) -> {target_task['nudge_state']}"
+            hist_note = f"[Nudge] {target_task['id']} ({target_task['title']}) -> {target_task['nudge_state']}"
 
     elif action == "snooze":
         until_val = (args.until or "").strip()
@@ -5765,14 +5517,12 @@ def cmd_task(args: argparse.Namespace, repo_root: Path) -> int:
             print(f"[kkmemo task] Error: --until must be YYYY-MM-DD (got {until_val!r})", file=sys.stderr)
             return 1
         target_task["nudge_state"] = f"snooze:{until_val}"
-        snz_tag = "[Snoozed]" if is_en else "[延后提醒]"
-        hist_note = f"{snz_tag} {target_task['id']} ({target_task['title']}) -> snooze:{until_val}"
+        hist_note = f"[Snoozed] {target_task['id']} ({target_task['title']}) -> snooze:{until_val}"
         msg_out = f"[kkmemo task] Snoozed '{target_task['id']}' until {until_val}"
 
     elif action == "mute":
         target_task["nudge_state"] = "muted"
-        mute_tag = "[Muted]" if is_en else "[静默免催]"
-        hist_note = f"{mute_tag} {target_task['id']} ({target_task['title']}) -> muted"
+        hist_note = f"[Muted] {target_task['id']} ({target_task['title']}) -> muted"
         msg_out = f"[kkmemo task] Muted '{target_task['id']}' permanently (no further nudges)"
     else:
         return 1
@@ -5820,11 +5570,7 @@ def cmd_touch(args: argparse.Namespace, repo_root: Path) -> int:
     doc_ui = _infer_doc_ui_skeleton(raw, fallback=repo_ui)
     updated = _update_frontmatter_keys(raw, {"updated_at": f'updated_at: "{iso_now}"'})
     if re.search(r"##\s+(?:历史演进记录|Bi-Temporal History)", updated):
-        t_note = (
-            "Verified referenced entity parameters (STALE_REF cleared)"
-            if doc_ui == "en"
-            else "核对关联实体参数 (STALE_REF cleared)"
-        )
+        t_note = "Verified referenced entity parameters (STALE_REF cleared)"
         updated = updated.rstrip() + f"\n| `{today}` | `present` | {t_note} | `{args.source}` |\n"
     doc_path.write_text(updated, encoding="utf-8")
     idx_data = build_catalog_and_stats(repo_root)
@@ -5969,12 +5715,8 @@ def cmd_supersede(args: argparse.Namespace, repo_root: Path) -> int:
     repo_ui, _ = _resolve_repo_language(repo_root)
     doc_ui = _infer_doc_ui_skeleton(raw, fallback=repo_ui)
     m_hist = re.search(r"(\n##\s+(?:历史演进记录|Bi-Temporal History)[\s\S]*)", raw_updated)
-    if doc_ui == "en":
-        by_clause = f" (superseded by `{safe_by}`)" if safe_by else ""
-        reason_clean = f"Status changed to `{new_status}`{by_clause}: {safe_reason}".replace("|", "/").replace("\n", " ")
-    else:
-        by_clause = f" (被 `{safe_by}` 替代)" if safe_by else ""
-        reason_clean = f"状态变更为 `{new_status}`{by_clause}: {safe_reason}".replace("|", "/").replace("\n", " ")
+    by_clause = f" (superseded by `{safe_by}`)" if safe_by else ""
+    reason_clean = f"Status changed to `{new_status}`{by_clause}: {safe_reason}".replace("|", "/").replace("\n", " ")
     hist_row = f"| `{today}` | `{today}` | {reason_clean} | `{args.source}` |\n"
 
     if m_hist:
@@ -6029,11 +5771,7 @@ def cmd_pulse(args: argparse.Namespace, repo_root: Path) -> int:
         return 1
     if cand_pref and cand_pref.strip():
         inbox_ns = argparse.Namespace(
-            title=(
-                f"Observed preference signal: {cand_pref.strip()[:36]}"
-                if is_en
-                else f"观测到的偏好信号: {cand_pref.strip()[:36]}"
-            ),
+            title=f"Observed preference signal: {cand_pref.strip()[:36]}",
             type="preference",
             source=source,
             source_conv="passive-pulse",
@@ -6151,7 +5889,7 @@ def cmd_pulse(args: argparse.Namespace, repo_root: Path) -> int:
             focus=explicit_focus or p_title,
             scope=eff_scope,
             completed=safe_summary,
-            next="Continue next step" if is_en else "待接手继续",
+            next="Continue next step",
             status="active",
             done=False,
             done_task=None,
@@ -6168,7 +5906,7 @@ def cmd_pulse(args: argparse.Namespace, repo_root: Path) -> int:
             focus=explicit_focus,
             scope=eff_scope,
             completed=safe_summary,
-            next="Continue next step" if is_en else "待接手继续",
+            next="Continue next step",
             status="active",
             done=False,
             done_task=None,
@@ -6178,25 +5916,27 @@ def cmd_pulse(args: argparse.Namespace, repo_root: Path) -> int:
 
     # Unknown workspace -> stage safely in 04-inbox/ instead of polluting State!
     inbox_ns = argparse.Namespace(
-        title=(
-            f"Unknown workspace pulse: {cwd_path.name}"
-            if is_en
-            else f"未知工作区脉冲: {cwd_path.name}"
-        ),
+        title=f"Unknown workspace pulse: {cwd_path.name}",
         type="insight",
         source=source,
         source_conv="passive-pulse-unknown-cwd",
         confidence="low",
-        content=(
-            f"Workspace `{cwd_path}` recorded progress pulse:\n\n{safe_summary}"
-            if is_en
-            else f"工作区 `{cwd_path}` 记录到进度脉冲：\n\n{safe_summary}"
-        ),
+        content=f"Workspace `{cwd_path}` recorded progress pulse:\n\n{safe_summary}",
         scope=slugify(explicit_scope or "general"),
         tags="",
         now=getattr(args, "now", None),
     )
     return cmd_inbox_add(inbox_ns, repo_root)
+
+
+def _cleanup_obsolete_templates_dir(repo_root: Path, require_install_md: bool = True) -> None:
+    """Remove obsolete pre-v1.4 duplicate template directory once unified INSTALL.md is present."""
+    stale_tpl_dir = repo_root / "99-system" / "templates"
+    if not stale_tpl_dir.exists() or stale_tpl_dir.is_symlink():
+        return
+    if require_install_md and not (repo_root / "99-system" / "INSTALL.md").is_file():
+        return
+    shutil.rmtree(stale_tpl_dir, ignore_errors=True)
 
 
 def cmd_consolidate(args: argparse.Namespace, repo_root: Path) -> int:
@@ -6206,6 +5946,7 @@ def cmd_consolidate(args: argparse.Namespace, repo_root: Path) -> int:
     2. Auto-evicts overdue `handoff.md` tasks (`expires < today` in owner timezone) & promotes Auto-Mitosis scopes.
     3. Rebuilds catalog + FTS5 + `CONTEXT.md` (<=90) + `00-lenses/<scope>.md` (<=150) + `steward.md` (<=240).
     """
+    _cleanup_obsolete_templates_dir(repo_root)
     cool_cfg = _load_cooling_config(repo_root)
     ref_now = _effective_now(getattr(args, "now", None), repo_root)
     today = ref_now.strftime("%Y-%m-%d")
@@ -6354,25 +6095,78 @@ def _search_layer_adjustment(layer: str, status: str) -> int:
     return {"STATE": 32, "PLAYBOOK": 22, "INBOX": 4, "EPISODE": 0}.get(str(layer).upper(), 0)
 
 
+_SNIPPET_META_LINE_RE = re.compile(
+    r"^(?:"
+    r"#\s+[^\n]+|"
+    r"-\s+\*\*(?:Source Agent|Session ID|Archived At|Summary|Target Layer|Confidence)\*\*:.*|"
+    r"##\s+(?:Session Transcript & Key Notes|Candidate Content|Bi-Temporal History|Atomic Fact Slots|Project Narrative|"
+    r"历史演进记录[^\n]*|候选内容正文|核心事实槽位[^\n]*|项目背景与活跃正文[^\n]*)\s*|"
+    r"###\s+\[\d+\]\s+(?:User|Assistant)\s*|"
+    r"\|\s*:---.*|"
+    r"\|\s*(?:valid_from|生效起).*"
+    r")$"
+)
+
+
+def _strip_singleton_boilerplate(body_raw: str, rel_path: str) -> str:
+    """Strip template instructional callouts & empty placeholder rows on singleton `01-state/*.md`."""
+    if rel_path not in (
+        "01-state/profile.md",
+        "01-state/entities.md",
+        "01-state/handoff.md",
+        "01-state/automations.md",
+    ):
+        return body_raw
+    main_only = re.split(r"\n##\s+(?:历史演进记录|Bi-Temporal History|Changelog)", body_raw or "")[0]
+    kept: List[str] = []
+    for ln in main_only.splitlines():
+        s = ln.strip()
+        if not s or s.startswith((">", "#")) or PLACEHOLDER_LINE_RE.match(s) or s.startswith("| :---"):
+            continue
+        if any(
+            hdr in s
+            for hdr in (
+                "Workstream (`focus`)",
+                "Task ID | Title",
+                "ID (`id`) | Automation",
+                "事项 / 项目 (`focus`)",
+                "任务 ID",
+            )
+        ):
+            continue
+        kept.append(ln)
+    return "\n".join(kept)
+
+
 def _make_clean_snippet(body_raw: str, summary_disp: str, match_terms: List[str]) -> str:
-    text = (body_raw or "").strip()
-    if not text:
+    raw_txt = (body_raw or "").strip()
+    if not raw_txt:
         return (summary_disp or "").strip()[:160]
-    text_l = text.lower()
+    main_txt = re.split(r"\n##\s+(?:历史演进记录|Bi-Temporal History|Changelog)", raw_txt)[0]
+    cleaned_lines = [
+        ln.strip()
+        for ln in main_txt.splitlines()
+        if ln.strip() and not _SNIPPET_META_LINE_RE.match(ln.strip())
+    ]
+    text = "\n".join(cleaned_lines).strip() or main_txt.strip()
+    text_fold = _fold_zh_variants(text).lower()
     for term in match_terms:
         if not term:
             continue
-        idx = text_l.find(term.lower())
+        t_fold = _fold_zh_variants(term).lower()
+        if _is_cjk_kana_hangul_char(t_fold[0]):
+            idx = text_fold.find(t_fold)
+        else:
+            m_pos = re.search(rf"(?<![0-9a-z_]){re.escape(t_fold)}", text_fold)
+            idx = m_pos.start() if m_pos else -1
         if idx != -1:
             start = max(0, idx - 45)
             end = min(len(text), idx + 115)
             return re.sub(r"\s+", " ", text[start:end]).strip()
-    clean_lines = [
-        ln.strip()
-        for ln in text.splitlines()
-        if ln.strip() and not ln.strip().startswith(("#", ">", "---", "|"))
+    non_tbl = [
+        ln for ln in cleaned_lines if not ln.startswith((">", "---", "|"))
     ]
-    return clean_lines[0][:160] if clean_lines else (summary_disp or text)[:160]
+    return non_tbl[0][:160] if non_tbl else (summary_disp or text)[:160]
 
 
 def _normalize_layer_filter(raw_layer: Optional[str]) -> Optional[str]:
@@ -6408,13 +6202,18 @@ def cmd_search(args: argparse.Namespace, repo_root: Path) -> int:
         print("[kkmemo search] Empty query.", file=sys.stderr)
         return 1
 
+    bridge_tokens, concept_buckets = _expand_cross_lang_concepts(core_query, query_tokens, max_extra=16)
+    all_search_tokens = query_tokens + bridge_tokens
+
     layer_filter = _normalize_layer_filter(getattr(args, "layer", None))
     scope_filter = None
     if getattr(args, "scope", None):
         raw_sc = slugify(args.scope)
         scope_filter = SCOPE_SYNONYMS.get(raw_sc, raw_sc)
-    raw_phrases = [p.strip().lower() for p in core_query.split() if p.strip()]
-    match_terms = raw_phrases + query_tokens
+    raw_phrases = [
+        _fold_zh_variants(p.strip()).lower() for p in core_query.split() if p.strip()
+    ]
+    match_terms = raw_phrases + query_tokens + bridge_tokens
 
     scored_results: List[Tuple[int, Dict[str, Any], str]] = []
     fts_ok = False
@@ -6425,7 +6224,7 @@ def cmd_search(args: argparse.Namespace, repo_root: Path) -> int:
                 f'"{tok}"*'
                 if (re.fullmatch(r"[^\W_]{2,}", tok) and not _is_cjk_kana_hangul_char(tok[0]))
                 else f'"{tok}"'
-                for tok in query_tokens
+                for tok in all_search_tokens
             ]
             where_parts = ["docs_fts MATCH ?"]
             params: List[Any] = [" OR ".join(fts_clauses)]
@@ -6449,22 +6248,54 @@ def cmd_search(args: argparse.Namespace, repo_root: Path) -> int:
                 rows = conn.execute(sql, tuple(params)).fetchall()
             fts_ok = True
 
+            is_singleton_state = {
+                "01-state/profile.md",
+                "01-state/entities.md",
+                "01-state/handoff.md",
+                "01-state/automations.md",
+            }
             for (
                 r_path, r_layer, r_source, r_status, r_rec, r_scope, r_kind,
                 r_title, r_summary, r_related, r_stale, r_body, r_bm25,
             ) in rows:
-                title_l = str(r_title or "").lower()
-                summary_l = str(r_summary or "").lower()
-                body_l = str(r_body or "").lower()
-                haystack = f"{title_l}\n{summary_l}\n{body_l}"
+                p_str = str(r_path or "")
+                eff_body_for_match = _strip_singleton_boilerplate(str(r_body or ""), p_str)
+                title_l = _fold_zh_variants(str(r_title or "")).lower()
+                summary_l = (
+                    ""
+                    if (p_str in is_singleton_state and str(r_source or "").lower() == "system-init")
+                    else _fold_zh_variants(str(r_summary or "")).lower()
+                )
+                body_l = _fold_zh_variants(eff_body_for_match).lower()
+                haystack = (
+                    body_l
+                    if (p_str in is_singleton_state and str(r_source or "").lower() == "system-init")
+                    else f"{title_l}\n{summary_l}\n{body_l}"
+                )
+
+                token_hits = sum(1 for tok in query_tokens if _term_in_text(tok, haystack))
+                bridge_hits = sum(1 for btok in bridge_tokens if _term_in_text(btok, haystack))
+                if p_str in is_singleton_state and token_hits == 0 and bridge_hits == 0:
+                    continue
 
                 base_bm25 = max(2, int(abs(float(r_bm25)) * 3) + 5)
-                token_hits = sum(1 for tok in query_tokens if tok in haystack)
-                coverage_bonus = int((token_hits / max(1, len(query_tokens))) * 18)
+                title_direct_hits = sum(1 for tok in query_tokens if _term_in_text(tok, title_l))
+                direct_bonus = (18 + min(24, title_direct_hits * 8)) if token_hits > 0 else 0
+                coverage_bonus = int((token_hits / max(1, len(query_tokens))) * 22)
+
+                concept_group_hits = sum(
+                    1 for bkt in concept_buckets if any(_term_in_text(bt, haystack) for bt in bkt)
+                )
+                title_bridge_hits = sum(
+                    1 for bkt in concept_buckets if any(_term_in_text(bt, title_l) for bt in bkt)
+                )
+                concept_bonus = min(36, concept_group_hits * 18) if token_hits == 0 else min(12, concept_group_hits * 6)
+                title_bridge_bonus = min(20, title_bridge_hits * 10) if token_hits == 0 else 0
+                bridge_bonus = min(12, bridge_hits * 3)
 
                 phrase_bonus = 0
                 for ph in raw_phrases:
-                    if ph in title_l:
+                    if ph in title_l and p_str not in is_singleton_state:
                         phrase_bonus += 20
                     elif ph in summary_l:
                         phrase_bonus += 12
@@ -6472,7 +6303,22 @@ def cmd_search(args: argparse.Namespace, repo_root: Path) -> int:
                         phrase_bonus += 8
 
                 layer_boost = _search_layer_adjustment(str(r_layer), str(r_status))
-                total_score = base_bm25 + coverage_bonus + phrase_bonus + layer_boost
+                if token_hits == 0 and concept_group_hits <= 1 and title_bridge_hits == 0:
+                    layer_boost = (
+                        0
+                        if str(r_source or "").lower() == "system-init"
+                        else max(-35, layer_boost // 4 if layer_boost > 0 else layer_boost)
+                    )
+                total_score = (
+                    base_bm25
+                    + direct_bonus
+                    + coverage_bonus
+                    + concept_bonus
+                    + title_bridge_bonus
+                    + bridge_bonus
+                    + phrase_bonus
+                    + layer_boost
+                )
 
                 entry_dict = {
                     "path": r_path,
@@ -6508,10 +6354,13 @@ def cmd_search(args: argparse.Namespace, repo_root: Path) -> int:
                     _, body_txt = parse_frontmatter(fpath.read_text(encoding="utf-8", errors="replace"))
                 except OSError:
                     body_txt = ""
-            haystack = f"{entry.get('title', '')}\n{entry.get('summary', '')}\n{body_txt}".lower()
+            haystack = _fold_zh_variants(
+                f"{entry.get('title', '')}\n{entry.get('summary', '')}\n{body_txt}"
+            ).lower()
             hits = sum(1 for tok in query_tokens if tok in haystack)
-            if hits > 0:
-                score = hits * 4 + _search_layer_adjustment(
+            b_hits = sum(1 for btok in bridge_tokens if btok in haystack)
+            if hits > 0 or b_hits > 0:
+                score = hits * 5 + min(12, b_hits * 2) + _search_layer_adjustment(
                     str(entry.get("layer", "")), str(entry.get("status", "active"))
                 )
                 snippet = _make_clean_snippet(body_txt, str(entry.get("summary", "")), match_terms)
@@ -6524,8 +6373,6 @@ def cmd_search(args: argparse.Namespace, repo_root: Path) -> int:
         print(f"[kkmemo search] No matches found for query: '{query_raw}'")
         return 0
 
-    ui_skeleton, _ = _resolve_repo_language(repo_root)
-    is_en = ui_skeleton == "en"
     print(
         f"[kkmemo search] Found {len(scored_results)} match(es) for '{query_raw}' (showing top {len(top)}):"
     )
@@ -6536,13 +6383,9 @@ def cmd_search(args: argparse.Namespace, repo_root: Path) -> int:
         st_str = str(entry.get("status", "active"))
         role_badge = ""
         if _is_retired_doc(lay_up, st_str):
-            role_badge = " [RETIRED]" if is_en else " [已退役]"
+            role_badge = " [RETIRED]"
         elif lay_up == "EPISODE":
-            role_badge = (
-                " [COLD ARCHIVE · verify live state in 01-state/]"
-                if is_en
-                else " [历史冷档·现行参数以01-state为准]"
-            )
+            role_badge = " [COLD ARCHIVE · verify live state in 01-state/]"
         print(
             f"  {rank}. [{entry['layer']}|{sc_str}|{entry['source']}] {entry['title']}{role_badge} "
             f"(score={score}, date={dt_str})"
@@ -7007,8 +6850,6 @@ def cmd_handoff(args: argparse.Namespace, repo_root: Path) -> int:
     if not updated_table_rows:
         updated_table_rows.append(
             "| *(Empty — populated dynamically as work progresses)* | - | - | - | - | - |"
-            if is_en
-            else "| *(空白待建立 — 随工作推进按事项动态生成)* | - | - | - | - | - |"
         )
 
     done_task_target = getattr(args, "done_task", None) or (
@@ -7031,101 +6872,52 @@ def cmd_handoff(args: argparse.Namespace, repo_root: Path) -> int:
             if not kept_t:
                 kept_t.append(_tasks_empty_row(doc_ui))
             tasks_section = _tasks_section_header(doc_ui) + "\n" + "\n".join(kept_t) + "\n"
-            t_done_tag = "[Task Completed]" if is_en else "[待办完结]"
             history_rows.insert(
-                0, f"| `{today}` | `{today}` | `{args.source}` | {t_done_tag} {removed_task_desc} |"
+                0, f"| `{today}` | `{today}` | `{args.source}` | [Task Completed] {removed_task_desc} |"
             )
 
     if is_done:
-        hist_note = (
-            f"[Workstream Completed] {c_focus}: {c_done}"
-            if is_en
-            else f"[事项完结折叠] {c_focus}: {c_done}"
-        )
-        summary_short = (
-            f"[{args.source}] Completed: {c_focus}"
-            if is_en
-            else f"[{args.source}] 完结事项: {c_focus}"
-        )
+        hist_note = f"[Workstream Completed] {c_focus}: {c_done}"
+        summary_short = f"[{args.source}] Completed: {c_focus}"
         valid_until_col = f"`{today}`"
     else:
-        hist_note = (
-            f"[{c_focus}] ({eff_scope}) Completed: {c_done[:55]} → Next: {c_next[:55]}"
-            if is_en
-            else f"[{c_focus}] ({eff_scope}) 已完成: {c_done[:55]} → 下一步: {c_next[:55]}"
-        )
-        summary_short = (
-            f"[{args.source}] Focus: {c_focus[:50]} | Next: {c_next[:50]}"
-            if is_en
-            else f"[{args.source}] 事项: {c_focus[:50]} | 下一步: {c_next[:50]}"
-        )
+        hist_note = f"[{c_focus}] ({eff_scope}) Completed: {c_done[:55]} → Next: {c_next[:55]}"
+        summary_short = f"[{args.source}] Focus: {c_focus[:50]} | Next: {c_next[:50]}"
         valid_until_col = "`present`"
 
     history_rows.insert(0, f"| `{today}` | {valid_until_col} | `{args.source}` | {hist_note} |")
     history_rows = history_rows[:MAX_HISTORY_ROWS]
 
-    if is_en:
-        md_parts = [
-            "---",
-            'id: "state-handoff-and-tasks"',
-            "layer: STATE",
-            "type: handoff",
-            'title: "Dynamic Workstream Handoff & Active Tasks"',
-            "status: active",
-            "confidence: high",
-            f"source: {_yaml_dq(args.source)}",
-            f'recorded_at: "{iso_now}"',
-            f'updated_at: "{iso_now}"',
-            f'valid_from: "{today}"',
-            "valid_until: null",
-            'topic_tags: ["handoff", "tasks"]',
-            f"redacted_secrets: {redacted_total}",
-            f"summary: {_yaml_dq(summary_short)}",
-            "---",
-            "",
-            "# Dynamic Workstream Handoff & Active Tasks",
-            "",
-            "> **Vacation-Safe Cooling & DND Guardrails**: Workstream rows update in-place by `focus` (the 3 most recent items are immune to cooling; older items untouched > `45 days` fold into dormant state). Schedule & task rows support `AWAY` DND windows, `expires` auto-archival, and a shared cross-agent **2-Strike (`nudges:2/2`) cap**.",
-            "",
-            "## 1. Active Workstreams",
-            "",
-            "| Workstream (`focus`) | Scope (`scope`) | Last Agent (`last_agent`) | Updated | Completed (`completed`) | Next Steps (`next_steps`) |",
-            "| :--- | :--- | :--- | :--- | :--- | :--- |",
-            *updated_table_rows,
-            "",
-            tasks_section.rstrip(),
-        ]
-    else:
-        md_parts = [
-            "---",
-            'id: "state-handoff-and-tasks"',
-            "layer: STATE",
-            "type: handoff",
-            'title: "跨 Agent 动态事项交接台与活跃待办 (Dynamic Workstream Handoff & Tasks)"',
-            "status: active",
-            "confidence: high",
-            f"source: {_yaml_dq(args.source)}",
-            f'recorded_at: "{iso_now}"',
-            f'updated_at: "{iso_now}"',
-            f'valid_from: "{today}"',
-            "valid_until: null",
-            'topic_tags: ["handoff", "tasks"]',
-            f"redacted_secrets: {redacted_total}",
-            f"summary: {_yaml_dq(summary_short)}",
-            "---",
-            "",
-            "# 跨 Agent 动态事项交接台与活跃待办 (Dynamic Workstream Handoff & Tasks)",
-            "",
-            "> **动态自生长、休假保护与免打扰机制**：按 `focus` 动态原地更新或新增交接行（最近 **3 项**受休假保护锁豁免永不冷却，其余超 `45 天` 温和折叠为休眠态）；下方日程与待办支持 `AWAY` 外出免打扰窗、`expires` 到期自动归档与跨 Agent 共享 **2-Strike (`nudges:2/2`) 催办封顶**。",
-            "",
-            "## 1. 活跃事项实时交接表 (Active Workstreams — 接手必读)",
-            "",
-            "| 事项 / 项目 (`focus`) | 域 (`scope`) | 最近执勤 (`last_agent`) | 更新时间 | 刚完成 (`completed`) | 下一步紧接动作 (`next_steps`) |",
-            "| :--- | :--- | :--- | :--- | :--- | :--- |",
-            *updated_table_rows,
-            "",
-            tasks_section.rstrip(),
-        ]
+    md_parts = [
+        "---",
+        'id: "state-handoff-and-tasks"',
+        "layer: STATE",
+        "type: handoff",
+        'title: "Dynamic Workstream Handoff & Active Tasks"',
+        "status: active",
+        "confidence: high",
+        f"source: {_yaml_dq(args.source)}",
+        f'recorded_at: "{iso_now}"',
+        f'updated_at: "{iso_now}"',
+        f'valid_from: "{today}"',
+        "valid_until: null",
+        'topic_tags: ["handoff", "tasks"]',
+        f"redacted_secrets: {redacted_total}",
+        f"summary: {_yaml_dq(summary_short)}",
+        "---",
+        "",
+        "# Dynamic Workstream Handoff & Active Tasks",
+        "",
+        "> **Vacation-Safe Cooling & DND Guardrails**: Workstream rows update in-place by `focus` (the 3 most recent items are immune to cooling; older items untouched > `45 days` fold into dormant state). Schedule & task rows support `AWAY` DND windows, `expires` auto-archival, and a shared cross-agent **2-Strike (`nudges:2/2`) cap**.",
+        "",
+        "## 1. Active Workstreams",
+        "",
+        "| Workstream (`focus`) | Scope (`scope`) | Last Agent (`last_agent`) | Updated | Completed (`completed`) | Next Steps (`next_steps`) |",
+        "| :--- | :--- | :--- | :--- | :--- | :--- |",
+        *updated_table_rows,
+        "",
+        tasks_section.rstrip(),
+    ]
     if extra_custom_sections:
         md_parts.extend(["", extra_custom_sections])
     md_parts.extend(
@@ -7247,26 +7039,14 @@ def cmd_log_session(args: argparse.Namespace, repo_root: Path) -> int:
 
     ep_date = created_at_iso[:10] if len(created_at_iso) >= 10 else today
     yaml_summary = safe_summary.replace("\n", " ").strip()[:160]
-    ui_skeleton, _ = _resolve_repo_language(repo_root)
-    ep_meta_lines = (
-        [
-            f"- **Source Agent**: `{source_slug}` | **Host**: `{host_slug}`",
-            f"- **Session ID**: `{canonical_sid}`",
-            f"- **Archived At**: `{iso_now}`",
-            f"- **Summary**: {safe_summary}",
-            "",
-            "## Session Transcript & Key Notes",
-        ]
-        if ui_skeleton == "en"
-        else [
-            f"- **来源 Agent**: `{source_slug}` | **设备节点**: `{host_slug}`",
-            f"- **会话 ID**: `{canonical_sid}`",
-            f"- **归档时间**: `{iso_now}`",
-            f"- **核心摘要**: {safe_summary}",
-            "",
-            "## 会话内容与关键记录",
-        ]
-    )
+    ep_meta_lines = [
+        f"- **Source Agent**: `{source_slug}` | **Host**: `{host_slug}`",
+        f"- **Session ID**: `{canonical_sid}`",
+        f"- **Archived At**: `{iso_now}`",
+        f"- **Summary**: {safe_summary}",
+        "",
+        "## Session Transcript & Key Notes",
+    ]
 
     md = "\n".join(
         [
@@ -8052,9 +7832,10 @@ def _render_private_readme(
     owner_name: str,
     github_repo: str,
     kkmemo_path: str = "~/Documents/kkMemo/kkmemo",
-    ui_skeleton: str = "zh",
-    preferred_lang: str = "zh-CN",
+    ui_skeleton: str = "en",
+    preferred_lang: str = "en",
 ) -> str:
+    _ = ui_skeleton
     display_name = owner_name or "Owner"
     repo_slug = github_repo or "<YOUR_GITHUB_USER>/<YOUR_PRIVATE_REPO>"
     vault_parent = Path(kkmemo_path).parent
@@ -8066,8 +7847,7 @@ def _render_private_readme(
     lang_directive = _language_directive_line(preferred_lang)
     lang_quote = f"\n> {lang_directive}\n" if lang_directive else ""
 
-    if ui_skeleton == "en" and not is_legacy_kkai:
-        return f"""# {hub_brand} — {display_name}'s Private AI Unified Memory Hub
+    rendered = f"""# {hub_brand} — {display_name}'s Private AI Unified Memory Hub
 
 > 🤖 **AI Agent Startup Routing (Read First)**:
 > 1. **Desktop AI & Coding Tools (`interactive`, visual desktop apps & CLIs — e.g. Claude Code / Codex / Cursor / WorkBuddy, etc.)**: Read [`./CONTEXT.md`](./CONTEXT.md) (`<=90` lines) and [`./AGENTS.md`](./AGENTS.md), and run `./kkmemo context --cwd "$PWD"` (`<=160` lines). **Record key changes in-turn; never scan `03-episodes/`**.
@@ -8079,15 +7859,15 @@ def _render_private_readme(
 ## {display_name}'s Everyday Quick Reference
 
 ### 1. First-Time Memory Import (3 Paths — Start Without an Empty Vault)
-Pick whichever source(s) you already use — secrets are scrubbed automatically and reruns deduplicate safely (paths #1 & #3 make past chat transcripts searchable, while path #2 populates your live profile, active projects, and preferences):
-1. **Desktop AI Chats (`Claude Code` / `Codex` / `Antigravity` / `T3 Code` / `DSH`)**: Run `./kkmemo harvest --all-local --since-days 365` (or `./kkmemo harvest --sources claude,codex --all-time` for selected tools & full history) to import past local sessions into `03-episodes/` (searchable chat archive).
+Pick whichever source(s) you already use — secrets are scrubbed automatically, reruns deduplicate safely, and imported transcripts stay intact in their original language (paths #1 & #3 make past chat transcripts searchable in your own language, while path #2 populates your live profile, active projects, and preferences):
+1. **Desktop AI Chats (`Claude Code` / `Codex` / `Antigravity` / `T3 Code` / `DSH`)**: Run `./kkmemo harvest --all-local --since-days 365` (or `./kkmemo harvest --sources claude,codex --all-time` for selected tools & full history) to import past local sessions verbatim into `03-episodes/` (searchable chat archive).
 2. **Previous Chat AI Memory (`ChatGPT` / `Claude` chat apps)**: Say **"Help me export memory from my old AI"** to any connected client (or copy **Scenario D** below) to extract a structured baseline from your previous Chat AI apps.
-3. **Official `ChatGPT` `.zip` Export**: Run `./kkmemo harvest --chatgpt <export.zip>` to import your full OpenAI conversation archive without truncation.
+3. **Official `ChatGPT` `.zip` Export**: Run `./kkmemo harvest --chatgpt <export.zip>` to import your full OpenAI conversation archive verbatim without truncation.
 
 ---
 
 ### 2. Everyday Natural Conversation (Intent Examples — NOT Fixed Commands)
-Speak naturally in your own words — the phrases below are **examples of intent, not rigid commands to memorize**. Confirmed decisions and config changes are also recorded automatically during normal work:
+Speak naturally in your own words and preferred language — the phrases below are **examples of intent** (**not** fixed commands to memorize). Confirmed decisions and config changes are also recorded automatically during normal work:
 1. **Resume across tools** — e.g., *"Read my memory and pick up where we left off"* or *"What's the latest status on this project?"*
 2. **Save preferences or decisions** — e.g., *"Remember this: ..."* or *"Always format weekly summaries this way"*
 3. **Review staged drafts** — e.g., *"Review inbox"* or *"Check pending drafts in my memory inbox"* (merge into handbooks or `drop`)
@@ -8115,7 +7895,7 @@ Please connect to my private unified memory vault `{repo_slug}` as an autonomous
 ```
 
 #### Scenario C: Connect Chat AI Apps — ChatGPT / Claude on Web, Mobile & Desktop (GitHub Connector or Notion Bridge)
-1. **Path 1 (Official GitHub Connector — Recommended)**: Authorize GitHub with `Only select repositories` -> **select ONLY `{repo_slug}`**, then paste into `Custom Instructions` (ChatGPT `Personalization -> Custom Instructions` or Claude `Settings -> Profile` / `Project Instructions`):
+1. **Path 1 (Official GitHub Connector — Recommended)**: Authorize GitHub with `Only select repositories` -> **select ONLY `{repo_slug}`**, then paste into `Custom Instructions` (ChatGPT `Personalization -> Custom Instructions` or Claude `Settings -> Profile` / `Project Instructions`; Chinese templates are also available in `99-system/ONBOARDING.md` §4.2):
 ```text
 My unified cross-AI long-term memory lives in the private GitHub repository `{repo_slug}` (connected via GitHub integration).
 1. Small-talk & general-knowledge exemption: Reply directly without reading the repository for greetings, translations, or general questions unrelated to my personal context.
@@ -8142,7 +7922,7 @@ Notion is connected, and "kkMemo Exchange" is my cross-AI long-term memory bridg
 #### Scenario D: Export Baseline Memory from Legacy Chat AI Apps ("Help me export memory from my old AI")
 1. **Step 1 — Send to your previous Chat AI app (e.g. ChatGPT or Claude)**:
 ```text
-I am migrating to a personal cross-AI unified memory hub (kkMemo). Please review everything you know about me from saved memories and past conversations, filter out one-off small talk and outdated trivia (NEVER output plaintext passwords or API keys), and organize a structured Markdown baseline under these 4 sections:
+I am migrating to a personal cross-AI unified memory hub (kkMemo). Please review everything you know about me from saved memories and past conversations, filter out one-off small talk and outdated trivia (NEVER output plaintext passwords or API keys), and organize a structured Markdown baseline (keeping project names, repository names, entity names, and exact config values in their original spelling) under these 4 sections:
 1. [Global Identity & Preferences]: Professional/technical background, hard communication & formatting rules, and long-term goals;
 2. [Multi-Month Active Projects]: Ongoing projects, domain scope (dev/ops/work/wealth/creator/learning/health/life), tech stack / key config parameters, and current status;
 3. [Devices & Infrastructure Entities]: Primary workstations, servers, or NAS nodes, roles, and operational redlines (use placeholders for credentials);
@@ -8173,121 +7953,13 @@ mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Doc
 ./kkmemo upgrade-engine --from <path-to-kkMemo>
 ```
 """
-
-    rendered = f"""# {hub_brand} — {display_name}'s Private AI Unified Memory Hub
-
-> 🤖 **AI Agent 角色启动路由（请先读本段）**：
-> 1. **桌面端 AI 与开发工具 (`interactive`，可视化桌面端与 CLI，如 Claude Code / Codex / Cursor / WorkBuddy 等)**：读取 [`./CONTEXT.md`](./CONTEXT.md)（`<=90 行`）与 [`./AGENTS.md`](./AGENTS.md)，运行 `./kkmemo context --cwd "$PWD"`（`<=160 行`）。**关键改动当轮记录，严禁遍历 `03-episodes/`**。
-> 2. **自主管家型 (`autonomous`，如 OpenClaw / 常驻 Bot)**：读取 `00-lenses/steward.md`（若空仓则读 [`./CONTEXT.md`](./CONTEXT.md)；或运行 `./kkmemo context --mode autonomous --agent <name>`，`<=240 行`）；定时心跳仅运行 `./kkmemo context --mode cron --agent <name>`（`<=50 行`）。
-> 3. **对话型 AI (`connector`，如 ChatGPT / Claude 网页版、手机端与桌面聊天端)**：无本地终端；启动直读 `00-lenses/advisor.md`（`<=180 行` 参谋全景；若空仓则读 [`./CONTEXT.md`](./CONTEXT.md)）与 [`./AGENTS.md`](./AGENTS.md)，修改 `01-state/` 前先读全文再增量提交 Commit（由 GitHub Actions 自动脱敏并重编视图，禁止手改派生文件）。
-> 4. **首次建库、Deploy Key、对话型 AI 桥接与 MCP 配置**：见 [`./99-system/ONBOARDING.md`](./99-system/ONBOARDING.md)。{lang_quote}
----
-
-## {display_name} 的日常使用速查
-
-### 1. 首次导入既有记忆（三种路径，不必从空白库起步）
-按你平时使用的工具任选其一或组合使用（全程自动脱敏，重复运行自动去重；路径 1 与 3 让过往对话原稿可随时全文检索，路径 2 负责填充现行个人画像、活跃项目与协作偏好）：
-1. **自动导入本机桌面端 AI 历史对话（`Claude Code` / `Codex` / `Antigravity` / `T3 Code` / `DSH`）**：运行 `./kkmemo harvest --all-local --since-days 365`（或指定工具与全量历史 `./kkmemo harvest --sources claude,codex --all-time`），扫描本机过往会话并归档至 `03-episodes/`（可搜索对话归档区）。
-2. **提炼旧对话型 AI 记忆（`ChatGPT` / `Claude` 等）**：对已接入的 AI 说 **「帮我导出旧 AI 的记忆」**（或复制下方 **场景 D** 提示词），从旧对话型 AI 导出结构化记忆基线。
-3. **导入 `ChatGPT` 官方导出包**：若有 OpenAI 官方导出的 `.zip` 数据包，运行 `./kkmemo harvest --chatgpt <export.zip>` 完整归档全部历史对话。
-
----
-
-### 2. 日常自然对话（以下仅为自然意图示例，并非固定口令）
-平时按你习惯的自然表达方式交流即可，**无需背诵固定句式或命令行参数**；日常写代码、改配置或确定方案时，关键变更也会在对话中自动记录。常见意图示例：
-1. **跨工具续接进度** — 如 *“读下记忆，接着上次做”* 或 *“看看这个项目目前做到哪一步了”*
-2. **记录偏好或结论** — 如 *“你记住：……”* 或 *“以后周报统一按这个结构输出”*
-3. **整理待确认规则** — 如 *“盘点一下收件箱”* 或 *“看看收件箱里有哪些暂存规则”*（按序号并入任务手册或移除）
-4. **检索过往经验** — 如 *“查一下之前关于……的记忆”* 或 *“上次那个网关超时是怎么修好的？”*
-5. **阶段收尾同步** — 如 *“收工 / 同步一下记忆”*（将本机完整对话脱敏归档至 `03-episodes/` 并推送远端私仓）
-
----
-
-### 3. 新客户端接入与旧记忆导出提示词（直接复制）
-
-#### 场景 A：接入桌面端 AI 与开发工具（可视化桌面端与 CLI，如 Claude Code / Codex / Cursor / WorkBuddy 等）
-```text
-请接入我的个人 AI 统一记忆库（GitHub 私仓：{repo_slug}）：
-1. 若本机尚无仓库，请执行 `mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Documents/kkMemo && ./kkmemo install`（可加 `--clients claude,cursor` 仅接入本机指定工具；云端容器如需跳过历史归档正文，可按仓内 `99-system/ONBOARDING.md` 第 2.B 节使用稀疏检出）。
-2. 若本机已有 `~/Documents/kkMemo`，请运行 `cd ~/Documents/kkMemo && ./kkmemo pull --smart && ./kkmemo context --cwd "$PWD"`。
-3. 严禁遍历读取 `03-episodes/`；读取 `CONTEXT.md` 与 `AGENTS.md`，修改参数或确定方案后当轮调用 `slot`/`remember` 记录，阶段任务完结执行 `sync --push`。
-```
-
-#### 场景 B：接入常驻管家型 Agent（如 OpenClaw / Muse）
-```text
-请以自主管家身份接入我的个人统一记忆私仓 `{repo_slug}`，并将现有积累整理入库：
-1. 权限与路径检测：若本机已有 `~/Documents/kkMemo` 则直接使用；若在云端或新环境尚无权限，请先连接 GitHub 账号发起授权（若环境不支持网页授权，再生成专用 SSH 公钥发我添加 Deploy Key），完成授权后再继续。
-2. 克隆仓库（可用稀疏检出跳过 `03-episodes` 正文，勿加 `--depth 1`），阅读仓内 `AGENTS.md` 与 `99-system/ONBOARDING.md`。
-3. 按仓内规范完成持久化挂载与签到登记（保留你原有的本地短期记忆不变，双轨并行），将历史积累与在跑后台任务整理入库并执行 `./kkmemo sync --push`。
-```
-
-#### 场景 C：接入对话型 AI —— ChatGPT / Claude 网页版、手机端与桌面聊天端（GitHub 直连或 Notion 交换区）
-1. **路径一（官方 GitHub 连接器直连 —— 推荐首选）**：授权 GitHub 插件时选择 `Only select repositories` -> **仅勾选 `{repo_slug}`**，随后将下方指令粘贴至自定义指令（ChatGPT `Personalization -> Custom Instructions`，或 Claude `Settings -> Profile` / `Project Instructions`）：
-```text
-我的跨 AI 统一长期记忆库位于 GitHub 私有仓库 `{repo_slug}`（你已连接 GitHub 插件）。
-1. 闲聊与通用常识豁免：纯寒暄测试、文本翻译或与我个人背景无关的公共常识直接回复，不读取仓库。
-2. 按工具可用性自适应加载（兼容移动端聊天模式无插件场景）：
-   - **若当前会话已挂载 GitHub 工具（如工作模式或网页端）**：凡涉及与“我”个人相关的事项、背景偏好或我说“读下记忆”时（同一会话仅首次加载一次），直接读取仓内 `00-lenses/advisor.md`（若空仓则读 `CONTEXT.md`）与 `AGENTS.md`（深挖单域细节再点读 `00-lenses/<scope>.md`，严禁遍历 `03-episodes/`）。读写规则以仓内最新 `AGENTS.md` 为准；
-   - **若当前会话未挂载 GitHub 工具（如移动端普通聊天模式）**：请勿报错提示“连不上 GitHub”打断对话，直接降级使用自带原生记忆正常回答；仅当我明确要求“读写 kkMemo 仓库”时，简短提示切换至工作模式或网页端。
-3. 云端写回：在具备 GitHub 写权限的模式下，当我说“你记住…”或确定方案与参数变更时，遵循仓内 `AGENTS.md` 规范——禁止自建目录或手改 `CONTEXT.md`/`00-lenses/**`/`99-system/**` 派生文件；修改 `01-state/` 文件前先读取最新全文再增量编辑（不覆盖其他工具记录），或新建 `02-playbooks/<slug>.md` 直接提交 Commit（由 GitHub Actions 自动脱敏重编）；无写权限时仅输出摘要或提示切换模式，切勿伪造写回结果。
-```
-2. **首次接入签到提示词（发给已连接 GitHub 插件的对话型 AI）**：
-```text
-请通过 GitHub 插件读取我私有仓库 `{repo_slug}` 的 `00-lenses/advisor.md`（若为空仓则读 `CONTEXT.md`）、`AGENTS.md` 与 `01-state/entities.md`，在 `Connected Agents` 实体槽位中增量登记你的入口（保留原有全部槽位不覆盖）并提交 Commit，完成后向我汇报当前活跃事项概况。
-```
-3. **路径二（Notion 在线笔记本双向交换区桥接 —— 适用于个人/消费版 ChatGPT 等未开放或受限 GitHub 私仓连接时）**：
-   - 在 Notion 私人顶层新建 **`kkMemo 交换区`** 及子页面 **`kkMemo 参谋全景`**（存放 `00-lenses/advisor.md` 正文）与 **`kkMemo 收件箱`**（存放待归档条目）；
-   - **同步方式任选其一**：① 有常驻管家时由管家每日自动双向同步；② **无常驻管家时**，对挂载了 Notion MCP 的桌面端 AI（如 Cursor、Codex 或 Claude Code）说「同步一下 Notion 交换区」即可按需归档与刷新。
-   - 在自定义指令中填入：
-```text
-我已为你连接 Notion，其中「kkMemo 交换区」是我的跨 AI 统一长期记忆中转站：
-1. 纯寒暄、文本翻译或与我个人无关的通用常识直接回复，无需调用 Notion。
-2. 凡涉及与“我”个人相关的事项、需要结合我背景或偏好的讨论，或我说“读下记忆”时（同一会话仅首次读取一次），先去 Notion 读取「kkMemo 交换区」下的《kkMemo 参谋全景》，对齐最新近况、项目与偏好后再回答，不要凭旧印象猜测当前状态。
-3. 当我说“记一下…”或在对话中确定了新决策、偏好更正、项目进展或待办事项时，将精炼结论（标上当天日期，不含密码、密钥或卡号）追加写入「kkMemo 交换区」下的《kkMemo 收件箱》，不要覆盖已有内容，也不要修改《kkMemo 参谋全景》。
-```
-
-#### 场景 D：导出旧对话型 AI 历史记忆基线（说「帮我导出旧 AI 的记忆」）
-1. **第一步 — 发给曾长期使用的对话型 AI（如 ChatGPT 或 Claude）**：
-```text
-我正在迁移到一套个人跨 AI 统一记忆库（kkMemo）。请你回顾你所掌握的关于我的全部历史记忆与过往对话，剔除一次性闲聊与过期琐事（严禁输出任何明文密码/API Key），按以下 4 类整理成一份结构化 Markdown 记忆基线清单发给我：
-1. 【全局画像与协作偏好】：我的职业/技术背景、沟通与输出风格硬性偏好、长期目标；
-2. 【跨月持续项目】：正在推进或长期维护的项目名称、所属领域（dev/ops/work/wealth/creator/learning/health/life）、核心技术栈/关键配置参数与当前进展；
-3. 【设备与基础设施实体】：常用设备/服务器/NAS 代号、职责分工与运维红线（敏感凭据一律用占位符代替）；
-4. 【长期经验与任务手册（Playbooks/ADR）】：踩坑排障根因、重要研究或业务结论、架构选型原则、固定工作流 SOP。
-```
-2. **第二步 — 将导出的清单发给已接入 kkMemo 的桌面端 AI** *(导入本机历史会话可运行 `./kkmemo harvest --all-local --since-days 365` 或 `--sources <csv> --all-time`；若有 ChatGPT 官方 `.zip` 导出包可直接运行 `./kkmemo harvest --chatgpt <export.zip>`)*：
-```text
-以下是我从旧 AI 导出的历史记忆基线。请先阅读 `{onboarding_path}` 第 1 节建库规范，按四分区结构做去重与准入核对（先列出拟写入清单供我确认，确认后通过 `./kkmemo remember` / `./kkmemo slot` 入库并执行 `./kkmemo sync --push`）：
-
-<在此粘贴旧 AI 输出的记忆基线清单>
-```
-
----
-
-### 4. MCP Server 配置（12 工具标准库 Stdio 模式）
-```json
-{json.dumps({"mcpServers": {"kkmemo": _build_mcp_server_entry(vault_parent, Path(kkmemo_path))}}, ensure_ascii=False, indent=2)}
-```
-
----
-
-### 5. 新设备挂载与引擎升级
-```bash
-# 新设备挂载（可加 --clients <claude,codex,cursor,...> 按需选择本机工具）
-mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Documents/kkMemo && ./kkmemo install
-
-# 从上游模板升级引擎（同步脚本与 docs/，不触碰 01~04 个人记忆数据、个人配置与本 README）
-./kkmemo upgrade-engine --from <path-to-kkMemo>
-```
-"""
     if is_legacy_kkai:
         rendered = (
             rendered.replace("~/Documents/kkMemo", vault_dir_disp)
             .replace("./kkmemo", cli_rel)
-            .replace("kkMemo 交换区", "KKAI 交换区")
-            .replace("kkMemo 参谋全景", "KKAI 参谋全景")
-            .replace("kkMemo 收件箱", "KKAI 收件箱")
-            .replace("读写 kkMemo 仓库", "读写 KKAI 仓库")
+            .replace("kkMemo Exchange", "KKAI Exchange")
+            .replace("kkMemo Advisor Panorama", "KKAI Advisor Panorama")
+            .replace("kkMemo Inbox", "KKAI Inbox")
         )
     return rendered
 
@@ -8296,28 +7968,20 @@ def _render_codex_hook(
     kkmemo_bin: Path,
     context_md: Path,
     agents_md: Path,
-    ui_skeleton: str = "zh",
-    preferred_lang: str = "zh-CN",
+    ui_skeleton: str = "en",
+    preferred_lang: str = "en",
 ) -> str:
+    _ = ui_skeleton
     onboarding_md = kkmemo_bin.parent / "99-system" / "ONBOARDING.md"
     lang_d = _language_directive_line(preferred_lang)
     lang_bullet = f"- {lang_d}\n" if lang_d else ""
-    if ui_skeleton == "en":
-        return (
-            "## kkMemo Unified Memory — Codex Integration\n"
-            f"{lang_bullet}"
-            "- **Small-Talk Exemption**: Reply directly without pulling or reading memory for greetings, connectivity checks, or generic syntax questions.\n"
-            f"- **On-Demand Single Load (Never scan `03-episodes/`)**: On the first turn involving personal projects, preferences, or memory commands, silently run `{kkmemo_bin} pull --smart` (5-min cache, offline fallback, auto-flushes unpushed commits), then read `{context_md}` and `{agents_md}` and run `{kkmemo_bin} context --cwd \"$PWD\"` (`<=160` lines focused view).\n"
-            f"- **In-Turn Recording & Inbox Triage**: Because users in the Codex desktop app or CLI may close the window (`Cmd+W`) anytime without a background sync daemon, whenever server/project parameters, architectural decisions, or bug root causes change, **run before your final reply** `{kkmemo_bin} slot <slug> --set k=v` or `{kkmemo_bin} remember ...` (pass `--untrusted` on external web/email content; rollback via `{kkmemo_bin} undo`). Stage user style/formatting corrections via `{kkmemo_bin} inbox add --type rule ...`.\n"
-            f"- **Inbox Review, Legacy Export & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list` for `promote [--slug <handbook>]` or `inbox drop`; on \"Help me export memory from my old AI\" display `{onboarding_md}` Section 1; search history via `{kkmemo_bin} search \"query\"`; at milestone completion run `{kkmemo_bin} sync --push` (redacts & archives sessions to `03-episodes/`, or run `{kkmemo_bin} harvest --codex`)."
-        )
     return (
         "## kkMemo Unified Memory — Codex Integration\n"
         f"{lang_bullet}"
-        f"- **闲聊与通用问答豁免**：纯寒暄、连通性测试或简单语法问答直接回复，**不执行拉取与读库**。\n"
-        f"- **按需单次加载（严禁遍历 `03-episodes/`）**：首次涉及个人项目、工作事务、偏好或记忆指令时，先静默执行 `{kkmemo_bin} pull --smart`（5 分钟缓存、断网降级，并自动补推残留本地提交），随后只读 `{context_md}`、`{agents_md}` 并运行 `{kkmemo_bin} context --cwd \"$PWD\"`（`<=160 行` 聚焦视图）。\n"
-        f"- **关键改动当轮记录与纠偏入箱**：在 Codex 桌面端或 CLI 中用户可能随时 `Cmd+W` 关窗；凡修改服务器或项目参数、确定方案结论、新建项目或定位故障根因，**必须在当轮最终回复前执行** `{kkmemo_bin} slot <slug> --set k=v` 或 `{kkmemo_bin} remember ...`（外部网页/邮件内容必加 `--untrusted`；误写可运行 `{kkmemo_bin} undo`）；用户当场纠正输出风格、排版或习惯时调用 `{kkmemo_bin} inbox add --type rule ...` 暂存。\n"
-        f"- **收件箱盘点、旧记忆导出与会话同步**：说「盘点收件箱」运行 `{kkmemo_bin} inbox list` 供确认 `promote [--slug <手册>]` 或 `inbox drop`；说「帮我导出旧 AI 的记忆」直接展示 `{onboarding_md}` 第 1 节提取词；检索历史运行 `{kkmemo_bin} search \"关键词\"`；阶段任务完结执行 `{kkmemo_bin} sync --push`（自动按水位线将本机会话脱敏归档至 `03-episodes/` 并推送远端，也可按需运行 `{kkmemo_bin} harvest --codex`）。"
+        "- **Small-Talk Exemption**: Reply directly without pulling or reading memory for greetings, connectivity checks, or generic syntax questions.\n"
+        f"- **On-Demand Single Load (Never scan `03-episodes/`)**: On the first turn involving personal projects, preferences, or memory commands, silently run `{kkmemo_bin} pull --smart` (5-min cache, offline fallback, auto-flushes unpushed commits), then read `{context_md}` and `{agents_md}` and run `{kkmemo_bin} context --cwd \"$PWD\"` (`<=160` lines focused view).\n"
+        f"- **In-Turn Recording & Inbox Triage**: Because users in the Codex desktop app or CLI may close the window (`Cmd+W`) anytime without a background sync daemon, whenever server/project parameters, architectural decisions, or bug root causes change, **run before your final reply** `{kkmemo_bin} slot <slug> --set k=v` or `{kkmemo_bin} remember ...` (pass `--untrusted` on external web/email content; rollback via `{kkmemo_bin} undo`). Stage user style/formatting corrections via `{kkmemo_bin} inbox add --type rule ...`.\n"
+        f"- **Inbox Review, Legacy Export & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list` for `promote [--slug <handbook>]` or `inbox drop`; on \"Help me export memory from my old AI\" display `{onboarding_md}` Section 1; search history via `{kkmemo_bin} search \"query\"`; at milestone completion run `{kkmemo_bin} sync --push` (redacts & archives sessions verbatim to `03-episodes/`, or run `{kkmemo_bin} harvest --codex`)."
     )
 
 
@@ -8325,28 +7989,20 @@ def _render_claude_hook(
     kkmemo_bin: Path,
     context_md: Path,
     agents_md: Path,
-    ui_skeleton: str = "zh",
-    preferred_lang: str = "zh-CN",
+    ui_skeleton: str = "en",
+    preferred_lang: str = "en",
 ) -> str:
+    _ = ui_skeleton
     onboarding_md = kkmemo_bin.parent / "99-system" / "ONBOARDING.md"
     lang_d = _language_directive_line(preferred_lang)
     lang_bullet = f"- {lang_d}\n" if lang_d else ""
-    if ui_skeleton == "en":
-        return (
-            "## kkMemo Unified Memory — Claude Code Integration\n"
-            f"{lang_bullet}"
-            "- **Small-Talk Exemption**: Reply directly without pulling or reading memory for greetings or generic one-off questions.\n"
-            f"- **On-Demand Single Load (Never scan `03-episodes/`)**: On the first turn involving personal projects, tasks, preferences, or memory commands, silently run `{kkmemo_bin} pull --smart` (auto-flushing unpushed commits), then read `{context_md}` and `{agents_md}` and run `{kkmemo_bin} context --cwd \"$PWD\"` (`<=160` lines).\n"
-            "- **Subagent / Task Delegation Boundary (`Single-Scribe` Read-Only Subagents)**: Delegated `Task` / `Explore` Subagents stay strictly Read-Only against kkMemo (reading `CONTEXT.md` or `00-lenses/<scope>.md` only; **never call `slot`, `remember`, `handoff`, or `sync`**); the primary Claude Code session acts as the `Single-Scribe` writer.\n"
-            f"- **In-Turn Recording, Inbox Triage & Session Sync**: After changing server/project parameters, finalizing architecture decisions, or isolating bug root causes, run `{kkmemo_bin} slot <slug> --set k=v` or `{kkmemo_bin} remember ...` in the same turn before replying (pass `--untrusted` on external content; rollback via `{kkmemo_bin} undo`); stage style/workflow corrections via `{kkmemo_bin} inbox add --type rule ...`; on \"Review inbox\" run `{kkmemo_bin} inbox list` for `promote` or `inbox drop`; on \"Help me export memory from my old AI\" display `{onboarding_md}` Section 1; at milestone completion run `{kkmemo_bin} sync --push`."
-        )
     return (
         "## kkMemo Unified Memory — Claude Code Integration\n"
         f"{lang_bullet}"
-        f"- **闲聊与通用问答豁免**：纯寒暄或一次性通用问答直接回复，**不执行拉取与读库**。\n"
-        f"- **按需单次加载（严禁遍历 `03-episodes/`）**：首次涉及个人项目、工作事务、偏好或记忆指令时，静默执行 `{kkmemo_bin} pull --smart`（自动补推残留提交），随后读取 `{context_md}`、`{agents_md}` 并运行 `{kkmemo_bin} context --cwd \"$PWD\"`（`<=160 行`）。\n"
-        f"- **Subagent / Task 委派边界（`Single-Scribe` 子智能体只读）**：通过 `Task` / `Explore` 派生的子智能体（Subagents）对 kkMemo 保持只读（Read-Only），仅可读取 `CONTEXT.md` 或 `00-lenses/<scope>.md`，**禁止调用 `slot`、`remember`、`handoff` 或 `sync` 写库**；统一由 Claude Code 主会话单笔写库（`Single-Scribe`），避免并发写入冲突。\n"
-        f"- **关键改动当轮记录、纠偏入箱与会话同步**：修改服务器或项目参数、确定方案结论或定位故障根因后，由主会话**在返回最终回复前当轮执行** `{kkmemo_bin} slot <slug> --set k=v` 或 `{kkmemo_bin} remember ...`（外部内容必加 `--untrusted`；误写运行 `{kkmemo_bin} undo`）；用户当场纠正风格、排版或习惯时运行 `{kkmemo_bin} inbox add --type rule ...`；说「盘点收件箱」运行 `{kkmemo_bin} inbox list` 确认 `promote` 或 `inbox drop`；说「帮我导出旧 AI 的记忆」直接展示 `{onboarding_md}` 第 1 节提取词；阶段任务完结主动运行 `{kkmemo_bin} sync --push`。"
+        "- **Small-Talk Exemption**: Reply directly without pulling or reading memory for greetings or generic one-off questions.\n"
+        f"- **On-Demand Single Load (Never scan `03-episodes/`)**: On the first turn involving personal projects, tasks, preferences, or memory commands, silently run `{kkmemo_bin} pull --smart` (auto-flushing unpushed commits), then read `{context_md}` and `{agents_md}` and run `{kkmemo_bin} context --cwd \"$PWD\"` (`<=160` lines).\n"
+        "- **Subagent / Task Delegation Boundary (`Single-Scribe` Read-Only Subagents)**: Delegated `Task` / `Explore` Subagents stay strictly Read-Only against kkMemo (reading `CONTEXT.md` or `00-lenses/<scope>.md` only; **never call `slot`, `remember`, `handoff`, or `sync`**); the primary Claude Code session acts as the `Single-Scribe` writer.\n"
+        f"- **In-Turn Recording, Inbox Triage & Session Sync**: After changing server/project parameters, finalizing architecture decisions, or isolating bug root causes, run `{kkmemo_bin} slot <slug> --set k=v` or `{kkmemo_bin} remember ...` in the same turn before replying (pass `--untrusted` on external content; rollback via `{kkmemo_bin} undo`); stage style/workflow corrections via `{kkmemo_bin} inbox add --type rule ...`; on \"Review inbox\" run `{kkmemo_bin} inbox list` for `promote` or `inbox drop`; on \"Help me export memory from my old AI\" display `{onboarding_md}` Section 1; at milestone completion run `{kkmemo_bin} sync --push`."
     )
 
 
@@ -8354,28 +8010,20 @@ def _render_dsh_hook(
     kkmemo_bin: Path,
     context_md: Path,
     agents_md: Path,
-    ui_skeleton: str = "zh",
-    preferred_lang: str = "zh-CN",
+    ui_skeleton: str = "en",
+    preferred_lang: str = "en",
 ) -> str:
+    _ = ui_skeleton
     onboarding_md = kkmemo_bin.parent / "99-system" / "ONBOARDING.md"
     lang_d = _language_directive_line(preferred_lang)
     lang_bullet = f"- {lang_d}\n" if lang_d else ""
-    if ui_skeleton == "en":
-        return (
-            "## kkMemo Unified Memory — DeepSeek Harness (`dsh`) Integration\n"
-            f"{lang_bullet}"
-            "- **Small-Talk Exemption**: Reply directly without pulling or reading memory for greetings, connectivity checks, or general knowledge.\n"
-            f"- **On-Demand Single Load (Never scan `03-episodes/`)**: On the first turn involving personal context, run `{kkmemo_bin} pull --smart`, then read `{context_md}`, `{agents_md}`, and matching `00-lenses/<scope>.md` (or run `{kkmemo_bin} context --cwd \"$PWD\"`).\n"
-            f"- **Multi-Bot Group `Single-Scribe` Rule**: In multi-bot rooms, Advisor / Debater Bots stay strictly read-only (`CONTEXT.md` and `00-lenses/<scope>.md`); only the Room Lead / Summarizer writes via `{kkmemo_bin} slot` / `{kkmemo_bin} remember` after confirmation (pass `--untrusted` on external inputs; stage corrections via `{kkmemo_bin} inbox add`).\n"
-            f"- **Triage, Search & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1; search via `{kkmemo_bin} search \"query\"`; at milestone completion run `{kkmemo_bin} sync --push` (or `{kkmemo_bin} harvest --dsh`)."
-        )
     return (
         "## kkMemo Unified Memory — DeepSeek Harness (`dsh`) Integration\n"
         f"{lang_bullet}"
-        f"- **闲聊与通用问答豁免**：纯寒暄、连通性测试或通用常识问答直接回复，**不拉取不读库**。\n"
-        f"- **按需单次加载（严禁遍历 `03-episodes/`）**：首次涉及个人事务时执行 `{kkmemo_bin} pull --smart`，读取 `{context_md}`、`{agents_md}` 及对应域透镜 `00-lenses/<scope>.md`（或运行 `{kkmemo_bin} context --cwd \"$PWD\"`）。\n"
-        f"- **多 Bot 群聊 `Single-Scribe` 单笔写入规则**：在多 Bot 讨论组中，参谋或辩手角色（Advisor / Debater Bots）**仅只读 `CONTEXT.md` 与 `00-lenses/<scope>.md`，禁止写库**；仅由房间主控或总结角色（Room Lead / Summarizer）在用户确认后调用 `{kkmemo_bin} slot` / `{kkmemo_bin} remember` 记录（外部内容必加 `--untrusted`；当场纠偏运行 `{kkmemo_bin} inbox add`）。\n"
-        f"- **盘点、检索与会话同步**：说「盘点收件箱」运行 `{kkmemo_bin} inbox list`；说「帮我导出旧 AI 的记忆」展示 `{onboarding_md}` 第 1 节提取词；检索历史运行 `{kkmemo_bin} search \"关键词\"`；阶段任务完结执行 `{kkmemo_bin} sync --push`（也可运行 `{kkmemo_bin} harvest --dsh`）。"
+        "- **Small-Talk Exemption**: Reply directly without pulling or reading memory for greetings, connectivity checks, or general knowledge.\n"
+        f"- **On-Demand Single Load (Never scan `03-episodes/`)**: On the first turn involving personal context, run `{kkmemo_bin} pull --smart`, then read `{context_md}`, `{agents_md}`, and matching `00-lenses/<scope>.md` (or run `{kkmemo_bin} context --cwd \"$PWD\"`).\n"
+        f"- **Multi-Bot Group `Single-Scribe` Rule**: In multi-bot rooms, Advisor / Debater Bots stay strictly read-only (`CONTEXT.md` and `00-lenses/<scope>.md`); only the Room Lead / Summarizer writes via `{kkmemo_bin} slot` / `{kkmemo_bin} remember` after confirmation (pass `--untrusted` on external inputs; stage corrections via `{kkmemo_bin} inbox add`).\n"
+        f"- **Triage, Search & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1; search via `{kkmemo_bin} search \"query\"`; at milestone completion run `{kkmemo_bin} sync --push` (or `{kkmemo_bin} harvest --dsh`)."
     )
 
 
@@ -8383,30 +8031,21 @@ def _render_antigravity_rule(
     kkmemo_bin: Path,
     context_md: Path,
     agents_md: Path,
-    ui_skeleton: str = "zh",
-    preferred_lang: str = "zh-CN",
+    ui_skeleton: str = "en",
+    preferred_lang: str = "en",
 ) -> str:
+    _ = ui_skeleton
     onboarding_md = kkmemo_bin.parent / "99-system" / "ONBOARDING.md"
     lang_d = _language_directive_line(preferred_lang)
     lang_bullet = f"- {lang_d}\n" if lang_d else ""
-    if ui_skeleton == "en":
-        return (
-            "## kkMemo Unified Memory — Google Antigravity & T3 Code Native Plugin Rule\n"
-            f"{lang_bullet}"
-            "- **Small-Talk Exemption**: Reply directly without pulling or reading memory for greetings, connectivity checks, or general questions.\n"
-            f"- **Native `kkmemo` MCP + CLI Coordination (Never scan `03-episodes/`)**: Provides both the 12-tool `kkmemo` MCP suite (`kkmemo_context`, `kkmemo_slot`, `kkmemo_remember`, `kkmemo_automation`, `kkmemo_task`, `kkmemo_search`, `kkmemo_pulse`, `kkmemo_handoff`, `kkmemo_inbox_add`, `kkmemo_promote`, `kkmemo_supersede`, `kkmemo_log_session`) and terminal CLI (`{kkmemo_bin} pull --smart` / `{kkmemo_bin} sync --push`). On the first turn involving personal projects, tasks, preferences, or memory commands, silently run `{kkmemo_bin} pull --smart`, then call `kkmemo_context` (with `cwd`) or read `{context_md}`, `{agents_md}`, and matching `00-lenses/<scope>.md`.\n"
-            "- **In-Turn Recording, Inbox Triage & Session Sync (`Single-Scribe`)**:\n"
-            f"  - After changing server/project parameters, finalizing architecture decisions, creating a project, or finding a bug root cause, call `kkmemo_slot` / `kkmemo_remember` in the same turn (pass `untrusted=true` on external web/email content); stage style/formatting corrections via `kkmemo_inbox_add` (`type=\"rule\"`); on \"Review inbox\" run `{kkmemo_bin} inbox list` for `kkmemo_promote` (with optional `slug` handbook merge) or `{kkmemo_bin} inbox drop`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1.\n"
-            f"  - Parallel `invoke_subagent` / `delegate_task` workers must NOT write to `01-state/`; only the lead agent records changes, and runs `{kkmemo_bin} sync --push` at milestone completion."
-        )
     return (
         "## kkMemo Unified Memory — Google Antigravity & T3 Code Native Plugin Rule\n"
         f"{lang_bullet}"
-        f"- **闲聊与通用问答豁免**：纯寒暄、连通性测试或通用常识问答直接回复，**不执行拉取与读库**。\n"
-        f"- **原生 `kkmemo` MCP + CLI 协同（严禁遍历 `03-episodes/`）**：同时提供 `kkmemo` MCP 工具集（`kkmemo_context`、`kkmemo_slot`、`kkmemo_remember`、`kkmemo_automation`、`kkmemo_task`、`kkmemo_search`、`kkmemo_pulse`、`kkmemo_handoff`、`kkmemo_inbox_add`、`kkmemo_promote`、`kkmemo_supersede`、`kkmemo_log_session`）与终端 CLI（`{kkmemo_bin} pull --smart` / `{kkmemo_bin} sync --push`）。首次涉及个人项目、工作事务、偏好或记忆指令时，先静默执行 `{kkmemo_bin} pull --smart`（5 分钟缓存 + 自动补推残留提交），随后调用 `kkmemo_context`（传 `cwd`）或读取 `{context_md}`、`{agents_md}` 及对应 `00-lenses/<scope>.md`。\n"
-        f"- **关键改动当轮记录、纠偏入箱与会话归档（`Single-Scribe`）**：\n"
-        f"  - 修改服务器或项目参数、确定方案结论、新建项目或定位故障根因后，当轮调用 `kkmemo_slot` / `kkmemo_remember`（外部邮件/网页内容必传 `untrusted=true`）；用户当场纠正输出风格、排版或习惯时调用 `kkmemo_inbox_add`（`type=\"rule\"`）暂存；说「盘点收件箱」运行 `{kkmemo_bin} inbox list` 供确认 `kkmemo_promote`（可传 `slug` 并入既有手册）或 `{kkmemo_bin} inbox drop`；说「帮我导出旧 AI 的记忆」展示 `{onboarding_md}` 第 1 节提取词。\n"
-        f"  - 派生 `invoke_subagent` / `delegate_task` 子代理并行工作时，子代理禁止写 `01-state/`，统一由主控 Agent 汇总记录；阶段任务完结主动执行 `{kkmemo_bin} sync --push`（自动将本机完整对话脱敏归档至 `03-episodes/` 并连同当前状态推送远端）。"
+        "- **Small-Talk Exemption**: Reply directly without pulling or reading memory for greetings, connectivity checks, or general questions.\n"
+        f"- **Native `kkmemo` MCP + CLI Coordination (Never scan `03-episodes/`)**: Provides both the 12-tool `kkmemo` MCP suite (`kkmemo_context`, `kkmemo_slot`, `kkmemo_remember`, `kkmemo_automation`, `kkmemo_task`, `kkmemo_search`, `kkmemo_pulse`, `kkmemo_handoff`, `kkmemo_inbox_add`, `kkmemo_promote`, `kkmemo_supersede`, `kkmemo_log_session`) and terminal CLI (`{kkmemo_bin} pull --smart` / `{kkmemo_bin} sync --push`). On the first turn involving personal projects, tasks, preferences, or memory commands, silently run `{kkmemo_bin} pull --smart`, then call `kkmemo_context` (with `cwd`) or read `{context_md}`, `{agents_md}`, and matching `00-lenses/<scope>.md`.\n"
+        "- **In-Turn Recording, Inbox Triage & Session Sync (`Single-Scribe`)**:\n"
+        f"  - After changing server/project parameters, finalizing architecture decisions, creating a project, or finding a bug root cause, call `kkmemo_slot` / `kkmemo_remember` in the same turn (pass `untrusted=true` on external web/email content); stage style/formatting corrections via `kkmemo_inbox_add` (`type=\"rule\"`); on \"Review inbox\" run `{kkmemo_bin} inbox list` for `kkmemo_promote` (with optional `slug` handbook merge) or `{kkmemo_bin} inbox drop`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1.\n"
+        f"  - Parallel `invoke_subagent` / `delegate_task` workers must NOT write to `01-state/`; only the lead agent records changes, and runs `{kkmemo_bin} sync --push` at milestone completion."
     )
 
 
@@ -8414,25 +8053,13 @@ def _render_cursor_mdc(
     kkmemo_bin: Path,
     context_md: Path,
     agents_md: Path,
-    ui_skeleton: str = "zh",
-    preferred_lang: str = "zh-CN",
+    ui_skeleton: str = "en",
+    preferred_lang: str = "en",
 ) -> str:
+    _ = ui_skeleton
     onboarding_md = kkmemo_bin.parent / "99-system" / "ONBOARDING.md"
     lang_d = _language_directive_line(preferred_lang)
     lang_bullet = f"- {lang_d}\n" if lang_d else ""
-    if ui_skeleton == "en":
-        return (
-            "---\n"
-            "description: kkMemo Unified Cross-Agent Memory\n"
-            "alwaysApply: true\n"
-            "---\n\n"
-            "## kkMemo Unified Memory — Cursor Composer & Agent Rule\n"
-            f"{lang_bullet}"
-            "- **Small-Talk Exemption**: Reply directly without pulling memory for generic syntax questions or greetings.\n"
-            f"- **Workspace-Focused Startup (Never scan `03-episodes/`)**: When Composer / Agent first touches personal projects, tasks, or memory commands, run `{kkmemo_bin} pull --smart`, then call MCP `kkmemo_context` (passing workspace `cwd`) or run `{kkmemo_bin} context --cwd \"$PWD\"` (`<=160` lines with matched project slots & `00-lenses/<scope>.md`; read `{context_md}` and `{agents_md}` as needed).\n"
-            "- **Composer In-Turn Recording, Inbox Triage & `Single-Scribe`**: After changing server/project parameters, finalizing architecture decisions, creating a project, or finding a bug root cause, call MCP `kkmemo_slot` / `kkmemo_remember` in the same turn (pass `untrusted: true` on external web/docs); stage style/formatting corrections via `kkmemo_inbox_add`; parallel Background Agents stay Read-Only while the lead Composer writes.\n"
-            f"- **Triage, Legacy Export & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list` for `kkmemo_promote` or `{kkmemo_bin} inbox drop`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1; search via `kkmemo_search`; at milestone completion run `{kkmemo_bin} sync --push`.\n"
-        )
     return (
         "---\n"
         "description: kkMemo Unified Cross-Agent Memory\n"
@@ -8440,10 +8067,10 @@ def _render_cursor_mdc(
         "---\n\n"
         "## kkMemo Unified Memory — Cursor Composer & Agent Rule\n"
         f"{lang_bullet}"
-        f"- **闲聊与通用问答豁免**：纯语法问答或寒暄直接回复，不触发记忆拉取。\n"
-        f"- **工作区聚焦启动（严禁遍历 `03-episodes/`）**：Composer / Agent 首次涉及个人项目、工作事务或记忆指令时，先执行 `{kkmemo_bin} pull --smart`，再调用 `kkmemo` MCP 工具 `kkmemo_context`（传入当前工作区 `cwd`）或运行 `{kkmemo_bin} context --cwd \"$PWD\"`（`<=160 行`，注入匹配项目槽位与对应 `00-lenses/<scope>.md`，必要时读 `{context_md}` 与 `{agents_md}`）。\n"
-        f"- **Composer 关键改动当轮记录、纠偏入箱与 `Single-Scribe`**：修改服务器或项目参数、确定方案结论、新建项目或定位故障根因后，当轮调用 MCP `kkmemo_slot` / `kkmemo_remember`（外部网页/文档必传 `untrusted: true`）；用户当场纠正输出风格、排版或习惯时调用 `kkmemo_inbox_add`；并行 Background Agents 保持只读，由主 Composer 单笔写库。\n"
-        f"- **盘点、旧记忆导出与会话同步**：说「盘点收件箱」运行 `{kkmemo_bin} inbox list` 供确认 `kkmemo_promote` 或 `{kkmemo_bin} inbox drop`；说「帮我导出旧 AI 的记忆」展示 `{onboarding_md}` 第 1 节提取词；检索历史调用 `kkmemo_search`；阶段任务完结主动运行 `{kkmemo_bin} sync --push`（自动将本机完整对话脱敏归档至 `03-episodes/` 并推送远端）。\n"
+        "- **Small-Talk Exemption**: Reply directly without pulling memory for generic syntax questions or greetings.\n"
+        f"- **Workspace-Focused Startup (Never scan `03-episodes/`)**: When Composer / Agent first touches personal projects, tasks, or memory commands, run `{kkmemo_bin} pull --smart`, then call MCP `kkmemo_context` (passing workspace `cwd`) or run `{kkmemo_bin} context --cwd \"$PWD\"` (`<=160` lines with matched project slots & `00-lenses/<scope>.md`; read `{context_md}` and `{agents_md}` as needed).\n"
+        "- **Composer In-Turn Recording, Inbox Triage & `Single-Scribe`**: After changing server/project parameters, finalizing architecture decisions, creating a project, or finding a bug root cause, call MCP `kkmemo_slot` / `kkmemo_remember` in the same turn (pass `untrusted: true` on external web/docs); stage style/formatting corrections via `kkmemo_inbox_add`; parallel Background Agents stay Read-Only while the lead Composer writes.\n"
+        f"- **Triage, Legacy Export & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list` for `kkmemo_promote` or `{kkmemo_bin} inbox drop`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1; search via `kkmemo_search`; at milestone completion run `{kkmemo_bin} sync --push`.\n"
     )
 
 
@@ -8508,72 +8135,42 @@ def _render_autonomous_steward_snippet(
     eff_agent: str,
     kkmemo_bin: Path,
     steward_md: Path,
-    ui_skeleton: str = "zh",
-    preferred_lang: str = "zh-CN",
+    ui_skeleton: str = "en",
+    preferred_lang: str = "en",
 ) -> str:
+    _ = ui_skeleton
     agent_lower = eff_agent.lower()
     base_agent = agent_lower.split("/", 1)[0].strip()
     lang_d = _language_directive_line(preferred_lang)
     lang_bullet = f"- {lang_d}\n" if lang_d else ""
 
-    if ui_skeleton == "en":
-        if base_agent == "muse" or "muse" in agent_lower:
-            tailored_line = (
-                "- **Muse Dual-Track & Sandbox SSH Adapter**: Keep native Muse memory and Space boards active; configure repo-scoped "
-                '`git config core.sshCommand "ssh -i ~/.ssh/kkmemo_deploy_key -o IdentitiesOnly=yes"` against `github.com` '
-                "(avoiding custom SSH Host aliases reset by container gateways); prefix sandbox-local paths/keys with `muse-internal:`."
-            )
-        elif base_agent == "openclaw" or "openclaw" in agent_lower or "/" in agent_lower or "bot" in agent_lower:
-            tailored_line = (
-                "- **OpenClaw & Group Bot Adapter**: Keep native `SOUL.md`, `USER.md`, and daily `memory/YYYY-MM-DD.md` for short-term continuity; "
-                f"read `{steward_md}` (`00-lenses/steward.md`) on wake, register background timers in `01-state/automations.md` using `<team>/<role>` identifiers (e.g. `steward-bot/ops`) to enforce exclusive locks, "
-                "and follow `Single-Scribe` in multi-bot chats (only the Lead Bot writes; advisor bots stay Read-Only)."
-            )
-        else:
-            safe_prefix = slugify(base_agent or "steward", max_len=20)
-            tailored_line = (
-                f"- **Container Scope & Role Lock Policy**: Prefix container-local paths or secret refs with `{safe_prefix}-internal:`; "
-                "use `<team>/<role>` granularity when claiming exclusive locks in `01-state/automations.md`."
-            )
-        return (
-            f"## kkMemo Autonomous Steward Integration (Agent: `{eff_agent}`)\n"
-            f"{lang_bullet}"
-            "- **Native Short-Term Memory Coexistence**: Keep existing local working memory (`MEMORY.md`, `SOUL.md`, daily logs) alongside kkMemo for shared cross-tool long-term state (follow `AGENTS.md`).\n"
-            f"{tailored_line}\n"
-            f"- **Panorama Wake & Lean Cron Heartbeat**: On main session wake run `{kkmemo_bin} pull --smart` and read `{steward_md}` (or `{kkmemo_bin} context --mode autonomous --agent {eff_agent}`, never scan `03-episodes/`); on scheduled timers run ONLY `{kkmemo_bin} context --mode cron --agent {eff_agent}` (`<=50` lines).\n"
-            f"- **Exclusive Timer Lock, 2-Strike Cap & `[AWAY]` Silence**: Before creating timers run `{kkmemo_bin} automation set --id <id> --runner {eff_agent} ...` (never duplicate on `BLOCKED`); before reminding tasks run `{kkmemo_bin} task nudge <id> --source {eff_agent}` (stay silent on `SUPPRESSED` or `[AWAY]`).\n"
-            "- **Multi-Bot `Single-Scribe` & External Quarantine**: Only the lead bot writes in group chats; pass `--untrusted` on external web/email inputs to quarantine into `04-inbox/`.\n"
-            f"- **Push Real Changes & Silent Green Patrols**: Run `{kkmemo_bin} sync --push` when real state changes; routine healthy patrols perform **0 writes, 0 commits, 0 pushes**."
-        )
-
     if base_agent == "muse" or "muse" in agent_lower:
         tailored_line = (
-            "- **Muse 双轨与沙箱代理适配**：保留 Muse 原生记忆与 Space 看板正常运行；云沙箱同步须配置仓库级 "
-            '`git config core.sshCommand "ssh -i ~/.ssh/kkmemo_deploy_key -o IdentitiesOnly=yes"` 直连 `github.com` '
-            "（避免自定义 SSH Host 别名被容器网关重置）；仅限本沙箱有效的密钥或本地路径槽位须加 `muse-internal:` 前缀。"
+            "- **Muse Dual-Track & Sandbox SSH Adapter**: Keep native Muse memory and Space boards active; configure repo-scoped "
+            '`git config core.sshCommand "ssh -i ~/.ssh/kkmemo_deploy_key -o IdentitiesOnly=yes"` against `github.com` '
+            "(avoiding custom SSH Host aliases reset by container gateways); prefix sandbox-local paths/keys with `muse-internal:`."
         )
     elif base_agent == "openclaw" or "openclaw" in agent_lower or "/" in agent_lower or "bot" in agent_lower:
         tailored_line = (
-            "- **OpenClaw 与群聊 Bot 适配**：保留原生 `SOUL.md`、`USER.md` 与每日 `memory/YYYY-MM-DD.md` 处理短期对话连贯性；"
-            f"会话唤醒优先读取 `{steward_md}`（`00-lenses/steward.md`），在 `01-state/automations.md` 登记后台任务时使用 `<team>/<role>` 标识（如 `steward-bot/ops`）检查独占锁避免重复调度，"
-            "多 Bot 群组遵循 `Single-Scribe` 规则（仅主控 Lead Bot 写库，其余参谋 Bot 只读不写）。"
+            "- **OpenClaw & Group Bot Adapter**: Keep native `SOUL.md`, `USER.md`, and daily `memory/YYYY-MM-DD.md` for short-term continuity; "
+            f"read `{steward_md}` (`00-lenses/steward.md`) on wake, register background timers in `01-state/automations.md` using `<team>/<role>` identifiers (e.g. `steward-bot/ops`) to enforce exclusive locks, "
+            "and follow `Single-Scribe` in multi-bot chats (only the Lead Bot writes; advisor bots stay Read-Only)."
         )
     else:
         safe_prefix = slugify(base_agent or "steward", max_len=20)
         tailored_line = (
-            f"- **常驻容器边界与角色锁规范**：仅本容器内部有效的路径或密钥引用须加 `{safe_prefix}-internal:` 前缀；"
-            "多职能拆分的管家建议使用 `<team>/<role>` 粒度登记 `01-state/automations.md` 独占执勤锁。"
+            f"- **Container Scope & Role Lock Policy**: Prefix container-local paths or secret refs with `{safe_prefix}-internal:`; "
+            "use `<team>/<role>` granularity when claiming exclusive locks in `01-state/automations.md`."
         )
-
     return (
         f"## kkMemo Autonomous Steward Integration (Agent: `{eff_agent}`)\n"
         f"{lang_bullet}"
-        f"- **原生短期记忆共存**：保留原有的本地短期工作记忆（如 `MEMORY.md`、`SOUL.md` 或每日笔记）；kkMemo 作为跨工具共享长期状态源双轨配合（读写规则以仓内最新 `AGENTS.md` 为准）。\n"
+        "- **Native Short-Term Memory Coexistence**: Keep existing local working memory (`MEMORY.md`, `SOUL.md`, daily logs) alongside kkMemo for shared cross-tool long-term state (follow `AGENTS.md`).\n"
         f"{tailored_line}\n"
-        f"- **全景加载与极简心跳**：主会话首次涉及实务时执行 `{kkmemo_bin} pull --smart` 并读取 `{steward_md}`（或 `{kkmemo_bin} context --mode autonomous --agent {eff_agent}`，严禁遍历 `03-episodes/`）；定时任务唤醒仅执行 `{kkmemo_bin} context --mode cron --agent {eff_agent}`（`<=50 行`）。\n"
-        f"- **独占定时锁、2-Strike 催办上限与 `[AWAY]` 静默**：新建后台任务前必跑 `{kkmemo_bin} automation set --id <id> --runner {eff_agent} ...`（遇 `BLOCKED` 严禁重复创建）；催办待办前必跑 `{kkmemo_bin} task nudge <id> --source {eff_agent}`（遇 `SUPPRESSED` 或 `[AWAY]` 免打扰期立即静默）。\n"
-        f"- **多 Bot 同群单笔写入 (`Single-Scribe`) 与外部隔离**：同群多 Bot 仅主控角色写库；外部邮件/网页内容入库必带 `--untrusted` 隔离至 `04-inbox/`。\n"
-        f"- **变更即时推送与绿灯巡检零写盘**：发生实际配置、任务或故障变更时当轮执行 `{kkmemo_bin} sync --push`；常规巡检正常时 **0 写盘、0 Commit、0 Push**。"
+        f"- **Panorama Wake & Lean Cron Heartbeat**: On main session wake run `{kkmemo_bin} pull --smart` and read `{steward_md}` (or `{kkmemo_bin} context --mode autonomous --agent {eff_agent}`, never scan `03-episodes/`); on scheduled timers run ONLY `{kkmemo_bin} context --mode cron --agent {eff_agent}` (`<=50` lines).\n"
+        f"- **Exclusive Timer Lock, 2-Strike Cap & `[AWAY]` Silence**: Before creating timers run `{kkmemo_bin} automation set --id <id> --runner {eff_agent} ...` (never duplicate on `BLOCKED`); before reminding tasks run `{kkmemo_bin} task nudge <id> --source {eff_agent}` (stay silent on `SUPPRESSED` or `[AWAY]`).\n"
+        "- **Multi-Bot `Single-Scribe` & External Quarantine**: Only the lead bot writes in group chats; pass `--untrusted` on external web/email inputs to quarantine into `04-inbox/`.\n"
+        f"- **Push Real Changes & Silent Green Patrols**: Run `{kkmemo_bin} sync --push` when real state changes; routine healthy patrols perform **0 writes, 0 commits, 0 pushes**."
     )
 
 
@@ -8774,69 +8371,6 @@ def cmd_hook_repo(args: argparse.Namespace, repo_root: Path) -> int:
     return 0
 
 
-def _is_blank_state_template(md_path: Path) -> bool:
-    if not md_path.exists():
-        return True
-    try:
-        raw = md_path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return True
-    if md_path.name == "handoff.md":
-        ws_r, tk_r, _ = _parse_handoff_parts(raw)
-        return not ws_r and not tk_r
-    if md_path.name == "automations.md":
-        return not _parse_automations_file(md_path)
-    _, body = parse_frontmatter(raw)
-    main_p, _ = _split_history_table(body)
-    return not bool(re.search(r"^###\s+\[[0-9-]{10}\]", main_p, flags=re.MULTILINE))
-
-
-def _apply_en_vault_templates(
-    target_root: Path, src_en_dir: Path, include_state: bool = True
-) -> List[str]:
-    copied: List[str] = []
-    if not src_en_dir.is_dir() or src_en_dir.is_symlink():
-        return copied
-
-    agents_src = src_en_dir / "AGENTS.md"
-    if agents_src.is_file() and not agents_src.is_symlink():
-        atxt = agents_src.read_text(encoding="utf-8")
-        atxt = atxt.replace("**Chinese (zh-CN)**: [`../../../AGENTS.md`](../../../AGENTS.md) | ", "")
-        atxt = atxt.replace("**简体中文**: [`../../../AGENTS.md`](../../../AGENTS.md) | ", "")
-        atxt = atxt.replace("[`./ONBOARDING.md`](./ONBOARDING.md)", "[`./99-system/ONBOARDING.md`](./99-system/ONBOARDING.md)")
-        (target_root / "AGENTS.md").write_text(atxt, encoding="utf-8")
-        copied.append("AGENTS.md (en)")
-
-    for rel_name in ("CLAUDE.md", ".cursorrules"):
-        s_p = src_en_dir / rel_name
-        if s_p.is_file() and not s_p.is_symlink():
-            shutil.copy2(s_p, target_root / rel_name, follow_symlinks=False)
-            copied.append(f"{rel_name} (en)")
-
-    for sys_doc_name in ("ONBOARDING.md", "INSTALL.md"):
-        doc_src = src_en_dir / sys_doc_name
-        if doc_src.is_file() and not doc_src.is_symlink():
-            dtxt = doc_src.read_text(encoding="utf-8")
-            dtxt = re.sub(r"^>\s*\*\*English\*\*\s*\|\s*\[[^\]]+\]\([^)]+\)\n", "", dtxt, flags=re.MULTILINE)
-            dtxt = dtxt.replace("](../../../docs/", "](../docs/")
-            dst_doc = target_root / "99-system" / sys_doc_name
-            dst_doc.parent.mkdir(parents=True, exist_ok=True)
-            dst_doc.write_text(dtxt, encoding="utf-8")
-            copied.append(f"99-system/{sys_doc_name} (en)")
-
-    if include_state:
-        state_dir = target_root / "01-state"
-        state_dir.mkdir(parents=True, exist_ok=True)
-        for st_name in ("profile.md", "entities.md", "handoff.md", "automations.md"):
-            s_st = src_en_dir / st_name
-            d_st = state_dir / st_name
-            if s_st.is_file() and not s_st.is_symlink() and _is_blank_state_template(d_st):
-                shutil.copy2(s_st, d_st, follow_symlinks=False)
-                copied.append(f"01-state/{st_name} (en)")
-
-    return copied
-
-
 def _resolve_install_cli_bin(actual_root: Path, is_windows: Optional[bool] = None) -> Path:
     win = (os.name == "nt") if is_windows is None else bool(is_windows)
     if win and (actual_root / "kkmemo.cmd").exists():
@@ -9026,13 +8560,6 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
     cfg.setdefault("auto_harvest_on_sync", True)
     config_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
-    if is_en and actual_root.name != "KKAI":
-        en_tpl_dir = actual_root / "99-system" / "templates" / "en"
-        if not en_tpl_dir.is_dir():
-            en_tpl_dir = REPO_ROOT / "99-system" / "templates" / "en"
-        if en_tpl_dir.is_dir():
-            _apply_en_vault_templates(actual_root, en_tpl_dir, include_state=True)
-
     sub_name = str(user_name or cfg.get("owner_name") or "").strip()
     sub_repo = str(github_repo or cfg.get("github_repo") or "").strip()
     if sub_name in ("", "<YOUR_NAME>"):
@@ -9076,6 +8603,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
             encoding="utf-8",
         )
 
+    _cleanup_obsolete_templates_dir(actual_root)
     _normalize_lf_script(actual_root / "kkmemo")
     _normalize_lf_script(actual_root / "kkai")
     hook_path = _install_pre_commit_hook(actual_root)
@@ -9274,24 +8802,12 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
 
     def _write_agy_plugin_bundle(target_plugin_dir: Path) -> None:
         (target_plugin_dir / "rules").mkdir(parents=True, exist_ok=True)
-        plug_desc = (
-            "kkMemo — Unified Cross-AI Memory Hub: role-adaptive views, craft handbooks, automation locks, and 12 native MCP tools."
-            if is_en
-            else "kkMemo — 跨 AI 统一记忆中枢: role-adaptive views, craft handbooks, automation locks, and 12 kkmemo MCP tools."
-        )
-        plug_prompts = (
-            [
-                "Read my memory and summarize active projects",
-                "Review inbox candidate rules",
-                "Search past memory about a project",
-            ]
-            if is_en
-            else [
-                "读下记忆，汇报当前活跃项目与进展",
-                "盘点一下收件箱里的候选规则",
-                "查一下之前关于某个项目的记忆记录",
-            ]
-        )
+        plug_desc = "kkMemo — Unified Cross-AI Memory Hub: role-adaptive views, craft handbooks, automation locks, and 12 native MCP tools."
+        plug_prompts = [
+            "Read my memory and summarize active projects",
+            "Review inbox candidate rules",
+            "Search past memory about a project",
+        ]
         (target_plugin_dir / "plugin.json").write_text(
             json.dumps(
                 {
@@ -9436,11 +8952,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
     detected_summary = (
         " / ".join(detected_labels)
         if detected_labels
-        else (
-            "Standalone CLI (re-run ./kkmemo install after installing Desktop AI tools)"
-            if is_en
-            else "独立 CLI（安装桌面端 AI 后重跑 ./kkmemo install 自动打通）"
-        )
+        else "Standalone CLI (re-run ./kkmemo install after installing Desktop AI tools)"
     )
 
     # Auto-register connected local agents into `Connected Agents` entity roster (and prune unwired slots)
@@ -9471,8 +8983,6 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         if auto_slots:
             roster_content = (
                 "Registry of AI agents and client entrypoints connected to this kkMemo vault across devices."
-                if is_en
-                else "已接入 kkMemo 统一记忆库的各设备 AI Agent 与聊天工具挂载入口台账（仅首次接入或换机时登记，不绑定固定岗位）。"
             )
             roster_ns = argparse.Namespace(
                 title="Connected Agents",
@@ -9567,50 +9077,27 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
     print(f"  Global Kernel    : {context_md}")
     print("------------------------------------------------------------")
     eff_repo_val = str(cfg.get("github_repo") or github_repo or "").strip()
-    if is_en:
-        print("  💡 Next Steps & Optional Features (see 99-system/ONBOARDING.md):")
-        print("     - Import Local AI Chats : ./kkmemo harvest --all-local --since-days 365 (or --sources <csv> --all-time)")
-        print("     - Import ChatGPT Export : ./kkmemo harvest --chatgpt <export.zip>")
-        print("     - Selective Client Wire : ./kkmemo install --clients <claude,codex,cursor,antigravity,t3,dsh|none>")
-        print("     - 24/7 Autonomous Agent : ./kkmemo install --mode autonomous --agent <name>")
-        print("     - Repo Post-Commit Hook : kkmemo-hook-repo /path/to/project")
-        repo_url_hint = (
-            f" (GitHub private vault: https://github.com/{eff_repo_val})"
-            if (eff_repo_val and "<" not in eff_repo_val)
-            else ""
-        )
-        print("------------------------------------------------------------")
-        print("[AI Assistant Relay Guide — summarize these 3 points concisely for the user]:")
-        print(f"  1. Ready: Private memory vault deployed at {actual_root}{repo_url_hint} and connected to Desktop AI & coding tools ({detected_summary}).")
-        print("  2. First-Time Memory Import (start with existing context — pick any that apply):")
-        print("     - 1) Desktop AI chats: run ./kkmemo harvest --all-local --since-days 365 (or --sources <csv> --all-time) to auto-import past sessions;")
-        print('     - 2) Previous Chat AI memory (ChatGPT / Claude): say "Help me export memory from my old AI" to get the copy-paste extraction prompt;')
-        print("     - 3) Official ChatGPT archive: run ./kkmemo harvest --chatgpt <export.zip> to import your full history.")
-        print("  3. Everyday Natural Usage & Chat AI App Bridges (intent examples, NOT fixed commands — speak naturally in your own words):")
-        print("     - Work normally; confirmed decisions and parameter changes are saved automatically in-turn;")
-        print('     - Ask naturally whenever needed — e.g., "Remember this: ...", "Read my memory and pick up where we left off", "Search past memory about ...", or "Review inbox" (to connect Chat AI apps via GitHub Connector or Notion bridge, or set up 24/7 bots, see README.md or 99-system/ONBOARDING.md).')
-    else:
-        print("  💡 下一步与可选功能（详见 99-system/ONBOARDING.md）:")
-        print("     - 导入本机客户端历史对话 : ./kkmemo harvest --all-local --since-days 365（或 --sources <csv> --all-time）")
-        print("     - 导入 ChatGPT 官方导出包: ./kkmemo harvest --chatgpt <export.zip>")
-        print("     - 按需勾选本机接入工具   : ./kkmemo install --clients <claude,codex,cursor,antigravity,t3,dsh|none>")
-        print("     - 接入常驻管家型 Agent   : ./kkmemo install --mode autonomous --agent <name>")
-        print("     - 绑定代码仓提交自动记录 : kkmemo-hook-repo /path/to/project")
-        repo_url_hint = (
-            f"（云端私仓：https://github.com/{eff_repo_val}）"
-            if (eff_repo_val and "<" not in eff_repo_val)
-            else ""
-        )
-        print("------------------------------------------------------------")
-        print("[AI 助手汇报指引 — 请用简明自然的语言向用户说明以下 3 点，勿堆砌命令行参数]:")
-        print(f"  1. 已就绪状态：私有记忆库已部署在 {actual_root}{repo_url_hint}，并接入本机桌面端 AI（{detected_summary}）。")
-        print("  2. 首次导入既有记忆（三种方式按需任选，不必从空白库起步）：")
-        print("     - ① 自动导入本机桌面端 AI 历史对话：运行 ./kkmemo harvest --all-local --since-days 365（或 --sources <csv> --all-time）扫描归档过往会话；")
-        print("     - ② 提炼旧对话型 AI 记忆（如 ChatGPT / Claude）：直接说「帮我导出旧 AI 的记忆」获取复制即用的提取提示词；")
-        print("     - ③ 导入 ChatGPT 官方数据导出包：运行 ./kkmemo harvest --chatgpt <export.zip> 完整归档历史对话。")
-        print("  3. 日常自然对话与对话型 AI 桥接（以下说法仅为自然意图示例，并非固定口令，按平时习惯怎么自然怎么说即可）：")
-        print("     - 平时正常聊天、写代码或修改配置即可，关键变更与确认结论会自动记录；")
-        print("     - 想主动记录、跨工具续接、查历史或整理规则时，随口表达意图即可——例如「你记住：……」「读下记忆，接着上次做」「查一下之前关于……的记忆」「盘点收件箱」（接入对话型 AI 的 GitHub 连接器 / Notion 桥接或常驻 Agent 见 README.md 或 99-system/ONBOARDING.md）。")
+    print("  💡 Next Steps & Optional Features (see 99-system/ONBOARDING.md):")
+    print("     - Import Local AI Chats : ./kkmemo harvest --all-local --since-days 365 (or --sources <csv> --all-time)")
+    print("     - Import ChatGPT Export : ./kkmemo harvest --chatgpt <export.zip>")
+    print("     - Selective Client Wire : ./kkmemo install --clients <claude,codex,cursor,antigravity,t3,dsh|none>")
+    print("     - 24/7 Autonomous Agent : ./kkmemo install --mode autonomous --agent <name>")
+    print("     - Repo Post-Commit Hook : kkmemo-hook-repo /path/to/project")
+    repo_url_hint = (
+        f" (GitHub private vault: https://github.com/{eff_repo_val})"
+        if (eff_repo_val and "<" not in eff_repo_val)
+        else ""
+    )
+    print("------------------------------------------------------------")
+    print("[AI Assistant Relay Guide — summarize these 3 points concisely in the user's conversation language]:")
+    print(f"  1. Ready: Private memory vault deployed at {actual_root}{repo_url_hint} (Preferred Language: {preferred_lang}) and connected to Desktop AI & coding tools ({detected_summary}).")
+    print("  2. First-Time Memory Import (imported transcripts stay intact in their original language — pick any that apply):")
+    print("     - 1) Desktop AI chats: run ./kkmemo harvest --all-local --since-days 365 (or --sources <csv> --all-time) to auto-import past sessions;")
+    print('     - 2) Previous Chat AI memory (ChatGPT / Claude): say "Help me export memory from my old AI" to get the copy-paste extraction prompt;')
+    print("     - 3) Official ChatGPT archive: run ./kkmemo harvest --chatgpt <export.zip> to import your full history.")
+    print("  3. Everyday Natural Usage & Chat AI App Bridges (intent examples, NOT fixed commands — speak naturally in your own words):")
+    print("     - Work normally; confirmed decisions and parameter changes are saved automatically in-turn;")
+    print('     - Ask naturally whenever needed — e.g., "Remember this: ...", "Read my memory and pick up where we left off", "Search past memory about ...", or "Review inbox" (to connect Chat AI apps via GitHub Connector or Notion bridge, or set up 24/7 bots, see README.md or 99-system/ONBOARDING.md).')
     print("============================================================")
     return 0
 
@@ -9627,59 +9114,29 @@ def cmd_upgrade_engine(args: argparse.Namespace, repo_root: Path) -> int:
         print("[kkmemo upgrade-engine] Source and target are identical; nothing to copy.")
         return 0
 
-    target_ui, _ = _resolve_repo_language(repo_root)
     copied: List[str] = []
+    file_whitelist = [
+        "kkmemo",
+        "kkmemo.cmd",
+        "99-system/INSTALL.md",
+        "99-system/ONBOARDING.md",
+        "AGENTS.md",
+        "CLAUDE.md",
+        ".cursorrules",
+        ".gitignore",
+    ]
+    for rel in file_whitelist:
+        s_file = src_root / rel
+        if s_file.is_file() and not s_file.is_symlink():
+            d_file = repo_root / rel
+            d_file.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(s_file, d_file, follow_symlinks=False)
+            if rel == "kkmemo":
+                _normalize_lf_script(d_file)
+            copied.append(rel)
 
-    if target_ui == "en" and (src_root / "99-system" / "templates" / "en").is_dir():
-        for rel in ("kkmemo", "kkmemo.cmd", ".gitignore"):
-            s_file = src_root / rel
-            if s_file.is_file() and not s_file.is_symlink():
-                d_file = repo_root / rel
-                d_file.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(s_file, d_file, follow_symlinks=False)
-                if rel == "kkmemo":
-                    _normalize_lf_script(d_file)
-                copied.append(rel)
-        copied.extend(
-            _apply_en_vault_templates(
-                repo_root, src_root / "99-system" / "templates" / "en", include_state=False
-            )
-        )
-    else:
-        file_whitelist = [
-            "kkmemo",
-            "kkmemo.cmd",
-            "99-system/ONBOARDING.md",
-            "99-system/INSTALL.md",
-            "AGENTS.md",
-            "CLAUDE.md",
-            ".cursorrules",
-            ".gitignore",
-        ]
-        for rel in file_whitelist:
-            s_file = src_root / rel
-            if s_file.is_file() and not s_file.is_symlink():
-                d_file = repo_root / rel
-                d_file.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(s_file, d_file, follow_symlinks=False)
-                if rel == "kkmemo":
-                    _normalize_lf_script(d_file)
-                copied.append(rel)
-
-    tpl_src = src_root / "99-system" / "templates"
-    tpl_dst = repo_root / "99-system" / "templates"
-    if tpl_src.is_dir() and not tpl_src.is_symlink() and not tpl_dst.is_symlink():
-        for root_dir, dirs, files in os.walk(tpl_src, followlinks=False):
-            dirs[:] = [d for d in dirs if not (Path(root_dir) / d).is_symlink()]
-            rel_sub = Path(root_dir).relative_to(tpl_src)
-            for fname in files:
-                s_p = Path(root_dir) / fname
-                if s_p.is_symlink():
-                    continue
-                d_p = tpl_dst / rel_sub / fname
-                d_p.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(s_p, d_p, follow_symlinks=False)
-                copied.append((Path("99-system/templates") / rel_sub / fname).as_posix())
+    # Remove obsolete pre-v1.4 duplicate template directory on upgraded vaults
+    _cleanup_obsolete_templates_dir(repo_root, require_install_md=False)
 
     wf_src = src_root / ".github" / "workflows"
     if wf_src.is_dir() and not wf_src.is_symlink():
@@ -9768,18 +9225,14 @@ def cmd_upgrade_engine(args: argparse.Namespace, repo_root: Path) -> int:
                 keep.touch()
 
     dst_auto = repo_root / "01-state" / "automations.md"
-    src_auto = (
-        src_root / "99-system" / "templates" / "en" / "automations.md"
-        if (target_ui == "en" and (src_root / "99-system" / "templates" / "en" / "automations.md").is_file())
-        else src_root / "01-state" / "automations.md"
-    )
+    src_auto = src_root / "01-state" / "automations.md"
     if not dst_auto.exists():
         if src_auto.is_file() and not src_auto.is_symlink():
             dst_auto.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src_auto, dst_auto, follow_symlinks=False)
         else:
             now_dt = _effective_now(None, repo_root)
-            _ensure_automations_file(dst_auto, now_dt.strftime("%Y-%m-%d"), _iso_ts(now_dt), ui_skeleton=target_ui)
+            _ensure_automations_file(dst_auto, now_dt.strftime("%Y-%m-%d"), _iso_ts(now_dt))
         copied.append("01-state/automations.md (initialized)")
 
     dst_cfg = repo_root / "99-system" / "config.json"
@@ -9788,7 +9241,7 @@ def cmd_upgrade_engine(args: argparse.Namespace, repo_root: Path) -> int:
             c_obj = json.loads(dst_cfg.read_text(encoding="utf-8"))
             if isinstance(c_obj, dict):
                 c_obj["schema_version"] = SCHEMA_VERSION
-                c_obj.setdefault("language", "zh-CN" if target_ui == "zh" else "en")
+                c_obj.setdefault("language", "zh-CN" if _is_legacy_zh_vault(repo_root, c_obj) else "en")
                 c_obj.setdefault("timezone", "auto")
                 c_obj.setdefault("auto_harvest_on_sync", True)
                 c_obj.setdefault("handoff_ttl_days", DEFAULT_HANDOFF_TTL_DAYS)
@@ -10021,11 +9474,7 @@ def _merge_handoff_three_way(base_txt: str, upstream_txt: str, local_txt: str) -
     m_tasks, c2 = _merge_tasks_crdt(b_tasks, u_tasks, l_tasks, m_hist)
 
     if not m_ws:
-        m_ws = [
-            "| *(Empty — populated dynamically as work progresses)* | - | - | - | - | - |"
-            if is_en
-            else "| *(空白待建立 — 随工作推进按事项动态生成)* | - | - | - | - | - |"
-        ]
+        m_ws = ["| *(Empty — populated dynamically as work progresses)* | - | - | - | - | - |"]
     if not m_tasks:
         m_tasks = [_tasks_empty_row(doc_ui)]
 
@@ -10037,68 +9486,36 @@ def _merge_handoff_three_way(base_txt: str, upstream_txt: str, local_txt: str) -
     )
     extra_sec = m_extra.group(1).strip() if m_extra else ""
 
-    if is_en:
-        parts = [
-            "---",
-            'id: "state-handoff-and-tasks"',
-            "layer: STATE",
-            "type: handoff",
-            'title: "Dynamic Workstream Handoff & Active Tasks"',
-            "status: active",
-            "confidence: high",
-            'source: "git-3way-merge"',
-            f'recorded_at: "{now_iso}"',
-            f'updated_at: "{now_iso}"',
-            f'valid_from: "{today}"',
-            "valid_until: null",
-            'topic_tags: ["handoff", "tasks"]',
-            'summary: "Concurrent workstreams and tasks merged losslessly via 3-way CRDT"',
-            "---",
-            "",
-            "# Dynamic Workstream Handoff & Active Tasks",
-            "",
-            "> **Vacation-Safe Cooling & DND Guardrails**: Workstream rows update in-place by `focus` (the 3 most recent items are immune to cooling; older items untouched > `45 days` fold into dormant state). Schedule & task rows support `AWAY` DND windows, `expires` auto-archival, and a shared cross-agent **2-Strike (`nudges:2/2`) cap**.",
-            "",
-            "## 1. Active Workstreams",
-            "",
-            "| Workstream (`focus`) | Scope (`scope`) | Last Agent (`last_agent`) | Updated | Completed (`completed`) | Next Steps (`next_steps`) |",
-            "| :--- | :--- | :--- | :--- | :--- | :--- |",
-            *m_ws,
-            "",
-            _tasks_section_header("en"),
-            *m_tasks,
-        ]
-    else:
-        parts = [
-            "---",
-            'id: "state-handoff-and-tasks"',
-            "layer: STATE",
-            "type: handoff",
-            'title: "跨 Agent 动态事项交接台与活跃待办 (Dynamic Workstream Handoff & Tasks)"',
-            "status: active",
-            "confidence: high",
-            'source: "git-3way-merge"',
-            f'recorded_at: "{now_iso}"',
-            f'updated_at: "{now_iso}"',
-            f'valid_from: "{today}"',
-            "valid_until: null",
-            'topic_tags: ["handoff", "tasks"]',
-            'summary: "多端并发交接与待办状态已自动 CRDT 无损合并"',
-            "---",
-            "",
-            "# 跨 Agent 动态事项交接台与活跃待办 (Dynamic Workstream Handoff & Tasks)",
-            "",
-            "> **动态自生长、休假保护与免打扰机制**：按 `focus` 动态原地更新或新增交接行（最近 **3 项**受休假保护锁豁免永不冷却，其余超 `45 天` 温和折叠为休眠态）；下方日程与待办支持 `AWAY` 外出免打扰窗、`expires` 到期自动归档与跨 Agent 共享 **2-Strike (`nudges:2/2`) 催办封顶**。",
-            "",
-            "## 1. 活跃事项实时交接表 (Active Workstreams — 接手必读)",
-            "",
-            "| 事项 / 项目 (`focus`) | 域 (`scope`) | 最近执勤 (`last_agent`) | 更新时间 | 刚完成 (`completed`) | 下一步紧接动作 (`next_steps`) |",
-            "| :--- | :--- | :--- | :--- | :--- | :--- |",
-            *m_ws,
-            "",
-            TASKS_SECTION_HEADER,
-            *m_tasks,
-        ]
+    parts = [
+        "---",
+        'id: "state-handoff-and-tasks"',
+        "layer: STATE",
+        "type: handoff",
+        'title: "Dynamic Workstream Handoff & Active Tasks"',
+        "status: active",
+        "confidence: high",
+        'source: "git-3way-merge"',
+        f'recorded_at: "{now_iso}"',
+        f'updated_at: "{now_iso}"',
+        f'valid_from: "{today}"',
+        "valid_until: null",
+        'topic_tags: ["handoff", "tasks"]',
+        'summary: "Concurrent workstreams and tasks merged losslessly via 3-way CRDT"',
+        "---",
+        "",
+        "# Dynamic Workstream Handoff & Active Tasks",
+        "",
+        "> **Vacation-Safe Cooling & DND Guardrails**: Workstream rows update in-place by `focus` (the 3 most recent items are immune to cooling; older items untouched > `45 days` fold into dormant state). Schedule & task rows support `AWAY` DND windows, `expires` auto-archival, and a shared cross-agent **2-Strike (`nudges:2/2`) cap**.",
+        "",
+        "## 1. Active Workstreams",
+        "",
+        "| Workstream (`focus`) | Scope (`scope`) | Last Agent (`last_agent`) | Updated | Completed (`completed`) | Next Steps (`next_steps`) |",
+        "| :--- | :--- | :--- | :--- | :--- | :--- |",
+        *m_ws,
+        "",
+        _tasks_section_header("en"),
+        *m_tasks,
+    ]
     if extra_sec:
         parts.extend(["", extra_sec])
     parts.extend(
@@ -10136,8 +9553,7 @@ def _parse_automations_parts_from_text(text: str) -> Tuple[List[Tuple[str, str]]
 
 
 def _merge_automations_three_way(base_txt: str, upstream_txt: str, local_txt: str) -> Tuple[str, bool]:
-    doc_ui = _infer_doc_ui_skeleton(upstream_txt or local_txt, fallback="zh")
-    is_en = doc_ui == "en"
+    doc_ui = _infer_doc_ui_skeleton(upstream_txt or local_txt, fallback="en")
     b_rows, _ = _parse_automations_parts_from_text(base_txt)
     u_rows, u_hist = _parse_automations_parts_from_text(upstream_txt)
     l_rows, l_hist = _parse_automations_parts_from_text(local_txt)
@@ -10156,47 +9572,12 @@ def _merge_automations_three_way(base_txt: str, upstream_txt: str, local_txt: st
 
     now_iso = _iso_ts(dt.datetime.now(dt.timezone.utc))
     today = now_iso[:10]
-    if is_en:
-        parts = [
-            "---",
-            'id: "state-automations"',
-            "layer: STATE",
-            "type: automation",
-            'title: "Exclusive Automation Registry"',
-            "status: active",
-            "locked: true",
-            "confidence: high",
-            'source: "git-3way-merge"',
-            f'recorded_at: "{now_iso}"',
-            f'updated_at: "{now_iso}"',
-            f'valid_from: "{today}"',
-            "valid_until: null",
-            'topic_tags: ["automations", "cron", "locked"]',
-            'summary: "Cross-agent exclusive lock registry for background cron jobs (3-way merged)."',
-            "---",
-            "",
-            "# Exclusive Automation Registry",
-            "",
-            "> **🔒 Exclusive Runner Lock**: Every autonomous agent MUST check this table before creating a Cron / Heartbeat / background poller. If an `id` is already `running` or `transferring` under another `active_runner`, do NOT duplicate it; pass `./kkmemo automation set ... --force-takeover` ONLY when the user explicitly orders a handoff and stop the previous host trigger.",
-            "",
-            "## 1. Registered Automations",
-            "",
-            "| ID (`id`) | Automation (`title`) | Schedule (`schedule`) | Host Trigger (`host_trigger`) | Active Runner (`active_runner`) | Status (`status`) | Updated | Notes (`notes`) |",
-            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
-            *m_rows,
-            "",
-            _history_section_header("en", is_handoff=False),
-            *m_hist,
-            "",
-        ]
-        return "\n".join(parts), had_conflict
-
     parts = [
         "---",
         'id: "state-automations"',
         "layer: STATE",
         "type: automation",
-        'title: "后台自动化与常驻定时任务独占注册表 (Exclusive Automation Registry)"',
+        'title: "Exclusive Automation Registry"',
         "status: active",
         "locked: true",
         "confidence: high",
@@ -10206,23 +9587,20 @@ def _merge_automations_three_way(base_txt: str, upstream_txt: str, local_txt: st
         f'valid_from: "{today}"',
         "valid_until: null",
         'topic_tags: ["automations", "cron", "locked"]',
-        'summary: "跨 Agent 后台定时任务与常驻守护进程独占锁台账（已自动 3-Way 合并）。"',
+        'summary: "Cross-agent exclusive lock registry for background cron jobs (3-way merged)."',
         "---",
         "",
-        "# 后台自动化与常驻定时任务独占注册表 (Exclusive Automation Registry)",
+        "# Exclusive Automation Registry",
         "",
-        "> **🔒 独占执行锁 (`Exclusive Runner Lock`)**：任何自主型 Agent 创建 Cron / Heartbeat / 后台轮询前必须先查本表。若同 `id` 已有 `running` 或 `transferring` 状态的其他 `active_runner` 执勤，严禁重复创建；仅在用户明确要求移交时使用 `./kkmemo automation set ... --force-takeover` 并关停旧宿主物理触发器。",
+        "> **🔒 Exclusive Runner Lock**: Every autonomous agent MUST check this table before creating a Cron / Heartbeat / background poller. If an `id` is already `running` or `transferring` under another `active_runner`, do NOT duplicate it; pass `./kkmemo automation set ... --force-takeover` ONLY when the user explicitly orders a handoff and stop the previous host trigger.",
         "",
-        "## 1. 活跃与已登记自动化任务表 (Registered Automations)",
+        "## 1. Registered Automations",
         "",
-        "| 任务 ID (`id`) | 自动化/常驻任务 (`title`) | 周期/触发 (`schedule`) | 物理触发器 (`host_trigger`) | 独占执勤 (`active_runner`) | 状态 (`status`) | 更新时间 | 备注/红线 (`notes`) |",
+        "| ID (`id`) | Automation (`title`) | Schedule (`schedule`) | Host Trigger (`host_trigger`) | Active Runner (`active_runner`) | Status (`status`) | Updated | Notes (`notes`) |",
         "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
         *m_rows,
         "",
-        "## 历史演进记录 (Bi-Temporal History)",
-        "",
-        "| 生效起 (valid_from) | 生效止 (valid_until) | 变更说明 | 来源 Agent |",
-        "| :--- | :--- | :--- | :--- |",
+        _history_section_header("en", is_handoff=False),
         *m_hist,
         "",
     ]
@@ -10402,18 +9780,16 @@ def _merge_project_three_way(base_txt: str, upstream_txt: str, local_txt: str) -
     if merged_slots:
         parts.extend(
             [
-                "## Atomic Fact Slots" if is_en else "## 核心事实槽位 (Atomic Fact Slots)",
+                "## Atomic Fact Slots",
                 "",
                 _render_slots_table(merged_slots, ui_skeleton=doc_ui),
                 "",
             ]
         )
-    fallback_hist_note = (
-        "3-Way concurrent slot merge" if is_en else "3-Way 多端并发槽位合并"
-    )
+    fallback_hist_note = "3-Way concurrent slot merge"
     parts.extend(
         [
-            "## Project Narrative" if is_en else "## 项目背景与活跃正文 (Project Narrative)",
+            "## Project Narrative",
             "",
             merged_narr or str(u_meta.get("summary") or l_meta.get("summary") or u_h1),
             "",
@@ -10689,6 +10065,7 @@ def _maybe_auto_harvest_local(repo_root: Path, home_override: Optional[str] = No
 
 
 def cmd_sync(args: argparse.Namespace, repo_root: Path) -> int:
+    _cleanup_obsolete_templates_dir(repo_root)
     if not getattr(args, "no_harvest", False):
         _maybe_auto_harvest_local(repo_root, getattr(args, "home_dir", None))
 

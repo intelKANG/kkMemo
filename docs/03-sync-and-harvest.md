@@ -2,7 +2,7 @@
 
 **English** | [简体中文](./zh-CN/03-sync-and-harvest.md)
 
-← Back to Overview: [README.md](../README.md) · Related: [Four-Zone Storage & View Budgets](./02-architecture.md) · [Web Bridges & Autonomous Agents](./04-web-and-agents.md)
+← Back to Overview: [README.md](../README.md) · Related: [Four-Zone Storage & View Budgets](./02-architecture.md) · [Chat AI App Bridges & Autonomous Agents](./04-web-and-agents.md)
 
 This guide explains how `kkMemo` prevents write conflicts across multiple local windows and computers, merges concurrent edits field by field, and imports or incrementally archives conversation history from your AI tools.
 
@@ -68,16 +68,16 @@ Concurrent edits to the task queue in `01-state/handoff.md` across desktop clien
 
 You do not have to start a fresh `kkMemo` vault empty. Right after installation, you can seed both searchable history and active project state through three complementary paths:
 
-1. **Import existing Desktop AI chats (`--all-local`)**: Scan installed Desktop AI & coding tools on your computer (`Claude Code`, `Codex`, `Google Antigravity`, `T3 Code`, `DeepSeek Harness`), automatically scrub secrets, and archive past conversations into `03-episodes/` for immediate full-text search:
+1. **Import existing Desktop AI chats (`--all-local`)**: Scan installed Desktop AI & coding tools on your computer (`Claude Code`, `Codex`, `Google Antigravity`, `T3 Code`, `DeepSeek Harness`), automatically scrub secrets, and archive past conversations verbatim in their original language into `03-episodes/` for immediate full-text search:
    ```bash
    # Import local desktop AI sessions from the past 90 days (add --dry-run to preview first)
    ./kkmemo harvest --all-local --since-days 90
    ```
-2. **Import an official `ChatGPT` data export (`--chatgpt <export.zip>`)**: Download your `.zip` archive from ChatGPT (`Settings -> Data controls -> Export data`) and import all full conversation histories (deduplicated by `session_id`, so re-running later is safe):
+2. **Import an official `ChatGPT` data export (`--chatgpt <export.zip>`)**: Download your `.zip` archive from ChatGPT (`Settings -> Data controls -> Export data`) and import all full conversation histories in their original language (deduplicated by `session_id`, so re-running later is safe):
    ```bash
    ./kkmemo harvest --chatgpt ~/Downloads/chatgpt-export.zip
    ```
-3. **Migrate structured profile & active projects from old web AIs**: While `harvest` populates searchable transcripts in `03-episodes/`, ask your connected AI **"Help me export memory from my old AI"** (or copy the extraction prompt from [`99-system/templates/en/ONBOARDING.md`](../99-system/templates/en/ONBOARDING.md), installed at `99-system/ONBOARDING.md` in your vault). Paste that prompt into your old web AI (such as `ChatGPT` or `Claude`), then paste its structured summary back so `kkMemo` populates `01-state/` (profile, devices, ongoing projects) and `02-playbooks/` (handbooks) right away.
+3. **Migrate structured profile & active projects from old Chat AI apps**: While `harvest` populates searchable transcripts in `03-episodes/`, ask your connected AI **"Help me export memory from my old AI"** (or copy the extraction prompt from [`99-system/ONBOARDING.md`](../99-system/ONBOARDING.md), which also includes a collapsible Chinese prompt block and keeps project/entity names and config values in their original spelling). Paste that prompt into your old Chat AI app (such as `ChatGPT` or `Claude`), then paste its structured summary back so `kkMemo` populates `01-state/` (profile, devices, ongoing projects) and `02-playbooks/` (handbooks) right away.
 
 ### 3.2 Ongoing Incremental Watermark Harvesting
 

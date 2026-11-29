@@ -2,7 +2,7 @@
 id: "state-automations"
 layer: STATE
 type: automation
-title: "后台自动化与常驻定时任务独占注册表 (Exclusive Automation Registry)"
+title: "Exclusive Automation Registry"
 status: active
 locked: true
 confidence: high
@@ -12,21 +12,21 @@ updated_at: "2026-11-19T00:00:00Z"
 valid_from: "2026-11-19"
 valid_until: null
 topic_tags: ["automations", "cron", "locked"]
-summary: "跨 Agent 后台定时任务与常驻守护进程独占锁台账（防多 Bot 重复建 Cron 重复执行或重复通知）。"
+summary: "Cross-agent exclusive lock registry for background cron jobs and daemons to prevent duplicate execution."
 ---
 
-# 后台自动化与常驻定时任务独占注册表 (Exclusive Automation Registry)
+# Exclusive Automation Registry
 
-> **🔒 独占执行锁 (`Exclusive Runner Lock`)**：任何自主型 Agent 创建 Cron / Heartbeat / 后台轮询前必须先查本表。若同 `id` 已有 `running` 或 `transferring` 状态的其他 `active_runner` 执勤，严禁重复创建；仅在用户明确要求移交时使用 `./kkmemo automation set ... --force-takeover` 并关停旧宿主物理触发器。
+> **🔒 Exclusive Runner Lock**: Every autonomous agent MUST check this table before creating a Cron / Heartbeat / background poller. If an `id` is already `running` or `transferring` under another `active_runner`, do NOT duplicate it; pass `./kkmemo automation set ... --force-takeover` ONLY when the user explicitly orders a handoff and stop the previous host trigger.
 
-## 1. 活跃与已登记自动化任务表 (Registered Automations)
+## 1. Registered Automations
 
-| 任务 ID (`id`) | 自动化/常驻任务 (`title`) | 周期/触发 (`schedule`) | 物理触发器 (`host_trigger`) | 独占执勤 (`active_runner`) | 状态 (`status`) | 更新时间 | 备注/红线 (`notes`) |
+| ID (`id`) | Automation (`title`) | Schedule (`schedule`) | Host Trigger (`host_trigger`) | Active Runner (`active_runner`) | Status (`status`) | Updated | Notes (`notes`) |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| *(暂无注册的后台自动化任务)* | - | - | - | - | - | - | - |
+| *(No registered background automations)* | - | - | - | - | - | - | - |
 
-## 历史演进记录 (Bi-Temporal History)
+## Bi-Temporal History
 
-| 生效起 (valid_from) | 生效止 (valid_until) | 变更说明 | 来源 Agent |
+| valid_from | valid_until | Change Summary | Source Agent |
 | :--- | :--- | :--- | :--- |
-| `2026-11-19` | `present` | 初始化后台自动化独占锁注册表 | `system-init` |
+| `2026-11-19` | `present` | Initialized exclusive automation lock registry | `system-init` |
