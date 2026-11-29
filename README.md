@@ -1,10 +1,10 @@
 # kkMemo — Unified Cross-AI Memory Hub
 
-[![Release](https://img.shields.io/badge/release-v1.4.2-blue)](https://github.com/intelKANG/kkMemo/releases) ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-4A5568) ![Python](https://img.shields.io/badge/python-3.9%2B%20%7C%20zero--deps-3776AB) ![MCP](https://img.shields.io/badge/MCP-12%20native%20tools-00A67E) ![i18n](https://img.shields.io/badge/i18n-EN%20%7C%20%E4%B8%AD%E6%96%87%20%7C%20JA%20%7C%20KO%20%7C%20Any-6F42C1) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
+[![Release](https://img.shields.io/badge/release-v1.4.3-blue)](https://github.com/intelKANG/kkMemo/releases) ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-4A5568) ![Python](https://img.shields.io/badge/python-3.9%2B%20%7C%20zero--deps-3776AB) ![MCP](https://img.shields.io/badge/MCP-12%20native%20tools-00A67E) ![i18n](https://img.shields.io/badge/i18n-EN%20%7C%20%E4%B8%AD%E6%96%87%20%7C%20JA%20%7C%20KO%20%7C%20Any-6F42C1) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
 
 **English** | [简体中文](./README.zh-CN.md)
 
-> Plain-text Markdown & private GitHub long-term memory across AI tools · Zero third-party dependencies · Zero subscription fees · Full data ownership
+> Shared long-term memory across **Claude Code, Codex, Cursor, ChatGPT & Claude** — plain Markdown in your own private GitHub repo · Obsidian-ready · Zero dependencies · 100% yours
 >
 > **Quick Navigation**: [Overview](#1-overview) · [Key Features](#2-key-features) · [More Capabilities](#3-more-capabilities) · [Setup & Everyday Workflow](#4-setup--everyday-workflow) · [FAQ, Supported Clients & Documentation](#5-faq-supported-clients--documentation)
 
@@ -17,7 +17,7 @@ Context discussed in Chat AI apps (mobile, web & desktop chat apps) gets lost wh
 - **Hot Memory** — Auto-loads a compact ~50–180 line summary of your profile, active projects, and guides.
 - **Cold Archive** — Keeps secret-scrubbed full chat transcripts unloaded on disk, searched only on demand.
 
-<p align="center"><img src="./assets/demo-en.svg" width="100%" alt="kkMemo — Cross-AI Memory Auto-Capture, Secret Scrubbing & Private GitHub Markdown Vault" /></p>
+<p align="center"><img src="./assets/demo-en.svg" width="100%" alt="kkMemo — Shared long-term Markdown memory across Claude Code, Codex, Cursor, ChatGPT, and Obsidian via private GitHub" /></p>
 
 ## 2. Key Features
 

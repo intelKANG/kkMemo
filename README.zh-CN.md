@@ -1,10 +1,10 @@
 # kkMemo — 跨 AI 统一记忆中枢
 
-[![Release](https://img.shields.io/badge/release-v1.4.2-blue)](https://github.com/intelKANG/kkMemo/releases) ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-4A5568) ![Python](https://img.shields.io/badge/python-3.9%2B%20%7C%20zero--deps-3776AB) ![MCP](https://img.shields.io/badge/MCP-12%20native%20tools-00A67E) ![i18n](https://img.shields.io/badge/i18n-EN%20%7C%20%E4%B8%AD%E6%96%87%20%7C%20JA%20%7C%20KO%20%7C%20Any-6F42C1) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
+[![Release](https://img.shields.io/badge/release-v1.4.3-blue)](https://github.com/intelKANG/kkMemo/releases) ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-4A5568) ![Python](https://img.shields.io/badge/python-3.9%2B%20%7C%20zero--deps-3776AB) ![MCP](https://img.shields.io/badge/MCP-12%20native%20tools-00A67E) ![i18n](https://img.shields.io/badge/i18n-EN%20%7C%20%E4%B8%AD%E6%96%87%20%7C%20JA%20%7C%20KO%20%7C%20Any-6F42C1) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
 
 [English](./README.md) | **简体中文**
 
-> 基于纯文本 Markdown 与个人私有 GitHub 仓库的跨工具长期记忆系统 · 零第三方依赖 · 零订阅费用 · 数据 100% 自主可控
+> 打通 **Claude Code、Codex、Cursor、ChatGPT 与 Claude** 的跨 AI 共享长期记忆库 —— 纯文本 Markdown 存于个人私有 GitHub 仓 · 兼容 Obsidian · 零依赖零月租
 >
 > **快速导航**：[系统介绍](#1-系统介绍) · [核心特点](#2-核心特点) · [功能细节](#3-功能细节) · [安装与使用流程](#4-安装与使用流程) · [常见问题、支持客户端与进阶文档](#5-常见问题支持客户端与进阶文档)
 
@@ -17,7 +17,7 @@
 - **热记忆** — 仅自动加载百行内的画像、项目进展与常用手册摘要。
 - **冷归档** — 完整历史对话自动脱敏存本地，平时不加载、按需搜索。
 
-<p align="center"><img src="./assets/demo-zh.svg" width="100%" alt="kkMemo — 跨 AI 统一记忆自动同步、密钥脱敏与私有 GitHub 纯文本存储" /></p>
+<p align="center"><img src="./assets/demo-zh.svg" width="100%" alt="kkMemo — 打通 Claude Code、Codex、Cursor、ChatGPT 与 Obsidian 的私有 GitHub 跨 AI 长期记忆库" /></p>
 
 ## 2. 核心特点
 
