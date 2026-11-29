@@ -75,15 +75,15 @@
 
   <rect x="674" y="98" width="248" height="50" rx="9" fill="#0B1324" stroke="#1E2D47" stroke-width="1" />
   <text x="685" y="119" fill="#F1F5F9" font-family="PingFangSC-Regular, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="15" font-weight="700">个人画像与项目进度</text>
-  <text x="685" y="139" fill="#CBD5E1" font-family="PingFangSC-Regular, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="13.5">换工具直接续接</text>
+  <text x="685" y="139" fill="#CBD5E1" font-family="PingFangSC-Regular, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="13.5"><tspan fill="#7DD3FC" font-weight="600">热记忆 · 自动加载</tspan> · 直接续接</text>
 
   <rect x="674" y="157" width="248" height="50" rx="9" fill="#0B1324" stroke="#1E2D47" stroke-width="1" />
   <text x="685" y="178" fill="#F1F5F9" font-family="PingFangSC-Regular, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="15" font-weight="700">可复用任务手册</text>
-  <text x="685" y="198" fill="#CBD5E1" font-family="PingFangSC-Regular, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="13.5">日常经验长期沉淀</text>
+  <text x="685" y="198" fill="#CBD5E1" font-family="PingFangSC-Regular, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="13.5"><tspan fill="#7DD3FC" font-weight="600">热记忆 · 自动加载</tspan> · 经验沉淀</text>
 
   <rect x="674" y="216" width="248" height="50" rx="9" fill="#0B1324" stroke="#1E2D47" stroke-width="1" />
   <text x="685" y="237" fill="#F1F5F9" font-family="PingFangSC-Regular, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="15" font-weight="700">可搜索历史对话</text>
-  <text x="685" y="257" fill="#CBD5E1" font-family="PingFangSC-Regular, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="13.5">平时不加载、按需查</text>
+  <text x="685" y="257" fill="#CBD5E1" font-family="PingFangSC-Regular, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="13.5"><tspan fill="#93C5FD" font-weight="600">冷归档 · 按需搜索</tspan> · 平时不加载</text>
 
   <!-- Footer Pill & Line (x=28..932, centered at y=304) -->
   <rect x="28" y="287" width="904" height="28" rx="14" fill="#0E1729" stroke="#22324A" stroke-width="1" />

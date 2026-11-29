@@ -1,6 +1,6 @@
 # kkMemo — Unified Cross-AI Memory Hub
 
-[![Release](https://img.shields.io/badge/release-v1.3.1-blue)](https://github.com/intelKANG/kkMemo/releases)
+[![Release](https://img.shields.io/badge/release-v1.3.2-blue)](https://github.com/intelKANG/kkMemo/releases)
 ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-4A5568)
 ![Python](https://img.shields.io/badge/python-3.9%2B%20%7C%20zero--deps-3776AB)
 ![MCP](https://img.shields.io/badge/MCP-12%20native%20tools-00A67E)
@@ -17,9 +17,14 @@
 
 ## 1. Overview
 
-Decisions, project details, and personal working preferences discussed in Chat AI apps (web, mobile & desktop chat apps such as `ChatGPT` or `Claude`) rarely carry over when you switch back to Desktop AI & coding tools (such as `Claude Code`, `Codex`, or `Cursor`). Useful workflows, past bug fixes, and collaboration habits end up scattered across separate chat histories—forcing you to repeat context every time you open a new tool or window.
+> **Who It's For**: Built for developers, creators, and heavy AI users who work across multiple AI tools (e.g. discussing ideas in `ChatGPT` or `Claude` and building in `Claude Code`, `Codex`, or `Cursor`), maintain ongoing projects or multiple computers, and want 100% private, self-owned memory.
 
-**kkMemo** gives your AI tools one shared, plain-text Markdown memory synced through your own private GitHub repository—keeping your personal profile, project progress, reusable task guides, and conversation history aligned across Desktop AI & coding tools, Chat AI apps, and optional 24/7 assistants, while letting you choose which tools connect on each computer. You never have to start from scratch: on first setup, you can selectively import existing desktop AI sessions, migrate a structured summary from your old Chat AI apps, or import an official `ChatGPT` `.zip` export. Built solely on the Python 3.9+ standard library and Git, it requires no external database, no paid cloud service, and zero third-party servers.
+Decisions, project details, and personal working preferences discussed in Chat AI apps (web, mobile & desktop chat apps) rarely carry over when you switch back to Desktop AI & coding tools. Useful workflows, past bug fixes, and collaboration habits end up scattered across separate chat histories—forcing you to repeat context every time you switch tools, change computers, or open a new window.
+
+**kkMemo** gives your AI tools one shared, plain-text Markdown memory synced through your own private GitHub repository—keeping context aligned across Desktop AI & coding tools, Chat AI apps, and optional 24/7 assistants, while letting you choose which tools connect on each computer. You never have to start from scratch: on first setup, you can selectively import existing desktop AI sessions, migrate a structured summary from your old Chat AI apps, or import an official `ChatGPT` `.zip` export. Built solely on the Python 3.9+ standard library and Git—with no external database, no paid cloud service, and zero third-party servers—it uses a **two-tier Hot Memory + Cold Archive design** to stay fast over time:
+
+- **Hot Memory *(auto-loaded every session)***: Compiles only your active profile, current project progress, and reusable task guides into a compact summary (~50–180 lines)—giving every new window instant context with minimal token cost.
+- **Cold Archive *(zero prompt bloat, searched on demand)***: Stores full secret-scrubbed chat transcripts and imported history quietly on disk—never stuffed into prompts, ready whenever you ask to recall a past fix or decision.
 
 <p align="center"><img src="./assets/demo-en.svg" width="100%" alt="kkMemo — Cross-AI Memory Auto-Capture, Secret Scrubbing & Private GitHub Markdown Vault" /></p>
 
@@ -27,7 +32,7 @@ Decisions, project details, and personal working preferences discussed in Chat A
 
 ## 2. Key Features
 
-1. **Stays Fast & Cheap Over Years of Use** — Instead of loading months of raw notes into every prompt, kkMemo compiles compact, role-tailored summaries for each session while keeping full chat transcripts unloaded on disk for on-demand search only. Your AI gets the context it needs without slowing down or wasting tokens *(see [`docs/02-architecture.md`](./docs/02-architecture.md))*.
+1. **Hot + Cold Tiers Stay Fast & Low-Token Over Years** — Hot memory compiles compact, role- and folder-tailored summaries for each session while cold archive transcripts stay unloaded on disk until searched, so years of history never bloat prompts or slow down responses *(see [`docs/02-architecture.md`](./docs/02-architecture.md))*.
 2. **Works in Any Language Automatically** — Automatically detects your preferred working language (`English`, `简体中文`, `繁體中文`, `日本語`, `한국어`, `Español`, `Deutsch`, `Français`, or any language) from existing local chat history or system locale—with easy override anytime—so every connected AI reads, saves memories, and replies in that language. Built-in local search handles mixed English code terms alongside Chinese, Japanese, Korean, and European scripts *(see [`docs/02-architecture.md`](./docs/02-architecture.md) and [`docs/05-upgrade-and-dev.md`](./docs/05-upgrade-and-dev.md))*.
 3. **Selective Capture & Reusable Task Guides** — Project updates, decisions, and next steps are recorded automatically during normal conversation, and full chat transcripts from your chosen desktop AI tools are incrementally archived on sync. Everyday style or workflow feedback stages in a review inbox until you fold it into reusable task guides *(see [`docs/03-sync-and-harvest.md`](./docs/03-sync-and-harvest.md))*.
 4. **Pre-Commit Secret Scrubbing & External Input Safety** — Before any note is saved or committed to Git, kkMemo automatically scrubs 25+ credential types—including API keys, passwords, cloud tokens, private keys, database URLs, and webhooks. Untrusted external text from web pages or emails is quarantined with prompt-injection checks and never enters active memory without your approval *(see [`docs/01-security.md`](./docs/01-security.md))*.

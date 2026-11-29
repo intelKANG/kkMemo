@@ -1,6 +1,6 @@
 # kkMemo — 跨 AI 统一记忆中枢
 
-[![Release](https://img.shields.io/badge/release-v1.3.1-blue)](https://github.com/intelKANG/kkMemo/releases)
+[![Release](https://img.shields.io/badge/release-v1.3.2-blue)](https://github.com/intelKANG/kkMemo/releases)
 ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-4A5568)
 ![Python](https://img.shields.io/badge/python-3.9%2B%20%7C%20zero--deps-3776AB)
 ![MCP](https://img.shields.io/badge/MCP-12%20native%20tools-00A67E)
@@ -17,9 +17,14 @@
 
 ## 1. 系统介绍
 
-在对话型 AI（如 `ChatGPT`、`Claude` 等网页端、手机端或桌面聊天 App）里聊清楚的方案细节、项目配置与个人偏好，切回桌面端 AI 工具（如 `Claude Code`、`Codex`、`Cursor` 等）时往往要从头再讲一遍；平时积累的工作流程、排障经验与协作习惯散落在不同软件的历史记录里，换个工具或新开窗口就断了线。
+> **适用人群**：适合同时混用多款 AI（如用 `ChatGPT` / `Claude` 聊方案、用 `Claude Code` / `Codex` / `Cursor` 等推进项目）、跨多台设备或长期维护工作与创作上下文，且希望记忆数据 100% 私密可控的开发者、创作者与高频 AI 用户。
 
-**kkMemo** 为你常用的 AI 工具提供一套共享的纯文本 Markdown 记忆库，通过你自己的私有 GitHub 仓库在桌面端 AI、对话型 AI 与可选的 24/7 常驻助手之间自动同步个人画像、项目进展、可复用任务手册与历史对话，并支持在每台电脑上按需勾选要接入的工具。初次上手也无需从零开始：安装时即可按需导入本机已选软件的历史对话、用提取提示词迁移旧对话型 AI 的记忆摘要，或直接导入 `ChatGPT` 官方导出的 `.zip` 数据包。整个系统仅依赖 Python 3.9+ 标准库与 Git，无需外部数据库，无需付费订阅，也不经过任何第三方服务器。
+在对话型 AI（手机端、网页端或桌面聊天 App）里聊清楚的方案细节、项目配置与个人偏好，切回桌面端 AI 工具推进执行时往往要从头再讲一遍；平时积累的工作流程、排障经验与协作习惯散落在不同软件的历史记录里，换个工具、换台电脑或新开窗口就断了线。
+
+**kkMemo** 为你常用的 AI 工具提供一套共享的纯文本 Markdown 记忆库，通过你自己的私有 GitHub 仓库在桌面端 AI、对话型 AI 与可选的 24/7 常驻助手之间自动同步上下文，并支持在每台电脑上按需勾选要接入的工具。初次上手也无需从零开始：安装时即可按需导入本机已选软件的历史对话、用提取提示词迁移旧对话型 AI 的记忆摘要，或直接导入 `ChatGPT` 官方导出的 `.zip` 数据包。整个系统仅依赖 Python 3.9+ 标准库与 Git，无需外部数据库，无需付费订阅，也不经过任何第三方服务器，并通过**热、冷双层记忆设计**兼顾连贯性与轻快体验：
+
+- **热记忆（每次对话自动加载）**：只把精炼后的个人画像、当前项目最新进展与常用任务手册编译成百行以内的轻量摘要——换软件或新开窗口即刻续接上下文，长期使用依然轻快省 Token。
+- **冷归档（平时不占上下文，按需搜索）**：过往完整的聊天原稿与导入的历史记录经自动脱敏后静置在本地，平时完全不塞进提示词，需要回溯某次旧讨论或排障细节时再按需搜索调取。
 
 <p align="center"><img src="./assets/demo-zh.svg" width="100%" alt="kkMemo — 跨 AI 统一记忆自动同步、密钥脱敏与私有 GitHub 纯文本存储" /></p>
 
@@ -27,7 +32,7 @@
 
 ## 2. 核心特点
 
-1. **长期使用依然轻快、省 Token** — 系统不会把日积月累的冗长记录全部塞进提示词，而是按当前角色与项目目录自动编译精炼摘要；完整历史对话保存在本地磁盘，仅在需要回溯时按需搜索，用上几年也不会拖慢响应或浪费 Token *(详见 [`docs/zh-CN/02-architecture.md`](./docs/zh-CN/02-architecture.md))*。
+1. **热冷分层，长期使用依然轻快省 Token** — 热记忆按当前角色与项目目录自动裁剪精炼摘要，冷归档将完整历史对话留在本地按需搜索，用上几年也不会塞满提示词、拖慢响应或浪费 Token *(详见 [`docs/zh-CN/02-architecture.md`](./docs/zh-CN/02-architecture.md))*。
 2. **自动识别工作语种，多语言混排可搜** — 初始化时自动从已有对话记录或当前系统环境识别偏好的工作语言（支持 `简体中文`、`English`、`繁體中文`、`日本語`、`한국어`、`Español`、`Deutsch`、`Français` 等任意语种，也可随时手动指定），所有接入的 AI 都会按该语言读写记忆与回复，并支持英文代码术语与中、日、韩及多语种笔记混合搜索 *(详见 [`docs/zh-CN/02-architecture.md`](./docs/zh-CN/02-architecture.md)、[`docs/zh-CN/05-upgrade-and-dev.md`](./docs/zh-CN/05-upgrade-and-dev.md))*。
 3. **按需接入记录，日常经验沉淀为任务手册** — 协作中敲定的方案结论、项目配置与交接进展会在对话过程中自动保存，同步时自动增量归档已选桌面端 AI 的完整聊天记录；平时对 AI 输出风格的纠正会先暂存为草稿，方便随时整理成长期复用的任务手册 *(详见 [`docs/zh-CN/03-sync-and-harvest.md`](./docs/zh-CN/03-sync-and-harvest.md))*。
 4. **提交前自动抹除 25+ 类密钥，外部内容安全隔离** — 写入文件与提交 Git 前会自动识别并抹除 API Key、密码、云端 Token、私钥、数据库连接串与 Webhook 等 25+ 类敏感凭据；来自网页或邮件的外部内容会先进入隔离草稿区接受提示词注入检查，未经你本人确认绝不进入正式记忆 *(详见 [`docs/zh-CN/01-security.md`](./docs/zh-CN/01-security.md))*。

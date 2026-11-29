@@ -75,15 +75,15 @@
 
   <rect x="674" y="98" width="248" height="50" rx="9" fill="#0B1324" stroke="#1E2D47" stroke-width="1" />
   <text x="685" y="119" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Profile &amp; Project State</text>
-  <text x="685" y="139" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5">Instant handoff</text>
+  <text x="685" y="139" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5"><tspan fill="#7DD3FC" font-weight="600">Hot memory</tspan> · Auto-loaded</text>
 
   <rect x="674" y="157" width="248" height="50" rx="9" fill="#0B1324" stroke="#1E2D47" stroke-width="1" />
   <text x="685" y="178" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Reusable Task Guides</text>
-  <text x="685" y="198" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5">Workflows &amp; fixes</text>
+  <text x="685" y="198" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5"><tspan fill="#7DD3FC" font-weight="600">Hot memory</tspan> · Auto-loaded rules</text>
 
   <rect x="674" y="216" width="248" height="50" rx="9" fill="#0B1324" stroke="#1E2D47" stroke-width="1" />
   <text x="685" y="237" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Chat Archive</text>
-  <text x="685" y="257" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5">Unloaded until searched</text>
+  <text x="685" y="257" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5"><tspan fill="#93C5FD" font-weight="600">Cold archive</tspan> · On-demand search</text>
 
   <!-- Footer Pill & Line (x=28..932, centered at y=304) -->
   <rect x="28" y="287" width="904" height="28" rx="14" fill="#0E1729" stroke="#22324A" stroke-width="1" />
