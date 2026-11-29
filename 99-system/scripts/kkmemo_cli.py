@@ -57,7 +57,7 @@ _ensure_utf8_stdio()
 import redact  # noqa: E402
 
 SCHEMA_VERSION = "1.0"
-VERSION = "1.4.3"
+VERSION = "1.4.4"
 MAX_SUMMARY_LINES = 90
 MAX_KERNEL_LINES = MAX_SUMMARY_LINES
 MAX_LENS_LINES = 150
