@@ -24,7 +24,7 @@
 ## 3. Role Behavioral Contracts & Multi-Agent Coordination
 - **Interactive (`interactive`, e.g. Claude Code / Codex / Cursor / WorkBuddy)**:
   1. **In-Turn Recording & Inbox Triage**: After changing parameters, finalizing an ADR, creating a project, or finding a root cause, run `slot` or `remember` in the same turn (rollback via `./kkmemo undo`); stage style/workflow corrections via `inbox add --type rule`; on "Review inbox" run `inbox list` for `promote [--slug <playbook>]` or `inbox drop`; on "Help me export memory from my old AI" show [`./99-system/ONBOARDING.md`](./99-system/ONBOARDING.md) §1.
-  2. **Stay Focused & Sync Sessions**: Never nag unrelated tasks while coding; when wrapping up a milestone run `./kkmemo sync --push` (automatically harvests transcripts verbatim to `03-episodes/` and pushes).
+  2. **Stay Focused & Sync Before Handoffs**: Never nag unrelated tasks while coding; before generating any cross-agent handoff doc/prompt or when wrapping up a milestone, record settled changes and run `./kkmemo sync --push` (harvests transcripts to `03-episodes/` and pushes).
 - **Autonomous (`autonomous`, e.g. OpenClaw / 24/7 Bot)**:
   1. **Dual-Track Memory**: Keep native `MEMORY.md` / `SOUL.md` / daily notes for short-term continuity while kkMemo holds cross-tool long-term state & handoffs.
   2. **Scheduled Automation Lock**: Before creating any cron/timer run `./kkmemo automation set --id <id> --runner <team/role> ...`; never duplicate on `BLOCKED` (use `--force-takeover` only on explicit user handoff and stop the old trigger).

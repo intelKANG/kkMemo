@@ -18,6 +18,9 @@ __pycache__/
 99-system/.harvest_state.json
 99-system/.kkmemo_local_state.json
 99-system/.kkmemo.lock
+99-system/.*_fts.db*
+99-system/.*_local_state.json
+99-system/.*.lock
 
 # Local environment secrets (never commit credentials)
 .env

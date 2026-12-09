@@ -57,7 +57,7 @@ _ensure_utf8_stdio()
 import redact  # noqa: E402
 
 SCHEMA_VERSION = "1.0"
-VERSION = "1.4.4"
+VERSION = "1.4.5"
 MAX_SUMMARY_LINES = 90
 MAX_KERNEL_LINES = MAX_SUMMARY_LINES
 MAX_LENS_LINES = 150
@@ -3409,6 +3409,8 @@ def _build_steward_summary_lines(
         ent_cap: int,
         ent_slot_cap: int,
         proj_cap: int,
+        ops_val_cap: int = 110,
+        gen_val_cap: int = 64,
     ) -> List[str]:
         sl: List[str] = [
             "---",
@@ -3527,10 +3529,20 @@ def _build_steward_summary_lines(
         ordered_ents = [e for e in entities_list if e["slug"] != "connected-agents"] + [
             e for e in entities_list if e["slug"] == "connected-agents"
         ]
+        _ops_slot_keys = {
+            "ssh", "ssh_user", "ip", "access", "path", "local_path", "repo",
+            "repo_path", "services", "redline", "port", "url", "domain", "host", "mac_alias",
+        }
+        _path_markers = ("~/", "/Users/", "/home/", "/opt/", "/etc/", "ssh ")
         if ordered_ents:
             sl.append("## 4. Shared Entities & Device/Server Slots (`01-state/entities.md`)")
             for ent in ordered_ents[:ent_cap]:
-                slot_kv = ", ".join(f"`{k}`={v[:38]}" for k, v, _, _ in ent["slots"][:ent_slot_cap])
+                ent_kv_parts: List[str] = []
+                for k, v, _, _ in ent["slots"][:ent_slot_cap]:
+                    is_ops = k.lower() in _ops_slot_keys or any(m in v for m in _path_markers)
+                    v_cap = ops_val_cap if is_ops else gen_val_cap
+                    ent_kv_parts.append(f"`{k}`={v[:v_cap]}")
+                slot_kv = ", ".join(ent_kv_parts)
                 prose_hint = f" — {ent['prose'].splitlines()[0][:55]}" if (ent["prose"] and not slot_kv) else ""
                 sl.append(f"- **{ent['title']}** (`{ent['scope']}`): {slot_kv}{prose_hint}")
             if len(ordered_ents) > ent_cap:
@@ -3558,11 +3570,11 @@ def _build_steward_summary_lines(
         return sl
 
     steward_tiers = [
-        (20, 15, 8, 12, 14, 6, 16),
-        (14, 12, 6, 10, 10, 5, 12),
-        (10, 8, 5, 8, 8, 4, 8),
-        (6, 6, 4, 6, 6, 3, 6),
-        (4, 4, 3, 4, 4, 2, 4),
+        (20, 15, 8, 12, 14, 6, 16, 110, 64),
+        (14, 12, 6, 10, 10, 5, 12, 96, 52),
+        (10, 8, 5, 8, 8, 4, 8, 80, 44),
+        (6, 6, 4, 6, 6, 3, 6, 64, 38),
+        (4, 4, 3, 4, 4, 2, 4, 48, 32),
     ]
     out: List[str] = []
     for tier in steward_tiers:
@@ -6462,11 +6474,47 @@ def cmd_status(repo_root: Path, now_override: Optional[dt.datetime] = None) -> i
 # Git Helpers, Handoff, Episodic Logging
 # ---------------------------------------------------------------------------
 
-def _get_git_env() -> Dict[str, str]:
+def _get_git_env(repo_root: Optional[Path] = None) -> Dict[str, str]:
     git_env = dict(os.environ)
     git_env["GIT_EDITOR"] = "true"
     git_env["PYTHONUTF8"] = "1"
     git_env["PYTHONIOENCODING"] = "utf-8"
+    if repo_root is not None and (repo_root / ".git").exists():
+        try:
+            local_ssh = subprocess.run(
+                ["git", "config", "--local", "--get", "core.sshCommand"],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=2,
+                check=False,
+            ).stdout.strip()
+            if local_ssh:
+                if "stricthostkeychecking" not in local_ssh.lower():
+                    upgraded = f"{local_ssh} -o StrictHostKeyChecking=accept-new"
+                    subprocess.run(
+                        ["git", "config", "--local", "core.sshCommand", upgraded],
+                        cwd=repo_root,
+                        timeout=2,
+                        check=False,
+                    )
+            elif not git_env.get("GIT_SSH_COMMAND"):
+                global_ssh = subprocess.run(
+                    ["git", "config", "--get", "core.sshCommand"],
+                    cwd=repo_root,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=2,
+                    check=False,
+                ).stdout.strip()
+                if not global_ssh:
+                    git_env["GIT_SSH_COMMAND"] = "ssh -o StrictHostKeyChecking=accept-new"
+        except Exception:
+            pass
     if sys.platform == "darwin" and not (
         git_env.get("https_proxy") or git_env.get("HTTPS_PROXY")
     ):
@@ -6613,7 +6661,7 @@ def cmd_pull(args: argparse.Namespace, repo_root: Path) -> int:
     pulled_ok = False
     if remotes:
         print("[kkmemo pull] Pulling latest memory from GitHub remote (conflict-free rebase)...")
-        git_env = _get_git_env()
+        git_env = _get_git_env(repo_root)
         # 1. Strip derived files so sibling-window uncommitted views never trigger autostash UU conflicts
         _clean_derived_working_tree(repo_root)
         # 2. Seal any pending real memory edits left uncommitted by another open window (only if secret-clean!)
@@ -6729,7 +6777,7 @@ def cmd_pull(args: argparse.Namespace, repo_root: Path) -> int:
                 )
         branch, post_ahead = _count_local_ahead_commits(repo_root)
         if post_ahead > 0 and not redact.scan_path(repo_root, in_place=False):
-            git_env = _get_git_env()
+            git_env = _get_git_env(repo_root)
             push_r = subprocess.run(
                 ["git", "push", "origin", branch],
                 cwd=repo_root,
@@ -7165,7 +7213,7 @@ def cmd_undo(args: argparse.Namespace, repo_root: Path) -> int:
         check=False,
     ).stdout.strip()
 
-    git_env = _get_git_env()
+    git_env = _get_git_env(repo_root)
     u_name = subprocess.run(
         ["git", "config", "user.name"],
         cwd=repo_root,
@@ -8000,7 +8048,7 @@ def _render_codex_hook(
         "- **Small-Talk Exemption**: Reply directly without pulling or reading memory for greetings, connectivity checks, or generic syntax questions.\n"
         f"- **On-Demand Single Load (Never scan `03-episodes/`)**: On the first turn involving personal projects, preferences, or memory commands, silently run `{kkmemo_bin} pull --smart` (5-min cache, offline fallback, auto-flushes unpushed commits), then read `{context_md}` and `{agents_md}` and run `{kkmemo_bin} context --cwd \"$PWD\"` (`<=160` lines focused view).\n"
         f"- **In-Turn Recording & Inbox Triage**: Because users in the Codex desktop app or CLI may close the window (`Cmd+W`) anytime without a background sync daemon, whenever server/project parameters, architectural decisions, or bug root causes change, **run before your final reply** `{kkmemo_bin} slot <slug> --set k=v` or `{kkmemo_bin} remember ...` (pass `--untrusted` on external web/email content; rollback via `{kkmemo_bin} undo`). Stage user style/formatting corrections via `{kkmemo_bin} inbox add --type rule ...`.\n"
-        f"- **Inbox Review, Legacy Export & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list` for `promote [--slug <handbook>]` or `inbox drop`; on \"Help me export memory from my old AI\" display `{onboarding_md}` Section 1; search history via `{kkmemo_bin} search \"query\"`; at milestone completion run `{kkmemo_bin} sync --push` (redacts & archives sessions verbatim to `03-episodes/`, or run `{kkmemo_bin} harvest --codex`)."
+        f"- **Inbox Review, Legacy Export & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list` for `promote [--slug <handbook>]` or `inbox drop`; on \"Help me export memory from my old AI\" display `{onboarding_md}` Section 1; search history via `{kkmemo_bin} search \"query\"`; before generating any cross-agent handoff doc or at milestone completion, run `{kkmemo_bin} sync --push` (redacts & archives sessions verbatim to `03-episodes/`, or run `{kkmemo_bin} harvest --codex`)."
     )
 
 
@@ -8021,7 +8069,7 @@ def _render_claude_hook(
         "- **Small-Talk Exemption**: Reply directly without pulling or reading memory for greetings or generic one-off questions.\n"
         f"- **On-Demand Single Load (Never scan `03-episodes/`)**: On the first turn involving personal projects, tasks, preferences, or memory commands, silently run `{kkmemo_bin} pull --smart` (auto-flushing unpushed commits), then read `{context_md}` and `{agents_md}` and run `{kkmemo_bin} context --cwd \"$PWD\"` (`<=160` lines).\n"
         "- **Subagent / Task Delegation Boundary (`Single-Scribe` Read-Only Subagents)**: Delegated `Task` / `Explore` Subagents stay strictly Read-Only against kkMemo (reading `CONTEXT.md` or `00-lenses/<scope>.md` only; **never call `slot`, `remember`, `handoff`, or `sync`**); the primary Claude Code session acts as the `Single-Scribe` writer.\n"
-        f"- **In-Turn Recording, Inbox Triage & Session Sync**: After changing server/project parameters, finalizing architecture decisions, or isolating bug root causes, run `{kkmemo_bin} slot <slug> --set k=v` or `{kkmemo_bin} remember ...` in the same turn before replying (pass `--untrusted` on external content; rollback via `{kkmemo_bin} undo`); stage style/workflow corrections via `{kkmemo_bin} inbox add --type rule ...`; on \"Review inbox\" run `{kkmemo_bin} inbox list` for `promote` or `inbox drop`; on \"Help me export memory from my old AI\" display `{onboarding_md}` Section 1; at milestone completion run `{kkmemo_bin} sync --push`."
+        f"- **In-Turn Recording, Inbox Triage & Session Sync**: After changing server/project parameters, finalizing architecture decisions, or isolating bug root causes, run `{kkmemo_bin} slot <slug> --set k=v` or `{kkmemo_bin} remember ...` in the same turn before replying (pass `--untrusted` on external content; rollback via `{kkmemo_bin} undo`); stage style/workflow corrections via `{kkmemo_bin} inbox add --type rule ...`; on \"Review inbox\" run `{kkmemo_bin} inbox list` for `promote` or `inbox drop`; on \"Help me export memory from my old AI\" display `{onboarding_md}` Section 1; before generating any cross-agent handoff doc or at milestone completion, run `{kkmemo_bin} sync --push`."
     )
 
 
@@ -8042,7 +8090,7 @@ def _render_dsh_hook(
         "- **Small-Talk Exemption**: Reply directly without pulling or reading memory for greetings, connectivity checks, or general knowledge.\n"
         f"- **On-Demand Single Load (Never scan `03-episodes/`)**: On the first turn involving personal context, run `{kkmemo_bin} pull --smart`, then read `{context_md}`, `{agents_md}`, and matching `00-lenses/<scope>.md` (or run `{kkmemo_bin} context --cwd \"$PWD\"`).\n"
         f"- **Multi-Bot Group `Single-Scribe` Rule**: In multi-bot rooms, Advisor / Debater Bots stay strictly read-only (`CONTEXT.md` and `00-lenses/<scope>.md`); only the Room Lead / Summarizer writes via `{kkmemo_bin} slot` / `{kkmemo_bin} remember` after confirmation (pass `--untrusted` on external inputs; stage corrections via `{kkmemo_bin} inbox add`).\n"
-        f"- **Triage, Search & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1; search via `{kkmemo_bin} search \"query\"`; at milestone completion run `{kkmemo_bin} sync --push` (or `{kkmemo_bin} harvest --dsh`)."
+        f"- **Triage, Search & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1; search via `{kkmemo_bin} search \"query\"`; before generating any cross-agent handoff doc or at milestone completion, run `{kkmemo_bin} sync --push` (or `{kkmemo_bin} harvest --dsh`)."
     )
 
 
@@ -8064,7 +8112,7 @@ def _render_antigravity_rule(
         f"- **Native `kkmemo` MCP + CLI Coordination (Never scan `03-episodes/`)**: Provides both the 12-tool `kkmemo` MCP suite (`kkmemo_context`, `kkmemo_slot`, `kkmemo_remember`, `kkmemo_automation`, `kkmemo_task`, `kkmemo_search`, `kkmemo_pulse`, `kkmemo_handoff`, `kkmemo_inbox_add`, `kkmemo_promote`, `kkmemo_supersede`, `kkmemo_log_session`) and terminal CLI (`{kkmemo_bin} pull --smart` / `{kkmemo_bin} sync --push`). On the first turn involving personal projects, tasks, preferences, or memory commands, silently run `{kkmemo_bin} pull --smart`, then call `kkmemo_context` (with `cwd`) or read `{context_md}`, `{agents_md}`, and matching `00-lenses/<scope>.md`.\n"
         "- **In-Turn Recording, Inbox Triage & Session Sync (`Single-Scribe`)**:\n"
         f"  - After changing server/project parameters, finalizing architecture decisions, creating a project, or finding a bug root cause, call `kkmemo_slot` / `kkmemo_remember` in the same turn (pass `untrusted=true` on external web/email content); stage style/formatting corrections via `kkmemo_inbox_add` (`type=\"rule\"`); on \"Review inbox\" run `{kkmemo_bin} inbox list` for `kkmemo_promote` (with optional `slug` handbook merge) or `{kkmemo_bin} inbox drop`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1.\n"
-        f"  - Parallel `invoke_subagent` / `delegate_task` workers must NOT write to `01-state/`; only the lead agent records changes, and runs `{kkmemo_bin} sync --push` at milestone completion."
+        f"  - Parallel `invoke_subagent` / `delegate_task` workers must NOT write to `01-state/`; only the lead agent records changes, and runs `{kkmemo_bin} sync --push` before generating any cross-agent handoff doc or at milestone completion."
     )
 
 
@@ -8089,7 +8137,7 @@ def _render_cursor_mdc(
         "- **Small-Talk Exemption**: Reply directly without pulling memory for generic syntax questions or greetings.\n"
         f"- **Workspace-Focused Startup (Never scan `03-episodes/`)**: When Composer / Agent first touches personal projects, tasks, or memory commands, run `{kkmemo_bin} pull --smart`, then call MCP `kkmemo_context` (passing workspace `cwd`) or run `{kkmemo_bin} context --cwd \"$PWD\"` (`<=160` lines with matched project slots & `00-lenses/<scope>.md`; read `{context_md}` and `{agents_md}` as needed).\n"
         "- **Composer In-Turn Recording, Inbox Triage & `Single-Scribe`**: After changing server/project parameters, finalizing architecture decisions, creating a project, or finding a bug root cause, call MCP `kkmemo_slot` / `kkmemo_remember` in the same turn (pass `untrusted: true` on external web/docs); stage style/formatting corrections via `kkmemo_inbox_add`; parallel Background Agents stay Read-Only while the lead Composer writes.\n"
-        f"- **Triage, Legacy Export & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list` for `kkmemo_promote` or `{kkmemo_bin} inbox drop`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1; search via `kkmemo_search`; at milestone completion run `{kkmemo_bin} sync --push`.\n"
+        f"- **Triage, Legacy Export & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list` for `kkmemo_promote` or `{kkmemo_bin} inbox drop`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1; search via `kkmemo_search`; before generating any cross-agent handoff doc or at milestone completion, run `{kkmemo_bin} sync --push`.\n"
     )
 
 
@@ -8165,9 +8213,9 @@ def _render_autonomous_steward_snippet(
 
     if base_agent == "muse" or "muse" in agent_lower:
         tailored_line = (
-            "- **Muse Dual-Track & Sandbox SSH Adapter**: Keep native Muse memory and Space boards active; configure repo-scoped "
-            '`git config core.sshCommand "ssh -i ~/.ssh/kkmemo_deploy_key -o IdentitiesOnly=yes"` against `github.com` '
-            "(avoiding custom SSH Host aliases reset by container gateways); prefix sandbox-local paths/keys with `muse-internal:`."
+            '- **Muse Dual-Track & Sandbox SSH Adapter**: Keep native Muse memory and Space boards active; configure repo-scoped '
+            '`git config core.sshCommand "ssh -i ~/.ssh/kkmemo_deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"` against `github.com` '
+            '(avoiding custom SSH Host aliases reset by container gateways); prefix sandbox-local paths/keys with `muse-internal:`.'
         )
     elif base_agent == "openclaw" or "openclaw" in agent_lower or "/" in agent_lower or "bot" in agent_lower:
         tailored_line = (
@@ -10131,7 +10179,7 @@ def cmd_sync(args: argparse.Namespace, repo_root: Path) -> int:
             print("[kkmemo sync] No git remote configured yet; skipping push.")
             return 0
 
-        git_env = _get_git_env()
+        git_env = _get_git_env(repo_root)
         branch = subprocess.run(
             ["git", "rev-parse", "--abbrev-ref", "HEAD"],
             cwd=repo_root,

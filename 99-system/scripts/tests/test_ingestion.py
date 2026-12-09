@@ -920,7 +920,7 @@ class TestkkMemoMemoryHub(unittest.TestCase):
         ])
         kkai_cli.main([
             "--repo-root", str(self.tmp_dir),
-            "task", "add", "--title", "核对网关上游证书", "--steward", "steward-bot", "--expires", "2026-12-01",
+            "task", "add", "--title", "核对网关上游证书", "--steward", "steward-bot", "--expires", "2099-12-01",
             "--now", "2026-11-20",
         ])
 
@@ -3301,6 +3301,93 @@ class TestkkMemoMemoryHub(unittest.TestCase):
             rank_out.index("生产证书续期定时任务操作手册"),
             rank_out.index("SSL certificate renewal cron"),
         )
+
+    def test_26_steward_slot_paths_non_interactive_ssh_and_handoff_rule(self) -> None:
+        """
+        Regression test for v1.4.5:
+          1. `00-lenses/steward.md` preserves full SSH key paths (>38 chars) without mid-path truncation;
+          2. `_get_git_env(repo_root)` auto-upgrades local `core.sshCommand` with `-o StrictHostKeyChecking=accept-new`
+             without setting `GIT_SSH_COMMAND` (so `-i` deploy keys are never overridden);
+          3. `AGENTS.md`, `CLAUDE.md`, `.cursorrules`, and client rules include the pre-handoff `sync --push` rule.
+        """
+        # 1. Steward lens preserves operational SSH key paths (>38 chars) within 240-line budget
+        self.assertEqual(
+            kkai_cli.main([
+                "--repo-root", str(self.tmp_dir),
+                "remember", "--type", "entity", "--scope", "ops", "--slug", "us-proxy-node",
+                "--title", "US Proxy Node",
+                "--slot", "ip=16.5.163.39",
+                "--slot", "ssh=root:22 key-only (muse-internal: ~/.ssh/homeline-agent)",
+                "--slot", "audit_note=" + ("long narrative detail " * 8),
+            ]),
+            0,
+        )
+        steward_txt = (self.tmp_dir / "00-lenses" / "steward.md").read_text(encoding="utf-8")
+        self.assertIn("muse-internal: ~/.ssh/homeline-agent", steward_txt)
+        self.assertLessEqual(len(steward_txt.splitlines()), kkai_cli.MAX_STEWARD_LINES)
+
+        # 2. `_get_git_env(repo_root)` auto-heals repo-local `core.sshCommand` without clobbering `-i`
+        ssh_repo = self.tmp_dir / "ssh_heal_repo"
+        ssh_repo.mkdir()
+        subprocess.run(["git", "init"], cwd=ssh_repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(
+            ["git", "config", "--local", "core.sshCommand", "ssh -i ~/.ssh/kkmemo_deploy_key -o IdentitiesOnly=yes"],
+            cwd=ssh_repo,
+            check=True,
+        )
+        prev_ssh_env = os.environ.pop("GIT_SSH_COMMAND", None)
+        try:
+            env_after = kkai_cli._get_git_env(ssh_repo)
+            self.assertNotIn("GIT_SSH_COMMAND", env_after)
+            healed_cmd = subprocess.run(
+                ["git", "config", "--local", "--get", "core.sshCommand"],
+                cwd=ssh_repo,
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
+            self.assertIn("-i ~/.ssh/kkmemo_deploy_key", healed_cmd)
+            self.assertIn("StrictHostKeyChecking=accept-new", healed_cmd)
+            # Idempotent on second call (does not duplicate flag)
+            kkai_cli._get_git_env(ssh_repo)
+            healed_cmd_2 = subprocess.run(
+                ["git", "config", "--local", "--get", "core.sshCommand"],
+                cwd=ssh_repo,
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
+            self.assertEqual(healed_cmd_2.count("StrictHostKeyChecking=accept-new"), 1)
+
+            # Repo with no local/global `core.sshCommand` gets `GIT_SSH_COMMAND` fallback
+            plain_repo = self.tmp_dir / "ssh_plain_repo"
+            plain_repo.mkdir()
+            subprocess.run(["git", "init"], cwd=plain_repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            plain_env = kkai_cli._get_git_env(plain_repo)
+            global_ssh = subprocess.run(
+                ["git", "config", "--get", "core.sshCommand"],
+                cwd=plain_repo,
+                capture_output=True,
+                text=True,
+                check=False,
+            ).stdout.strip()
+            if not global_ssh:
+                self.assertEqual(plain_env.get("GIT_SSH_COMMAND"), "ssh -o StrictHostKeyChecking=accept-new")
+        finally:
+            if prev_ssh_env is not None:
+                os.environ["GIT_SSH_COMMAND"] = prev_ssh_env
+
+        # 3. Cross-agent handoff pre-sync rule present across charters & client renderers
+        oss_root = Path(__file__).resolve().parents[3]
+        agents_txt = (oss_root / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("handoff", agents_txt.lower())
+        self.assertEqual((oss_root / "AGENTS.md").read_bytes(), (oss_root / "CLAUDE.md").read_bytes())
+        self.assertEqual((oss_root / "AGENTS.md").read_bytes(), (oss_root / ".cursorrules").read_bytes())
+        self.assertLessEqual(len(agents_txt.splitlines()), 50)
+        agy_rule = kkai_cli._render_antigravity_rule(Path("/tmp/kkmemo"), Path("/tmp/CONTEXT.md"), Path("/tmp/AGENTS.md"))
+        self.assertIn("cross-agent handoff", agy_rule)
+        muse_snip = kkai_cli._render_autonomous_steward_snippet("muse", Path("/tmp/kkmemo"), Path("/tmp/steward.md"))
+        self.assertIn("StrictHostKeyChecking=accept-new", muse_snip)
 
 
 if __name__ == "__main__":

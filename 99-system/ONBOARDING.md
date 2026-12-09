@@ -70,10 +70,10 @@ cat ~/.ssh/kkmemo_deploy_key.pub
 ```
 Once authorized, bind repo-scoped `core.sshCommand`, sparse-clone, and register:
 ```bash
-git -c core.sshCommand="ssh -i ~/.ssh/kkmemo_deploy_key -o IdentitiesOnly=yes" \
+git -c core.sshCommand="ssh -i ~/.ssh/kkmemo_deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
   clone --filter=blob:none --sparse git@github.com:<owner>/<repo>.git ~/Documents/kkMemo
 cd ~/Documents/kkMemo
-git config core.sshCommand "ssh -i ~/.ssh/kkmemo_deploy_key -o IdentitiesOnly=yes"
+git config core.sshCommand "ssh -i ~/.ssh/kkmemo_deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
 git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system
 ./kkmemo install --mode autonomous --agent <bot-name>
 # Persist the printed kkMemo Autonomous Steward Snippet into your permanent agent prompt (e.g. AGENTS.md or SOUL.md), then register & push:
