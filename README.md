@@ -1,6 +1,6 @@
 # kkMemo — Unified Cross-AI Memory Hub
 
-[![Release](https://img.shields.io/badge/release-v1.4.5-blue)](https://github.com/intelKANG/kkMemo/releases) ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-4A5568) ![Python](https://img.shields.io/badge/python-3.9%2B%20%7C%20zero--deps-3776AB) ![MCP](https://img.shields.io/badge/MCP-12%20native%20tools-00A67E) ![i18n](https://img.shields.io/badge/i18n-EN%20%7C%20%E4%B8%AD%E6%96%87%20%7C%20JA%20%7C%20KO%20%7C%20Any-6F42C1) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
+[![Release](https://img.shields.io/badge/release-v1.4.6-blue)](https://github.com/intelKANG/kkMemo/releases) ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-4A5568) ![Python](https://img.shields.io/badge/python-3.9%2B%20%7C%20zero--deps-3776AB) ![MCP](https://img.shields.io/badge/MCP-12%20native%20tools-00A67E) ![i18n](https://img.shields.io/badge/i18n-EN%20%7C%20%E4%B8%AD%E6%96%87%20%7C%20JA%20%7C%20KO%20%7C%20Any-6F42C1) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
 
 **English** | [简体中文](./README.zh-CN.md)
 
@@ -41,7 +41,7 @@ Context discussed in Chat AI apps (mobile, web & desktop chat apps) gets lost wh
 - **Shared Config Change Alerts** — Updating a shared server IP or port automatically flags dependent project files and guides for review.
 - **Subagent Guard & Field-Level Merge** — Keeps parallel subagents read-only so only the main session writes, and merges multi-PC offline edits field by field.
 - **Silent Git Commit Tracking** — Optional lightweight repo hook records project commit progress in the background whenever you run `git commit`.
-- **Chat AI Bridges & Polite 24/7 Bots** — Connects Chat AI via GitHub connectors or Notion bridge; `OpenClaw`/`Muse` keep native personas with a 2-reminder cap.
+- **Chat AI Connectors & Polite 24/7 Bots** — Connects Chat AI directly via official GitHub connectors (with an online-notebook fallback for apps without GitHub); `OpenClaw`/`Muse` keep native personas with a 2-reminder cap.
 - **Safe Upgrades, Cross-Language Search & Undo** — Upgrades never touch personal data; Obsidian-ready Markdown with one-step `undo` and `CN <-> EN` / Simplified-Traditional search.
 
 ## 4. Setup & Everyday Workflow
@@ -72,7 +72,7 @@ Your Desktop AI checks your environment and confirms three quick choices:
 
 ### 4.3 Step 3: Connect Chat AI Apps & Extra Devices
 
-1. **Connect Chat AI apps** — Enable the official GitHub connector + Custom Instructions, or use the two-way Notion bridge fallback.
+1. **Connect Chat AI apps** — Enable the official GitHub connector (for `ChatGPT`, also install `https://github.com/apps/chatgpt-codex-connector`) and configure `Behavior` (`How ChatGPT responds` / `How Dot handles tasks`, or `Custom Instructions`); use an online-notebook bridge (e.g. Notion) only for apps without GitHub support.
 2. **Add computers or 24/7 bots** — Send the `4.1` link/prompt on another PC to mount the same private repo independently.
 
 ### 4.4 Step 4: Everyday Natural Conversation
@@ -110,7 +110,7 @@ Only selected tools participate, saving decisions automatically, staging style c
 | **T3 Code** | `~/.t3/userdata/providers` | Enables the `kkmemo` plugin automatically and archives main-session chats. |
 | **DeepSeek Harness** | `~/.dsh/AGENTS.md` | Advisor roles stay read-only while coordinator writes updates and archives chats. |
 | **WorkBuddy / Windsurf / Others** | `AGENTS.md` + `./kkmemo mcp` | Any client supporting `AGENTS.md` rules or standard Stdio MCP connects on demand. |
-| **ChatGPT / Claude & Chat AI** | `00-lenses/advisor.md` | Reads Advisor Summary via GitHub connectors or Notion bridge; imports `.zip` exports. |
+| **ChatGPT / Claude & Chat AI** | `00-lenses/advisor.md` | Reads Advisor Summary via official GitHub connectors (or online-notebook fallback if GitHub is unsupported); imports `.zip` exports. |
 | **Muse / OpenClaw / 24/7 Bots** | `--mode autonomous --agent <name>` | Preserves native persona files, supports sparse checkout, and caps reminders at 2. |
 
 - **Native Cross-OS Support**: Runs natively on macOS, Linux, Windows (PowerShell / CMD), and WSL across visual apps and CLIs.
@@ -139,6 +139,6 @@ kkMemo/
 | [`docs/04-web-and-agents.md`](./docs/04-web-and-agents.md) | Chat AI app integration (GitHub connectors & online notebook bridge) and 24/7 agent coordination |
 | [`docs/05-upgrade-and-dev.md`](./docs/05-upgrade-and-dev.md) | Manual CLI setup, selective client/harvest flags, safe upgrades, 12-tool MCP, and Git hooks |
 | [`examples/CONTEXT.example.md`](./examples/CONTEXT.example.md) | Sample compiled global memory summary (`CONTEXT.md`) output |
-| [`99-system/ONBOARDING.md`](./99-system/ONBOARDING.md) | Old Chat AI migration prompts, Custom Instructions snippets, and 24/7 agent setup |
+| [`99-system/ONBOARDING.md`](./99-system/ONBOARDING.md) | Old Chat AI migration prompts, Behavior / Custom Instructions snippets, and 24/7 agent setup |
 
 Simplified Chinese guides live under `./docs/zh-CN/` (see [`README.zh-CN.md`](./README.zh-CN.md)) · [MIT License](./LICENSE)

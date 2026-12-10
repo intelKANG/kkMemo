@@ -4,22 +4,26 @@
 
 ← Back to Overview: [README.md](../README.md) · Related Guides: [Multi-Device Sync & Session Harvesting](./03-sync-and-harvest.md) · [Engine Upgrades, CLI Reference & Extension APIs](./05-upgrade-and-dev.md)
 
-Desktop AI tools (`Claude Code`, `Codex`, `Cursor`, etc.) run `./kkmemo` directly on your computer, whereas **Chat AI apps** (mobile, web, and desktop chat apps such as `ChatGPT` or `Claude`) have no local terminal. This guide covers the two cloud paths for Chat AI apps—**Path A (Official GitHub Connector + Custom Instructions)** and **Path B (Two-Way Online Notebook Bridge via Notion)**—plus sparse-checkout setup and coordination rules for optional 24/7 assistants (`OpenClaw`, `Muse`). Ready-to-paste `Custom Instructions` snippets live in [`99-system/ONBOARDING.md`](../99-system/ONBOARDING.md).
+Desktop AI tools (`Claude Code`, `Codex`, `Cursor`, etc.) run `./kkmemo` directly on your computer, whereas **Chat AI apps** (mobile, web, and desktop chat apps such as `ChatGPT` or `Claude`) have no local terminal. This guide covers **Path A (Official GitHub Connector + Behavior / Custom Instructions — primary path for `ChatGPT`, `Claude`, etc.)** and **Path B (Generic Online Notebook Bridge — fallback only when an AI app has no GitHub integration at all, illustrated with Notion)**, plus sparse-checkout setup and coordination rules for optional 24/7 assistants (`OpenClaw`, `Muse`). Ready-to-paste snippets live in [`99-system/ONBOARDING.md`](../99-system/ONBOARDING.md).
 
 ---
 
 ## 1. Connecting Chat AI Apps
 
-| Dimension | Path A: Official GitHub Connector + Custom Instructions (Recommended) | Path B: Two-Way Online Notebook Bridge via Notion |
+| Dimension | Path A: Official GitHub Connector + Behavior / Custom Instructions (Recommended) | Path B: Generic Online Notebook Bridge (Only When GitHub Is Unsupported) |
 | :--- | :--- | :--- |
-| **When to Choose** | **Primary choice** whenever your Chat AI app (`Claude`, enterprise `ChatGPT`, etc.) offers a GitHub connector with private repo access | **Fallback choice** when a GitHub connector is unavailable or restricts private Markdown repos (common on consumer `ChatGPT`) |
-| **Least-Privilege Scope** | Authorize `Only select repositories` in GitHub, selecting solely your private `kkMemo` repository | Authorize only the top-level `kkMemo Exchange` page under Notion `Connections` |
-| **Read Entrypoint** | Reads `00-lenses/advisor.md` (`<= 180`-line Advisor Summary) and `AGENTS.md` | Reads the `kkMemo Advisor Summary` child page in Notion (a body mirror of `advisor.md`) |
+| **When to Choose** | **Primary choice** for `ChatGPT`, `Claude`, and any Chat AI app with a GitHub connector (`ChatGPT` requires manually installing `https://github.com/apps/chatgpt-codex-connector` on your private `kkMemo` repo after in-app OAuth) | **Generic fallback ONLY** when a Chat AI app does not support GitHub at all, but supports connecting an online notebook / cloud doc app (illustrated below with Notion) |
+| **Least-Privilege Scope** | Authorize `Only select repositories` in GitHub, selecting solely your private `kkMemo` repository | Authorize only the top-level `kkMemo Exchange` page in your notes app (e.g. Notion `Connections`) |
+| **Read Entrypoint** | Reads `00-lenses/advisor.md` (`<= 180`-line Advisor Summary) and `AGENTS.md` | Reads the `kkMemo Advisor Summary` child page (a body mirror of `advisor.md`) |
 | **Write-Back & Recompilation** | Commits incremental edits to `01-state/` or `02-playbooks/`, or opens a prefixed GitHub Issue; GitHub Actions scrubs secrets and recompiles views | Appends dated notes to the `kkMemo Inbox` child page; synced two ways on demand from a Desktop AI or daily by an optional steward bot |
 
 ### 1.1 Path A: Official GitHub Connector & Issue Triggers (Recommended)
 
-Pairing your Chat AI app's **official GitHub connector** with the generated **`Custom Instructions`** snippet (printed at the end of setup and available in `99-system/ONBOARDING.md`) gives direct access with zero middleman:
+Pairing your Chat AI app's **official GitHub connector** with the instruction snippet (available in `99-system/ONBOARDING.md`) gives direct access with zero middleman:
+
+- **Important for `ChatGPT`**:
+  1. **Install the GitHub App manually**: Connecting GitHub inside ChatGPT only completes OAuth authorization without installing the GitHub App on your account (which makes private repository reads return empty). Open **`https://github.com/apps/chatgpt-codex-connector`**, click **Install / Configure**, and select **`Only select repositories` -> ONLY your private `kkMemo` repository**.
+  2. **Updated Settings Location**: Paste the memory instructions under **`Settings -> Behavior`** in **`How ChatGPT responds`** and **`How Dot handles tasks`** *(formerly `Settings -> Personalization -> Custom Instructions`)*.
 
 1. **On-Demand Tiered Reads & Offline Fallback**:
    - When the GitHub connector is active and your prompt touches personal projects, preferences, or prior context, the app reads `00-lenses/advisor.md` once per session (falling back to `CONTEXT.md` on a brand-new vault). It reads domain views (`00-lenses/<scope>.md`) only when drilling into a single domain, and never scans `03-episodes/**`.
@@ -38,9 +42,9 @@ Pairing your Chat AI app's **official GitHub connector** with the generated **`C
 | `[SESSION:<source>] <session title>` | Session summary or key transcript excerpt | `./kkmemo log-session --source=<source> --title=<session title> ...` |
 
 > [!TIP]
-> **Why Path B exists**: Consumer `ChatGPT` plans restrict built-in GitHub connector reads on private Markdown repositories (often returning empty results), and several Chat AI apps lack a GitHub connector altogether. The two-way notebook bridge below works reliably across those apps.
+> **When to use Path B**: Use Path B **only** when a Chat AI app does not support GitHub integration at all, but supports connecting a cloud notes app (such as Notion, Google Docs, or Feishu/Lark Docs). If you use `ChatGPT` or `Claude`, prefer Path A directly.
 
-### 1.2 Path B: Two-Way Online Notebook Bridge via Notion
+### 1.2 Path B (Generic Fallback Only When GitHub Is Unsupported): Two-Way Online Notebook Bridge (Notion Example)
 
 Create a top-level Notion page named **`kkMemo Exchange`**, share only that page under Notion `Connections`, and create two child pages inside it:
 
@@ -75,10 +79,10 @@ cat ~/.ssh/kkmemo_deploy_key.pub
 Clone with Git `sparse-checkout` (`--filter=blob:none --sparse`, skipping `03-episodes/` chat files) and initialize `autonomous` mode:
 
 ```bash
-git -c core.sshCommand="ssh -i ~/.ssh/kkmemo_deploy_key -o IdentitiesOnly=yes" \
+git -c core.sshCommand="ssh -i ~/.ssh/kkmemo_deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
   clone --filter=blob:none --sparse git@github.com:<owner>/<repo>.git ~/Documents/kkMemo
 cd ~/Documents/kkMemo
-git config core.sshCommand "ssh -i ~/.ssh/kkmemo_deploy_key -o IdentitiesOnly=yes"
+git config core.sshCommand "ssh -i ~/.ssh/kkmemo_deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
 git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system
 ./kkmemo install --mode autonomous --agent <bot-name>
 ```

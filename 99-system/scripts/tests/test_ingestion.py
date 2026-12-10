@@ -3389,6 +3389,46 @@ class TestkkMemoMemoryHub(unittest.TestCase):
         muse_snip = kkai_cli._render_autonomous_steward_snippet("muse", Path("/tmp/kkmemo"), Path("/tmp/steward.md"))
         self.assertIn("StrictHostKeyChecking=accept-new", muse_snip)
 
+    def test_27_chatgpt_github_app_install_behavior_ui_and_generic_notebook_fallback(self) -> None:
+        """
+        Regression test for v1.4.6:
+          1. ChatGPT GitHub App manual install URL (`https://github.com/apps/chatgpt-codex-connector`) is documented
+             across README, INSTALL, ONBOARDING, web-and-agents guides, and private README template;
+          2. Redesigned ChatGPT `Behavior` settings path (`How ChatGPT responds` / `How Dot handles tasks` & Chinese labels)
+             is documented across onboarding and web-and-agents guides;
+          3. Outdated false claim blaming consumer ChatGPT plans for private Markdown empty reads is removed.
+        """
+        oss_root = Path(__file__).resolve().parents[3]
+        connector_url = "https://github.com/apps/chatgpt-codex-connector"
+        for rel in (
+            "README.md",
+            "README.zh-CN.md",
+            "99-system/INSTALL.md",
+            "99-system/ONBOARDING.md",
+            "docs/04-web-and-agents.md",
+            "docs/zh-CN/04-web-and-agents.md",
+        ):
+            txt = (oss_root / rel).read_text(encoding="utf-8")
+            self.assertIn(connector_url, txt, f"Missing ChatGPT GitHub App URL in {rel}")
+            self.assertNotIn("Consumer `ChatGPT` plans", txt, f"Stale consumer-plan claim in {rel}")
+            self.assertNotIn("restrict built-in GitHub connector", txt, f"Stale restriction claim in {rel}")
+
+        onb_txt = (oss_root / "99-system/ONBOARDING.md").read_text(encoding="utf-8")
+        en_doc = (oss_root / "docs/04-web-and-agents.md").read_text(encoding="utf-8")
+        zh_doc = (oss_root / "docs/zh-CN/04-web-and-agents.md").read_text(encoding="utf-8")
+        for doc_txt in (onb_txt, en_doc):
+            self.assertIn("How ChatGPT responds", doc_txt)
+            self.assertIn("How Dot handles tasks", doc_txt)
+        for doc_txt in (onb_txt, zh_doc):
+            self.assertIn("ChatGPT 的回复方式", doc_txt)
+            self.assertIn("Dot 如何处理任务", doc_txt)
+
+        priv_readme = kkai_cli._render_private_readme("Alex", "alex/vault")
+        self.assertIn(connector_url, priv_readme)
+        self.assertIn("How ChatGPT responds", priv_readme)
+        self.assertIn("How Dot handles tasks", priv_readme)
+        self.assertNotIn("restricted on personal ChatGPT plans", priv_readme)
+
 
 if __name__ == "__main__":
     unittest.main()

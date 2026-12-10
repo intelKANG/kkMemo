@@ -1,6 +1,6 @@
 # kkMemo Vault Initialization, Chat AI Bridges & Autonomous Agent Guide (`99-system/ONBOARDING.md`)
 
-> **On-Demand Reference**: For first-time interactive setup, follow [`./INSTALL.md`](./INSTALL.md). Read this guide ONLY when the user says **"Help me export memory from my old AI"**, runs **first-time memory import**, configures **selective client wiring (`--clients`)**, sets up **Chat AI bridges (GitHub Connector / Notion Bridge)**, provisions an **SSH Deploy Key for a 24/7 bot**, or runs **`upgrade-engine`**.
+> **On-Demand Reference**: For first-time interactive setup, follow [`./INSTALL.md`](./INSTALL.md). Read this guide ONLY when the user says **"Help me export memory from my old AI"**, runs **first-time memory import**, configures **selective client wiring (`--clients`)**, sets up **Chat AI bridges (GitHub Connector / Online Notebook Fallback)**, provisions an **SSH Deploy Key for a 24/7 bot**, or runs **`upgrade-engine`**.
 
 ---
 
@@ -54,7 +54,7 @@ I am migrating to a personal cross-AI unified memory hub (kkMemo). Please review
 | **A. Desktop Workstation** | macOS / Linux / Windows (`interactive`) | `gh repo clone <owner>/<repo> ~/Documents/kkMemo && cd ~/Documents/kkMemo && ./kkmemo install [--clients <claude,codex,cursor,antigravity,t3,dsh\|all\|none>] [--harvest-sources <csv\|same\|all\|none>] [--lang <en\|zh-CN\|ja\|ko\|...>]`<br>Auto-detects preferred language and selectively wires chosen Desktop AI & coding tools, leaving unselected tools untouched |
 | **B. Cloud Sparse Checkout** | Server Bot / Cloud Sandbox (**never pass `--depth 1`, keeping commit history for automatic multi-device merges**) | `git clone --filter=blob:none --sparse git@github.com:<owner>/<repo>.git ~/kkMemo && cd ~/kkMemo && git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system`<br>*(Skips `03-episodes/` files while keeping the full search catalog)* |
 | **C. 24/7 Steward Bot** | OpenClaw / Muse / Telegram & Slack/Feishu Bots (`autonomous` + `cron`) | See **Section 3: Single-Repo SSH Deploy Key & Dual-Track Coexistence** below. |
-| **D. MCP & Chat AI Apps** | WorkBuddy / Windsurf / Claude Desktop / ChatGPT & Claude | See **Section 4: 12-Tool Stdio MCP, Official GitHub Connector & Notion Bridge** below (full guide in [`docs/04-web-and-agents.md`](../docs/04-web-and-agents.md)). |
+| **D. MCP & Chat AI Apps** | WorkBuddy / Windsurf / Claude Desktop / ChatGPT & Claude | See **Section 4: 12-Tool Stdio MCP, Official GitHub Connector & Online Notebook Fallback** below (full guide in [`docs/04-web-and-agents.md`](../docs/04-web-and-agents.md)). |
 
 ---
 
@@ -105,8 +105,9 @@ Built strictly on the Python 3 standard library, exposing **12 tools** to any MC
 ```
 
 ### 4.2 Path 1 (Recommended): Official GitHub Connector for Chat AI Apps (`ChatGPT` / `Claude`)
-1. **Repository-Scoped Access**: Enable the official GitHub Connector in `ChatGPT` or `Claude` with **`Only select repositories` -> select ONLY your private `kkMemo` repo**.
-2. **`Custom Instructions` Template** (paste into ChatGPT `Personalization -> Custom Instructions` or Claude `Settings -> Profile` / `Project Instructions`):
+1. **Repository-Scoped Access & ChatGPT GitHub App Installation**: Enable the official GitHub Connector in `ChatGPT` or `Claude` with **`Only select repositories` -> select ONLY your private `kkMemo` repo**.
+   - **Important for `ChatGPT`**: Authorizing GitHub inside ChatGPT only completes OAuth and does **not** automatically install the GitHub App on your GitHub account (leaving private repository reads empty). Manually open **`https://github.com/apps/chatgpt-codex-connector`**, click **Install / Configure**, and select **`Only select repositories` -> ONLY your private `kkMemo` repository**.
+2. **Behavior / `Custom Instructions` Template** (in `ChatGPT`, open **`Settings -> Behavior`** and paste into **`How ChatGPT responds`** and **`How Dot handles tasks`** — formerly `Settings -> Personalization -> Custom Instructions`; in `Claude`, paste into `Settings -> Profile` / `Project Instructions`):
 ```text
 My unified cross-AI long-term memory lives in the private GitHub repository `<owner>/<repo>` (connected via GitHub integration).
 1. Small-talk & general-knowledge exemption: Reply directly without reading the repository for greetings, translations, or general questions unrelated to my personal context.
@@ -116,7 +117,9 @@ My unified cross-AI long-term memory lives in the private GitHub repository `<ow
 3. Cloud write-back: When write access is available and I say "Remember this..." or finalize a decision/parameter change, follow the `connector` rules in `AGENTS.md` — never edit derived files (`CONTEXT.md`, `00-lenses/**`, `99-system/**`); read target `01-state/` files in full before making incremental edits (preserving English structural headings/tables and other agents' rows), or commit new playbooks to `02-playbooks/<slug>.md` (GitHub Actions automatically scrubs secrets and recompiles views). Never fake writes in read-only sessions.
 ```
 
-<details><summary>中文版 Custom Instructions（点击展开复制）</summary>
+<details><summary>中文版行为设置指令（中文版 Custom Instructions，点击展开复制）</summary>
+
+> **ChatGPT 必看**：在 ChatGPT 内点授权 GitHub 只完成 OAuth，**不会自动在 GitHub 安装应用**（会导致读私仓为空）；请手动打开 `https://github.com/apps/chatgpt-codex-connector` 安装并仅勾选你的私有记忆仓。新版指令入口已移至 **`设置 -> 行为 -> ChatGPT 的回复方式` / `Dot 如何处理任务`**（原“设置 -> 个性化 -> 自定义指令”）。
 
 ```text
 我的跨 AI 统一长期记忆库位于 GitHub 私有仓库 `<owner>/<repo>`（你已连接 GitHub 插件）。
@@ -134,14 +137,15 @@ My unified cross-AI long-term memory lives in the private GitHub repository `<ow
 Please read `00-lenses/advisor.md` (or `CONTEXT.md` if empty), `AGENTS.md`, and `01-state/entities.md` in my private repository `<owner>/<repo>`, register your entrypoint incrementally under the `Connected Agents` entity slots (preserving all existing rows), commit, and summarize my active workstreams.
 ```
 > [!TIP]
-> **GitHub Connector unavailable or restricted on personal ChatGPT plans?**
-> Consumer `ChatGPT` plans restrict built-in GitHub connector reads on private Markdown repos, and several other Chat AI apps lack a GitHub integration. Use **4.3 Two-Way Online Notebook Bridge (Notion)** below (full walkthrough in [`docs/04-web-and-agents.md`](../docs/04-web-and-agents.md)).
+> **Using a Chat AI app that has no GitHub integration at all?**
+> Only when an AI app does not support GitHub but supports connecting a cloud notes app (such as Notion, Google Docs, or Feishu/Lark Docs), use **4.3 Generic Online Notebook Bridge** below (full walkthrough in [`docs/04-web-and-agents.md`](../docs/04-web-and-agents.md)).
 
-### 4.3 Path 2 (Fallback Bridge): Two-Way Online Notebook Bridge via Notion
-1. **Create Notion Exchange Pages**: Create a private top-level Notion page named **`kkMemo Exchange`** (share with your Chat AI app under Notion `Connections`) containing two child pages:
+### 4.3 Path 2 (Generic Fallback — Only When an AI App Lacks GitHub Support): Online Notebook Bridge (Notion Example)
+Use this two-page bridge pattern **only** when a Chat AI app cannot connect to GitHub at all, but supports reading/writing a connected notes app (illustrated below with Notion; other supported note apps work identically):
+1. **Create Exchange Pages**: Create a private top-level page named **`kkMemo Exchange`** (share only that page with your Chat AI app under Notion `Connections`) containing two child pages:
    - **`kkMemo Advisor Summary` (Read-Only Mirror)**: Holds the body of `00-lenses/advisor.md` (without YAML frontmatter) for Chat AI reading;
    - **`kkMemo Inbox` (Append-Only Buffer)**: Holds a `## Pending Items` section where Chat AI sessions append new decisions, preference corrections, or todos.
-2. **Paste `Custom Instructions`**:
+2. **Paste Behavior / `Custom Instructions`** (in the AI app's behavior / response rules or custom instructions setting):
 ```text
 Notion is connected, and "kkMemo Exchange" is my cross-AI long-term memory bridge:
 1. Reply directly without calling Notion for small talk, translations, or general knowledge unrelated to me.
@@ -149,7 +153,7 @@ Notion is connected, and "kkMemo Exchange" is my cross-AI long-term memory bridg
 3. When I say "Remember this..." or we finalize a decision, preference update, milestone, or todo, append a dated concise bullet (zero passwords, API keys, or card numbers) to "kkMemo Inbox" under "kkMemo Exchange" without overwriting prior entries or editing "kkMemo Advisor Summary".
 ```
 
-<details><summary>中文版 Custom Instructions（点击展开复制）</summary>
+<details><summary>中文版行为设置指令（中文版 Custom Instructions，点击展开复制）</summary>
 
 ```text
 我已为你连接 Notion，其中「kkMemo Exchange」（或「kkMemo 交换区」）是我的跨 AI 统一长期记忆中转站：

@@ -57,7 +57,7 @@ _ensure_utf8_stdio()
 import redact  # noqa: E402
 
 SCHEMA_VERSION = "1.0"
-VERSION = "1.4.5"
+VERSION = "1.4.6"
 MAX_SUMMARY_LINES = 90
 MAX_KERNEL_LINES = MAX_SUMMARY_LINES
 MAX_LENS_LINES = 150
@@ -7961,8 +7961,8 @@ Please connect to my private unified memory vault `{repo_slug}` as an autonomous
 3. Persist the steward snippet alongside your native short-term memory (dual-track coexistence), register your entrypoint and active automations, and run `./kkmemo sync --push`.
 ```
 
-#### Scenario C: Connect Chat AI Apps — ChatGPT / Claude (GitHub Connector or Notion Bridge)
-1. **Path 1 (Official GitHub Connector — Recommended)**: Authorize GitHub with `Only select repositories` -> **select ONLY `{repo_slug}`**, then paste into `Custom Instructions` (Chinese templates in `99-system/ONBOARDING.md` §4.2):
+#### Scenario C: Connect Chat AI Apps — ChatGPT / Claude (Official GitHub Connector; Online-Notebook Fallback Only If GitHub Is Unsupported)
+1. **Path 1 (Official GitHub Connector — Recommended for ChatGPT & Claude)**: Authorize GitHub with `Only select repositories` -> **select ONLY `{repo_slug}`** (**ChatGPT note**: in-app auth only completes OAuth without installing the GitHub App—manually open **`https://github.com/apps/chatgpt-codex-connector`** to install it on `{repo_slug}`), then paste into ChatGPT `Settings -> Behavior` (`How ChatGPT responds` & `How Dot handles tasks`, formerly `Custom Instructions`) or Claude `Settings -> Profile` / `Project Instructions` (Chinese templates in `99-system/ONBOARDING.md` §4.2):
 ```text
 My unified cross-AI long-term memory lives in the private GitHub repository `{repo_slug}` (connected via GitHub integration).
 1. Small-talk & general-knowledge exemption: Reply directly without reading the repository for greetings, translations, or general questions unrelated to my personal context.
@@ -7975,10 +7975,10 @@ My unified cross-AI long-term memory lives in the private GitHub repository `{re
 ```text
 Please read `00-lenses/advisor.md` (or `CONTEXT.md` if empty), `AGENTS.md`, and `01-state/entities.md` in my private repository `{repo_slug}`, incrementally register your entrypoint under `Connected Agents` (preserving existing slots), commit, and summarize my active workstreams.
 ```
-3. **Path 2 (Two-Way Notion Bridge — fallback when GitHub Connector is unavailable or restricted on personal ChatGPT plans)**:
+3. **Path 2 (Generic Online-Notebook Bridge, e.g. Notion — ONLY for Chat AI apps that do not support GitHub at all, but support a notes app)**:
    - Create a private Notion page **`kkMemo Exchange`** with child pages **`kkMemo Advisor Summary`** (body of `00-lenses/advisor.md`) and **`kkMemo Inbox`** (staged items);
    - Sync **on demand** via desktop Notion MCP ("Sync Notion Exchange") or **daily** via a 24/7 bot (`99-system/ONBOARDING.md` §4.3);
-   - Paste into `Custom Instructions`:
+   - Paste into the app's behavior rules or `Custom Instructions`:
 ```text
 Notion is connected, and "kkMemo Exchange" is my cross-AI long-term memory bridge:
 1. Reply directly without calling Notion for small talk, translations, or general knowledge unrelated to me.
@@ -9164,7 +9164,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
     print("     - 3) Official ChatGPT archive: run ./kkmemo harvest --chatgpt <export.zip> to import your full history.")
     print("  3. Everyday Natural Usage & Chat AI App Bridges (intent examples, NOT fixed commands — speak naturally in your own words):")
     print("     - Work normally; confirmed decisions and parameter changes are saved automatically in-turn;")
-    print('     - Ask naturally whenever needed — e.g., "Remember this: ...", "Read my memory and pick up where we left off", "Search past memory about ...", or "Review inbox" (to connect Chat AI apps via GitHub Connector or Notion bridge, or set up 24/7 bots, see README.md or 99-system/ONBOARDING.md).')
+    print('     - Ask naturally whenever needed — e.g., "Remember this: ...", "Read my memory and pick up where we left off", "Search past memory about ...", or "Review inbox" (to connect Chat AI apps via GitHub Connector or an online-notebook fallback if GitHub is unsupported, or set up 24/7 bots, see README.md or 99-system/ONBOARDING.md).')
     print("============================================================")
     return 0
 

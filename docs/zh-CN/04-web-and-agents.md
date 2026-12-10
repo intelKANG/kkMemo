@@ -4,22 +4,26 @@
 
 ← 返回总览：[README.zh-CN.md](../../README.zh-CN.md) · 相关文档：[多设备同步与历史会话归档](./03-sync-and-harvest.md) · [无损升级与二次开发接口](./05-upgrade-and-dev.md)
 
-桌面端 AI（`Claude Code`、`Codex`、`Cursor` 等）可在本机直接运行 `./kkmemo`；而**对话型 AI**（手机、网页与桌面聊天 App，如 `ChatGPT`、`Claude`）没有本地命令行环境。本文介绍对话型 AI 读写 `kkMemo` 的两条云端路径——**路径 A（官方 GitHub 连接器 + 个性化指令）**与**路径 B（基于 Notion 等在线笔记的双向同步桥接）**——以及可选 24/7 常驻助手（`OpenClaw`、`Muse`）的轻量稀疏检出与协同规则。可直接复制的 `Custom Instructions` 片段见 [`99-system/ONBOARDING.md`](../../99-system/ONBOARDING.md)。
+桌面端 AI（`Claude Code`、`Codex`、`Cursor` 等）可在本机直接运行 `./kkmemo`；而**对话型 AI**（手机、网页与桌面聊天 App，如 `ChatGPT`、`Claude`）没有本地命令行环境。本文介绍对话型 AI 读写 `kkMemo` 的主路径——**路径 A（官方 GitHub 连接器 + 行为/自定义指令，适用于 `ChatGPT`、`Claude` 等支持 GitHub 的对话 AI）**，以及**路径 B（通用在线笔记双向桥接 —— 仅用于不支持 GitHub、但支持接入笔记软件的 AI，以 Notion 为例）**，并说明可选 24/7 常驻助手（`OpenClaw`、`Muse`）的稀疏检出与协同规则。可直接复制的指令片段见 [`99-system/ONBOARDING.md`](../../99-system/ONBOARDING.md)。
 
 ---
 
 ## 1. 对话型 AI 双路径接入
 
-| 对比维度 | 路径 A：官方 GitHub 连接器 + 个性化指令（推荐） | 路径 B：基于 Notion 的在线笔记双向同步桥接 |
+| 对比维度 | 路径 A：官方 GitHub 连接器 + 行为/自定义指令（推荐） | 路径 B：通用在线笔记双向桥接（仅限不支持 GitHub 的 AI） |
 | :--- | :--- | :--- |
-| **适用场景** | **首选方案**：适用于 `Claude`、企业版 `ChatGPT` 等官方 GitHub 连接器支持读写私有仓库的对话型 AI | **兜底方案**：适用于连接器不可用或限制私有 Markdown 仓读取（常见于个人版 `ChatGPT`）的对话型 AI |
-| **最小权限范围** | GitHub 授权勾选 `Only select repositories`，仅开放私有 `kkMemo` 单仓 | Notion `Connections` 中仅授权顶层页面 `kkMemo 交换区` |
-| **读取入口** | 直接读取仓内 `00-lenses/advisor.md`（`<= 180` 行参谋摘要）与 `AGENTS.md` | 读取 Notion 子页面《`kkMemo 参谋摘要`》（`advisor.md` 正文镜像） |
-| **写回与重编译** | 增量提交 `01-state/` 或 `02-playbooks/`，或新建指定前缀的 GitHub Issue，由 GitHub Actions 自动脱敏并重编视图 | 追加写入 Notion 子页面《`kkMemo 收件箱`》，由桌面端 AI 按需同步，或由可选常驻助手每日自动同步 |
+| **适用场景** | **首选方案**：适用于 `ChatGPT`、`Claude` 等提供 GitHub 连接器的对话型 AI（`ChatGPT` 在端内授权后须手动打开 `https://github.com/apps/chatgpt-codex-connector` 安装到私有记忆仓） | **通用备选**：仅当某款对话型 AI 完全不支持连接 GitHub、但支持接入在线笔记/云文档软件时使用（下文以 Notion 为例） |
+| **最小权限范围** | GitHub 授权勾选 `Only select repositories`，仅开放私有 `kkMemo` 单仓 | 在笔记软件中仅授权顶层页面 `kkMemo 交换区`（如 Notion `Connections`） |
+| **读取入口** | 直接读取仓内 `00-lenses/advisor.md`（`<= 180` 行参谋摘要）与 `AGENTS.md` | 读取子页面《`kkMemo 参谋摘要`》（`advisor.md` 正文镜像） |
+| **写回与重编译** | 增量提交 `01-state/` 或 `02-playbooks/`，或新建指定前缀的 GitHub Issue，由 GitHub Actions 自动脱敏并重编视图 | 追加写入子页面《`kkMemo 收件箱`》，由桌面端 AI 按需同步，或由可选常驻助手每日自动同步 |
 
 ### 1.1 路径 A：官方 GitHub 连接器直连与 Issue 触发器（推荐）
 
-开启对话型 AI 的**官方 GitHub 连接器**并粘贴生成的 **`Custom Instructions` 个性化指令**（初始化完成时自动打印，也可在 `99-system/ONBOARDING.md` 查看），即可零中转共享记忆：
+开启对话型 AI 的**官方 GitHub 连接器**并填入指令片段（可在 `99-system/ONBOARDING.md` 复制），即可零中转直接读取私有记忆仓：
+
+- **`ChatGPT` 两项必看要点**：
+  1. **手动安装 GitHub App**：在 ChatGPT 内点授权 GitHub 只会完成 OAuth 认证，**不会自动给你的 GitHub 账号安装应用**（这会导致读取私有仓库时返回空）。请手动打开 **`https://github.com/apps/chatgpt-codex-connector`**，点击 **Install / Configure**，并选择 **`Only select repositories` -> 仅勾选你的私有 `kkMemo` 仓库**。
+  2. **新版指令填写位置**：ChatGPT 改版后，原“设置 -> 个性化 -> 自定义指令”已迁移至 **`设置 -> 行为`** 下的 **`ChatGPT 的回复方式`** 与 **`Dot 如何处理任务`**，将指令填入此处即可。
 
 1. **按需分层读取与离线降级**：
    - 当会话已开启 GitHub 连接器且话题涉及个人项目、偏好或过往背景时，对话型 AI 每次会话仅读取一次 `00-lenses/advisor.md`（新空仓回退读取 `CONTEXT.md`）；仅在深挖单一领域时读取 `00-lenses/<scope>.md`，绝不遍历 `03-episodes/**`。
@@ -38,9 +42,9 @@
 | `[SESSION:<source>] <会话标题>` | 会话摘要或关键对话片段 | `./kkmemo log-session --source=<source> --title=<会话标题> ...` |
 
 > [!TIP]
-> **为什么需要路径 B**：个人版 `ChatGPT` 内置的 GitHub 连接器对私有 Markdown 仓库存在读取限制（常返回空结果），部分对话型 AI 暂未提供 GitHub 连接器。遇到这类情况时，改用下方的在线笔记双向同步桥接即可稳定读写。
+> **何时使用路径 B**：**仅当**某款对话型 AI 完全不支持连接 GitHub、但支持接入某款在线笔记软件（如 Notion、Google Docs、飞书文档等）时，才采用下方的双页面通用桥接做法；`ChatGPT` 与 `Claude` 优先直接走路径 A。
 
-### 1.2 路径 B：基于 Notion 的在线笔记双向同步桥接
+### 1.2 路径 B（仅限不支持 GitHub 的对话 AI）：通用在线笔记双向桥接（以 Notion 为例）
 
 在个人 Notion 顶层新建页面 **`kkMemo 交换区`**，在 Notion `Connections` 中仅将该页面授权给对话型 AI，并在其下建立两个固定子页面：
 
@@ -75,10 +79,10 @@ cat ~/.ssh/kkmemo_deploy_key.pub
 授权后使用 Git 稀疏检出（跳过下载 `03-episodes/` 历史聊天原稿）并初始化 `autonomous` 模式：
 
 ```bash
-git -c core.sshCommand="ssh -i ~/.ssh/kkmemo_deploy_key -o IdentitiesOnly=yes" \
+git -c core.sshCommand="ssh -i ~/.ssh/kkmemo_deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
   clone --filter=blob:none --sparse git@github.com:<owner>/<repo>.git ~/Documents/kkMemo
 cd ~/Documents/kkMemo
-git config core.sshCommand "ssh -i ~/.ssh/kkmemo_deploy_key -o IdentitiesOnly=yes"
+git config core.sshCommand "ssh -i ~/.ssh/kkmemo_deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
 git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system
 ./kkmemo install --mode autonomous --agent <bot-name>
 ```

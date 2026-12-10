@@ -1,6 +1,6 @@
 # kkMemo — 跨 AI 统一记忆中枢
 
-[![Release](https://img.shields.io/badge/release-v1.4.5-blue)](https://github.com/intelKANG/kkMemo/releases) ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-4A5568) ![Python](https://img.shields.io/badge/python-3.9%2B%20%7C%20zero--deps-3776AB) ![MCP](https://img.shields.io/badge/MCP-12%20native%20tools-00A67E) ![i18n](https://img.shields.io/badge/i18n-EN%20%7C%20%E4%B8%AD%E6%96%87%20%7C%20JA%20%7C%20KO%20%7C%20Any-6F42C1) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
+[![Release](https://img.shields.io/badge/release-v1.4.6-blue)](https://github.com/intelKANG/kkMemo/releases) ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-4A5568) ![Python](https://img.shields.io/badge/python-3.9%2B%20%7C%20zero--deps-3776AB) ![MCP](https://img.shields.io/badge/MCP-12%20native%20tools-00A67E) ![i18n](https://img.shields.io/badge/i18n-EN%20%7C%20%E4%B8%AD%E6%96%87%20%7C%20JA%20%7C%20KO%20%7C%20Any-6F42C1) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
 
 [English](./README.md) | **简体中文**
 
@@ -41,7 +41,7 @@
 - **公共配置变更联动提醒** — 服务器地址、端口等共用信息修改后，关联它的项目档案与部署手册自动标记「待复核」，防漏改踩坑。
 - **多智能体防乱写与双机合并** — 子代理并行时强制只读、仅主会话写入；同机多窗口加锁排队，多电脑离线改动按字段无损合并。
 - **代码提交静默记进度** — 为本地代码仓挂上轻量钩子后，平时正常 `git commit` 即可在后台自动同步项目推进记录。
-- **对话 AI 与常驻助手协同** — 对话型 AI 支持官方 GitHub 连接器或在线笔记桥接；接入 `OpenClaw`、`Muse` 保留原性格并限制最多催办 2 次。
+- **对话 AI 直连与常驻助手协同** — 对话型 AI 通过官方 GitHub 连接器直连（仅在不支持 GitHub 的软件中用在线笔记中转）；接入 `OpenClaw`、`Muse` 保留原性格并限制最多催办 2 次。
 - **无损升级、多语互搜与一键回退** — 升级引擎绝不触碰个人数据；原生兼容 Obsidian 直开编辑、`undo` 一键回退，支持中英技术词与繁简跨语检索。
 
 ## 4. 安装与使用流程
@@ -72,7 +72,7 @@
 
 ### 4.3 第三步：按需接入对话型 AI 与其他设备
 
-1. **接入对话型 AI**：开启官方 GitHub 连接器，受限时改用 Notion 在线笔记桥接。
+1. **接入对话型 AI**：开启官方 GitHub 连接器（`ChatGPT` 授权后需手动打开 `https://github.com/apps/chatgpt-codex-connector` 安装到记忆仓）并在「设置 -> 行为」（`ChatGPT 的回复方式` / `Dot 如何处理任务`）填入指令；仅当某 AI 不支持连接 GitHub 但支持接入笔记软件时，才用在线笔记（如 Notion）中转。
 2. **接入新电脑或常驻助手**：在新电脑发送 `4.1` 引导词即可挂载同仓并独立勾选软件。
 
 ### 4.4 第四步：日常自然对话使用
@@ -110,7 +110,7 @@
 | **T3 Code** | `~/.t3/userdata/providers` | 自动启用 `kkmemo` 插件并归档主会话记录。 |
 | **DeepSeek Harness** | `~/.dsh/AGENTS.md` | 参谋只读、主控角色统一写入，自动归档本地会话。 |
 | **WorkBuddy / Windsurf 等** | `AGENTS.md` + `./kkmemo mcp` | 支持 `AGENTS.md` 或标准 Stdio MCP 的客户端均可按需接入。 |
-| **ChatGPT / Claude 等对话 AI** | `00-lenses/advisor.md` | 通过官方 GitHub 连接器或在线笔记桥接读取摘要；支持 `.zip` 导入。 |
+| **ChatGPT / Claude 等对话 AI** | `00-lenses/advisor.md` | 通过官方 GitHub 连接器直读摘要（不支持 GitHub 的软件可用在线笔记中转）；支持 `.zip` 导入。 |
 | **Muse / OpenClaw 常驻助手** | `--mode autonomous --agent <name>` | 保留原有性格文件，支持服务器轻量检出与 2 次催办上限。 |
 
 - **全平台原生支持**：支持 macOS、Linux、Windows（PowerShell / CMD）与 WSL，自动适配桌面端与 CLI。
@@ -139,6 +139,6 @@ kkMemo/
 | [`docs/zh-CN/04-web-and-agents.md`](./docs/zh-CN/04-web-and-agents.md) | 对话型 AI 双路径接入（GitHub 连接器与在线笔记桥接）及常驻助手协同 |
 | [`docs/zh-CN/05-upgrade-and-dev.md`](./docs/zh-CN/05-upgrade-and-dev.md) | 手动命令行建仓、按需接入参数、无损升级、CLI/MCP 速查与扩展钩子 |
 | [`examples/CONTEXT.zh-CN.example.md`](./examples/CONTEXT.zh-CN.example.md) | 全局记忆摘要（`CONTEXT.md`）中文编译示例 |
-| [`99-system/ONBOARDING.md`](./99-system/ONBOARDING.md) | 旧 AI 记忆提取词、个性化指令与常驻助手部署指南 |
+| [`99-system/ONBOARDING.md`](./99-system/ONBOARDING.md) | 旧 AI 记忆提取词、行为/自定义指令模板与常驻助手部署指南 |
 
 英文版文档位于 `./docs/`（见 [`README.md`](./README.md)） · [MIT License](./LICENSE)
