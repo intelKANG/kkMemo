@@ -1,6 +1,6 @@
 # kkMemo — Unified Cross-AI Memory Hub
 
-[![Release](https://img.shields.io/badge/release-v1.4.7-blue)](https://github.com/intelKANG/kkMemo/releases) ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-4A5568) ![Python](https://img.shields.io/badge/python-3.9%2B%20%7C%20zero--deps-3776AB) ![MCP](https://img.shields.io/badge/MCP-12%20native%20tools-00A67E) ![i18n](https://img.shields.io/badge/i18n-EN%20%7C%20%E4%B8%AD%E6%96%87%20%7C%20JA%20%7C%20KO%20%7C%20Any-6F42C1) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
+[![Release](https://img.shields.io/badge/release-v1.4.8-blue)](https://github.com/intelKANG/kkMemo/releases) ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-4A5568) ![Python](https://img.shields.io/badge/python-3.9%2B%20%7C%20zero--deps-3776AB) ![MCP](https://img.shields.io/badge/MCP-12%20native%20tools-00A67E) ![i18n](https://img.shields.io/badge/i18n-EN%20%7C%20%E4%B8%AD%E6%96%87%20%7C%20JA%20%7C%20KO%20%7C%20Any-6F42C1) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
 
 **English** | [简体中文](./README.zh-CN.md)
 
@@ -52,7 +52,7 @@ Four quick steps: **① Send repo link/prompt to Desktop AI** → **② Confirm 
 
 ### 4.1 Step 1: Send the Repo Link or Setup Prompt to Your Desktop AI
 
-Send **`https://github.com/intelKANG/kkMemo`** to your Desktop AI (e.g., `Claude Code` or `Cursor`) or paste this 3-line prompt:
+Send **`https://github.com/intelKANG/kkMemo`** to your Desktop AI (e.g., `Claude Code`, `Codex`, `Cursor`, `Windsurf`, or `OpenCode`) or paste this 3-line prompt:
 
 ```text
 Please set up or connect my personal cross-AI memory hub (kkMemo):
@@ -107,10 +107,12 @@ Only selected tools participate, saving decisions automatically, staging style c
 | **Claude Code** | `~/.claude/CLAUDE.md` | Covers desktop app & CLI; subagents read-only, main session writes, archives local chats. |
 | **Codex** | `~/.codex/AGENTS.md` | Covers desktop app & CLI; saves key updates before replies and archives local chats. |
 | **Cursor** | `~/.cursor/rules/` + `mcp.json` | Installs global rules and non-destructively merges the 12-tool Stdio MCP server. |
+| **Windsurf** | `~/.codeium/windsurf/` | Installs global Cascade rules (`global_rules.md`) and non-destructively merges the 12-tool Stdio MCP into `mcp_config.json`. |
+| **OpenCode** | `~/.config/opencode/` | Installs global `AGENTS.md` rules, merges local Stdio MCP into `opencode.json`, and archives SQLite sessions. |
 | **Google Antigravity** | `~/.gemini/config/plugins/kkmemo` | Deploys native plugin + 12-tool MCP server, subagents read-only, archives sessions. |
 | **T3 Code** | `~/.t3/userdata/providers` | Enables the `kkmemo` plugin automatically and archives main-session chats. |
 | **DeepSeek Harness** | `~/.dsh/AGENTS.md` | Advisor roles stay read-only while coordinator writes updates and archives chats. |
-| **WorkBuddy / Windsurf / Others** | `AGENTS.md` + `./kkmemo mcp` | Any client supporting `AGENTS.md` rules or standard Stdio MCP connects on demand. |
+| **WorkBuddy / Qoder / Cline / Others** | `AGENTS.md` + `./kkmemo mcp` | Any client supporting `AGENTS.md` rules or standard Stdio MCP connects on demand. |
 | **ChatGPT / Claude & Chat AI** | `00-lenses/advisor.md` | Reads Advisor Summary via official GitHub connectors (or online-notebook fallback if GitHub is unsupported); imports `.zip` exports. |
 | **Muse / OpenClaw / 24/7 Bots** | `--mode autonomous --agent <name>` | Preserves native persona files, supports sparse checkout, and caps reminders at 2. |
 

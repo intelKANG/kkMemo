@@ -15,9 +15,9 @@
    - If `~/Documents/kkMemo` (`$HOME\Documents\kkMemo` on Windows) already exists, or you are inside a cloned checkout, run `--probe` (outputs JSON with `detected_clients`, `harvestable_clients`, and `inferred_language`, modifying zero files):
      * macOS / Linux / Git Bash: `./kkmemo install --probe`
      * Windows PowerShell / CMD: `.\kkmemo install --probe`
-   - Otherwise, either clone a temporary copy into `/tmp/kkmemo-bootstrap` (`$env:TEMP\kkmemo-bootstrap` on Windows) to run `--probe`, or inspect `~/.claude`, `~/.codex`, `~/.cursor`, `~/.gemini`, `~/.t3`, `~/.dsh` read-only first.
+   - Otherwise, either clone a temporary copy into `/tmp/kkmemo-bootstrap` (`$env:TEMP\kkmemo-bootstrap` on Windows) to run `--probe`, or inspect `~/.claude`, `~/.codex`, `~/.cursor`, `~/.codeium/windsurf`, `~/.config/opencode`, `~/.gemini`, `~/.t3`, `~/.dsh` read-only first.
 2. **Check other MCP / `AGENTS.md` desktop tools**:
-   Also check read-only whether tools such as `WorkBuddy`, `Windsurf`, `Cline`, `Roo Code`, or `OpenCode` exist on this computer so the user can pick from all installed tools.
+   Also check read-only whether tools such as `WorkBuddy`, `Qoder`, `Cline`, or `Roo Code` exist on this computer so the user can pick from all installed tools.
 
 ### 1.2 Ask ONE Compact Message Covering All 4 Choices
 Speaking **in the user's current conversation language**, ask **in one concise message** with clear defaults:
@@ -57,7 +57,7 @@ Speaking **in the user's current conversation language**, ask **in one concise m
      ```
 
 ### 2.2 Map User Choices to `--clients` & `--harvest-sources`
-- **Built-in client IDs (6 adapters)**: `claude`, `codex`, `cursor` (rule + MCP only), `antigravity`, `t3`, `dsh`; accepts comma list (`claude,cursor`), `all`, or `none`.
+- **Built-in client IDs (8 adapters)**: `claude`, `codex`, `cursor` (rule + MCP only), `windsurf` (rule + MCP only), `opencode`, `antigravity`, `t3`, `dsh`; accepts comma list (`claude,cursor,opencode`), `all`, or `none`.
 - **Clean unwiring**: Built-in clients omitted from `--clients` are skipped and cleanly unwired if previously configured (preserving all other MCP servers and user rules), stored per-machine in gitignored `99-system/.kkmemo_local_state.json`.
 - **Auto-harvest (`--harvest-sources`)**: `same` (default — harvestable subset of `--clients`), explicit comma list, or `none`.
 
@@ -114,7 +114,7 @@ Check `gh repo view "$GH_LOGIN/kkMemo"` first:
     .\kkmemo sync --push --no-harvest
     ```
 
-- **External MCP / `AGENTS.md` desktop tools (`WorkBuddy`, `Windsurf`, `Cline`, `Roo Code`, `OpenCode`, etc.)**:
+- **External MCP / `AGENTS.md` desktop tools (`WorkBuddy`, `Qoder`, `Cline`, `Roo Code`, etc.)**:
   If selected, non-destructively wire the 12-tool Stdio MCP server (`./kkmemo mcp` on macOS/Linux or Python `kkmemo_cli.py --repo-root ... mcp` on Windows — see [`99-system/ONBOARDING.md`](./ONBOARDING.md) §4.1) plus a rule pointing to `CONTEXT.md` and `AGENTS.md`.
 
 ---

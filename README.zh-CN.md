@@ -1,6 +1,6 @@
 # kkMemo — 跨 AI 统一记忆中枢
 
-[![Release](https://img.shields.io/badge/release-v1.4.7-blue)](https://github.com/intelKANG/kkMemo/releases) ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-4A5568) ![Python](https://img.shields.io/badge/python-3.9%2B%20%7C%20zero--deps-3776AB) ![MCP](https://img.shields.io/badge/MCP-12%20native%20tools-00A67E) ![i18n](https://img.shields.io/badge/i18n-EN%20%7C%20%E4%B8%AD%E6%96%87%20%7C%20JA%20%7C%20KO%20%7C%20Any-6F42C1) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
+[![Release](https://img.shields.io/badge/release-v1.4.8-blue)](https://github.com/intelKANG/kkMemo/releases) ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-4A5568) ![Python](https://img.shields.io/badge/python-3.9%2B%20%7C%20zero--deps-3776AB) ![MCP](https://img.shields.io/badge/MCP-12%20native%20tools-00A67E) ![i18n](https://img.shields.io/badge/i18n-EN%20%7C%20%E4%B8%AD%E6%96%87%20%7C%20JA%20%7C%20KO%20%7C%20Any-6F42C1) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
 
 [English](./README.md) | **简体中文**
 
@@ -52,7 +52,7 @@
 
 ### 4.1 第一步：发送仓库链接或引导词给桌面端 AI
 
-打开常用的桌面端 AI，直接发送 **`https://github.com/intelKANG/kkMemo`**，或复制发送以下三行引导词：
+打开常用的桌面端 AI（如 `Claude Code`、`Codex`、`Cursor`、`Windsurf` 或 `OpenCode`），直接发送 **`https://github.com/intelKANG/kkMemo`**，或复制发送以下三行引导词：
 
 ```text
 请帮我安装或挂载个人跨 AI 统一记忆库 kkMemo：
@@ -107,10 +107,12 @@
 | **Claude Code** | `~/.claude/CLAUDE.md` | 覆盖桌面端与 CLI；子代理只读、主会话写入，自动归档本地会话。 |
 | **Codex** | `~/.codex/AGENTS.md` | 覆盖桌面端与 CLI；回复前自动记录关键进展并归档本地会话。 |
 | **Cursor** | `~/.cursor/rules/` + `mcp.json` | 写入全局规则并无损合并 12 工具 Stdio MCP 服务。 |
+| **Windsurf** | `~/.codeium/windsurf/` | 写入 Cascade 全局规则（`global_rules.md`）并无损合并 12 工具 Stdio MCP 到 `mcp_config.json`。 |
+| **OpenCode** | `~/.config/opencode/` | 写入全局 `AGENTS.md` 规则、无损合并本地 MCP 到 `opencode.json` 并自动归档 SQLite 会话。 |
 | **Google Antigravity** | `~/.gemini/config/plugins/kkmemo` | 部署原生插件与 12 工具 MCP 服务，子代理只读并归档会话。 |
 | **T3 Code** | `~/.t3/userdata/providers` | 自动启用 `kkmemo` 插件并归档主会话记录。 |
 | **DeepSeek Harness** | `~/.dsh/AGENTS.md` | 参谋只读、主控角色统一写入，自动归档本地会话。 |
-| **WorkBuddy / Windsurf 等** | `AGENTS.md` + `./kkmemo mcp` | 支持 `AGENTS.md` 或标准 Stdio MCP 的客户端均可按需接入。 |
+| **WorkBuddy / Qoder / Cline 等** | `AGENTS.md` + `./kkmemo mcp` | 支持 `AGENTS.md` 或标准 Stdio MCP 的客户端均可按需接入。 |
 | **ChatGPT / Claude 等对话 AI** | `00-lenses/advisor.md` | 通过官方 GitHub 连接器直读摘要（不支持 GitHub 的软件可用在线笔记中转）；支持 `.zip` 导入。 |
 | **Muse / OpenClaw 常驻助手** | `--mode autonomous --agent <name>` | 保留原有性格文件，支持服务器轻量检出与 2 次催办上限。 |
 

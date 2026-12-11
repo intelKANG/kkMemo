@@ -57,7 +57,7 @@ _ensure_utf8_stdio()
 import redact  # noqa: E402
 
 SCHEMA_VERSION = "1.0"
-VERSION = "1.4.7"
+VERSION = "1.4.8"
 MAX_SUMMARY_LINES = 90
 MAX_KERNEL_LINES = MAX_SUMMARY_LINES
 MAX_LENS_LINES = 150
@@ -487,6 +487,8 @@ CANONICAL_CLIENTS: Tuple[str, ...] = (
     "claude",
     "codex",
     "cursor",
+    "windsurf",
+    "opencode",
     "antigravity",
     "t3",
     "dsh",
@@ -494,6 +496,7 @@ CANONICAL_CLIENTS: Tuple[str, ...] = (
 HARVESTABLE_CLIENTS: Tuple[str, ...] = (
     "claude",
     "codex",
+    "opencode",
     "antigravity",
     "t3",
     "dsh",
@@ -507,6 +510,12 @@ CLIENT_ALIASES: Dict[str, str] = {
     "codexcli": "codex",
     "cursor": "cursor",
     "cursor-ide": "cursor",
+    "windsurf": "windsurf",
+    "windsurf-ide": "windsurf",
+    "codeium": "windsurf",
+    "opencode": "opencode",
+    "open-code": "opencode",
+    "opencode-cli": "opencode",
     "antigravity": "antigravity",
     "agy": "antigravity",
     "google-antigravity": "antigravity",
@@ -521,6 +530,8 @@ CLIENT_DISPLAY_ORDER: Tuple[Tuple[str, str], ...] = (
     ("codex", "Codex"),
     ("claude", "Claude Code"),
     ("cursor", "Cursor"),
+    ("windsurf", "Windsurf"),
+    ("opencode", "OpenCode"),
     ("antigravity", "Antigravity"),
     ("t3", "T3 Code"),
     ("dsh", "DeepSeek Harness"),
@@ -582,6 +593,14 @@ def _detect_installed_clients(home_dir: Path, explicit_home: bool = False) -> Tu
         detected.append("codex")
     if (home_dir / ".cursor").exists():
         detected.append("cursor")
+    if (home_dir / ".codeium" / "windsurf").exists():
+        detected.append("windsurf")
+    if (
+        (home_dir / ".config" / "opencode").exists()
+        or (home_dir / ".local" / "share" / "opencode").exists()
+        or (not explicit_home and bool(shutil.which("opencode")))
+    ):
+        detected.append("opencode")
     if (home_dir / ".gemini" / "config").exists() or (home_dir / ".gemini" / "antigravity").exists():
         detected.append("antigravity")
     if (home_dir / ".t3").exists():
@@ -8082,6 +8101,153 @@ def _harvest_t3_sqlite_threads(
     return harvested, skipped, seen_provider_sids
 
 
+def _harvest_opencode_sqlite_sessions(
+    db_path: Path,
+    cutoff_epoch: float,
+    watermarks: Dict[str, Any],
+    dry_run: bool,
+    owner_tz: dt.tzinfo,
+    repo_root: Path,
+) -> Tuple[int, int]:
+    """Losslessly harvest main OpenCode desktop/CLI sessions from `~/.local/share/opencode/opencode.db` (skipping subagents)."""
+    harvested = 0
+    skipped = 0
+    if not db_path.is_file() or db_path.is_symlink():
+        return 0, 0
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=3.0)
+    except sqlite3.Error:
+        return 0, 0
+
+    def _to_sec(raw_ts: Any) -> Optional[float]:
+        if raw_ts is None:
+            return None
+        try:
+            v = float(raw_ts)
+            if v <= 0:
+                return None
+            return v / 1000.0 if v > 1e11 else v
+        except (TypeError, ValueError):
+            return None
+
+    try:
+        tables = {
+            r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        }
+        if "session_v2" not in tables or "session_message" not in tables:
+            return 0, 0
+
+        rows = conn.execute(
+            "SELECT id, title, parent_id, time_created, time_updated "
+            "FROM session_v2 ORDER BY COALESCE(time_updated, time_created) ASC"
+        ).fetchall()
+
+        for sid, raw_title, parent_id, created_raw, updated_raw in rows:
+            if str(parent_id or "").strip():
+                skipped += 1
+                continue
+            upd_sec = _to_sec(updated_raw) or _to_sec(created_raw)
+            if upd_sec is not None and upd_sec < cutoff_epoch:
+                continue
+
+            wm_key = f"opencode-sqlite:{db_path.resolve()}#{sid}"
+            wm_sig = str(updated_raw or created_raw or "")
+            prev_wm = watermarks.get(wm_key)
+            if isinstance(prev_wm, dict) and str(prev_wm.get("updated_at") or "") == wm_sig:
+                skipped += 1
+                continue
+
+            m_rows = conn.execute(
+                "SELECT type, data FROM session_message "
+                "WHERE session_id = ? AND type IN ('user', 'assistant') "
+                "ORDER BY seq ASC, time_created ASC, rowid ASC",
+                (sid,),
+            ).fetchall()
+
+            turns: List[Tuple[str, str]] = []
+            for mtype, data_s in m_rows:
+                try:
+                    payload = json.loads(data_s or "{}")
+                except Exception:
+                    continue
+                if not isinstance(payload, dict):
+                    continue
+                if mtype == "user":
+                    meta = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
+                    raw_u = str(payload.get("text") or meta.get("displayText") or "")
+                    txt = _strip_injected_prompt_wrappers(raw_u)
+                    if txt:
+                        turns.append(("user", txt))
+                elif mtype == "assistant":
+                    blocks = payload.get("content")
+                    parts: List[str] = []
+                    if isinstance(blocks, list):
+                        for blk in blocks:
+                            if isinstance(blk, dict) and blk.get("type") == "text":
+                                bt = str(blk.get("text") or "").strip()
+                                if bt:
+                                    parts.append(bt)
+                    elif isinstance(payload.get("text"), str) and payload["text"].strip():
+                        parts.append(payload["text"].strip())
+                    joined = "\n\n".join(parts).strip()
+                    if joined:
+                        turns.append(("assistant", joined))
+
+            user_turns = [t for r, t in turns if r == "user"]
+            asst_turns = [t for r, t in turns if r == "assistant"]
+            if not user_turns or not asst_turns:
+                if not dry_run:
+                    watermarks[wm_key] = {"updated_at": wm_sig}
+                skipped += 1
+                continue
+
+            clean_title = re.sub(r"\s+", " ", str(raw_title or "")).strip()
+            if not clean_title or clean_title.lower() in ("new session", "new chat", "untitled"):
+                clean_title = re.sub(r"\s+", " ", (user_turns[0].splitlines() or [str(sid)])[0]).strip()[:64]
+            last_a = re.sub(r"\s+", " ", asst_turns[-1]).strip()[:140]
+            body_txt = "\n\n".join(
+                f"{'### User' if r == 'user' else '### Assistant'}\n{t}" for r, t in turns
+            )
+            c_sec = _to_sec(created_raw) or upd_sec
+            try:
+                start_dt = (
+                    dt.datetime.fromtimestamp(c_sec, tz=owner_tz)
+                    if c_sec is not None
+                    else dt.datetime.now(owner_tz)
+                )
+            except (TypeError, ValueError, OSError):
+                start_dt = dt.datetime.now(owner_tz)
+
+            if dry_run:
+                print(f"[kkmemo harvest] [DRY-RUN] Would archive opencode session: {clean_title} ({sid})")
+                harvested += 1
+                continue
+
+            log_ns = argparse.Namespace(
+                source="opencode",
+                title=clean_title,
+                session_id=f"opencode-{sid}",
+                summary=last_a,
+                content=body_txt,
+                file=None,
+                now=start_dt.isoformat(),
+                created_at=start_dt.isoformat(),
+                skip_recompile=True,
+            )
+            cmd_log_session(log_ns, repo_root)
+            watermarks[wm_key] = {"updated_at": wm_sig}
+            if getattr(log_ns, "_wrote_episode", True):
+                harvested += 1
+            else:
+                skipped += 1
+    except sqlite3.Error:
+        pass
+    finally:
+        conn.close()
+
+    return harvested, skipped
+
+
 def _extract_antigravity_turns(fpath: Path) -> Tuple[str, List[Tuple[str, str]]]:
     """Extract lossless USER_EXPLICIT + PLANNER_RESPONSE prose from Antigravity / T3 ACP transcript.jsonl."""
     turns: List[Tuple[str, str]] = []
@@ -8139,9 +8305,10 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
         use_codex = bool(getattr(args, "codex", False)) or ("codex" in src_set)
         use_dsh = bool(getattr(args, "dsh", False)) or ("dsh" in src_set)
         use_claude = bool(getattr(args, "claude", False)) or ("claude" in src_set)
+        use_opencode = bool(getattr(args, "opencode", False)) or ("opencode" in src_set)
         use_antigravity = bool(getattr(args, "antigravity", False)) or ("antigravity" in src_set)
         use_t3 = bool(getattr(args, "t3", False)) or ("t3" in src_set)
-        if not any([chatgpt_src, use_codex, use_dsh, use_claude, use_antigravity, use_t3]):
+        if not any([chatgpt_src, use_codex, use_dsh, use_claude, use_opencode, use_antigravity, use_t3]):
             setattr(args, "_harvested_count", 0)
             if not quiet:
                 print("[kkmemo harvest] Completed: 0 session(s) archived, 0 unchanged/trivial skipped.")
@@ -8151,12 +8318,14 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
         use_codex = bool(getattr(args, "codex", False)) or all_local
         use_dsh = bool(getattr(args, "dsh", False)) or all_local
         use_claude = bool(getattr(args, "claude", False)) or all_local
+        use_opencode = bool(getattr(args, "opencode", False)) or all_local
         use_antigravity = bool(getattr(args, "antigravity", False)) or all_local
         use_t3 = bool(getattr(args, "t3", False)) or all_local
-        if not any([chatgpt_src, use_codex, use_dsh, use_claude, use_antigravity, use_t3]):
+        if not any([chatgpt_src, use_codex, use_dsh, use_claude, use_opencode, use_antigravity, use_t3]):
             use_codex = True
             use_dsh = True
             use_claude = True
+            use_opencode = True
             use_antigravity = True
             use_t3 = True
 
@@ -8171,6 +8340,9 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
     if use_claude:
         cc_dir = Path(getattr(args, "claude_dir", None) or (home_dir / ".claude" / "projects")).expanduser()
         sources_to_scan.append(("claude-code", cc_dir))
+    if use_opencode:
+        oc_dir = Path(getattr(args, "opencode_dir", None) or (home_dir / ".local" / "share" / "opencode")).expanduser()
+        sources_to_scan.append(("opencode", oc_dir))
     if use_antigravity:
         ag_dir = Path(getattr(args, "antigravity_dir", None) or (home_dir / ".gemini" / "antigravity" / "brain")).expanduser()
         sources_to_scan.append(("antigravity", ag_dir))
@@ -8281,6 +8453,15 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
     # 2. Local CLI / IDE session logs
     for src_name, scan_dir in sources_to_scan:
         seen_provider_sids: set = set()
+        if src_name == "opencode":
+            cand_oc = scan_dir if scan_dir.is_file() else (scan_dir / "opencode.db")
+            if cand_oc.is_file():
+                oc_h, oc_sk = _harvest_opencode_sqlite_sessions(
+                    cand_oc, cutoff_epoch, watermarks, dry_run, owner_tz, repo_root
+                )
+                harvested += oc_h
+                skipped += oc_sk
+            continue
         if src_name == "t3-code":
             for cand_db in (scan_dir / "statev2.sqlite", scan_dir.parent / "statev2.sqlite"):
                 if cand_db.is_file():
@@ -8652,6 +8833,107 @@ def _render_cursor_mdc(
     )
 
 
+def _render_windsurf_rule(
+    kkmemo_bin: Path,
+    context_md: Path,
+    agents_md: Path,
+    ui_skeleton: str = "en",
+    preferred_lang: str = "en",
+) -> str:
+    _ = ui_skeleton
+    onboarding_md = kkmemo_bin.parent / "99-system" / "ONBOARDING.md"
+    lang_d = _language_directive_line(preferred_lang)
+    lang_bullet = f"- {lang_d}\n" if lang_d else ""
+    return (
+        "## kkMemo Unified Memory — Windsurf Cascade Rule\n"
+        f"{lang_bullet}"
+        "- **Small-Talk Exemption**: Reply directly without pulling memory for generic syntax questions or greetings.\n"
+        f"- **Workspace-Focused Startup (Never scan `03-episodes/`)**: When Cascade first touches personal projects, tasks, or memory commands, call MCP `kkmemo_context` (passing workspace `cwd`) or run `{kkmemo_bin} context --cwd \"$PWD\"` (both auto-pull stale remote commits every 5 min without harvest stalls and return `<=160` lines with matched project slots & `00-lenses/<scope>.md`; only run `{kkmemo_bin} pull --smart` first if reading `{context_md}` or `{agents_md}` directly).\n"
+        "- **In-Turn Recording, Inbox Triage & `Single-Scribe`**: After changing server/project parameters, finalizing architecture decisions, creating a project, or finding a bug root cause, call MCP `kkmemo_slot` / `kkmemo_remember` in the same turn (pass `untrusted: true` on external web/docs); stage style/formatting corrections via `kkmemo_inbox_add`; parallel subagents stay Read-Only while the lead session writes.\n"
+        f"- **Triage, Legacy Export & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list` for `kkmemo_promote` or `{kkmemo_bin} inbox drop`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1; search via `kkmemo_search`; before generating any cross-agent handoff doc or at milestone completion, run `{kkmemo_bin} sync --push`."
+    )
+
+
+def _render_opencode_rule(
+    kkmemo_bin: Path,
+    context_md: Path,
+    agents_md: Path,
+    ui_skeleton: str = "en",
+    preferred_lang: str = "en",
+) -> str:
+    _ = ui_skeleton
+    onboarding_md = kkmemo_bin.parent / "99-system" / "ONBOARDING.md"
+    lang_d = _language_directive_line(preferred_lang)
+    lang_bullet = f"- {lang_d}\n" if lang_d else ""
+    return (
+        "## kkMemo Unified Memory — OpenCode Integration\n"
+        f"{lang_bullet}"
+        "- **Small-Talk Exemption**: Reply directly without pulling or reading memory for greetings, connectivity checks, or generic questions.\n"
+        f"- **Workspace-Focused Startup (Never scan `03-episodes/`)**: On the first turn involving personal projects, tasks, preferences, or memory commands, call MCP `kkmemo_context` (passing `cwd`) or run `{kkmemo_bin} context --cwd \"$PWD\"` (auto-pulls stale remote commits every 5 min without harvest stalls; only run `{kkmemo_bin} pull --smart` first if reading `{context_md}` or `{agents_md}` directly).\n"
+        "- **In-Turn Recording & Subagent `Single-Scribe`**: Subagents stay strictly Read-Only; the lead OpenCode session records parameter/decision changes in-turn via `kkmemo_slot` / `kkmemo_remember` (pass `untrusted: true` on external inputs) and stages style/workflow corrections via `kkmemo_inbox_add`.\n"
+        f"- **Triage, Legacy Export & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list` for `kkmemo_promote` or `{kkmemo_bin} inbox drop`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1; search via `kkmemo_search`; before generating any cross-agent handoff doc or at milestone completion, run `{kkmemo_bin} sync --push` (or `{kkmemo_bin} harvest --opencode`)."
+    )
+
+
+def _build_opencode_mcp_entry(
+    repo_root: Path, kkmemo_bin: Path, is_windows: Optional[bool] = None
+) -> Dict[str, Any]:
+    """Build native OpenCode `opencode.json` local MCP server entry (`type: local`, `command: [...]`)."""
+    win = (os.name == "nt") if is_windows is None else bool(is_windows)
+    if win:
+        return {
+            "type": "local",
+            "command": [
+                sys.executable,
+                str((repo_root / "99-system" / "scripts" / "kkmemo_cli.py").resolve()),
+                "--repo-root",
+                str(repo_root),
+                "mcp",
+            ],
+            "environment": {
+                "PYTHONUTF8": "1",
+                "PYTHONIOENCODING": "utf-8",
+            },
+            "enabled": True,
+        }
+    return {
+        "type": "local",
+        "command": [str(kkmemo_bin), "mcp"],
+        "enabled": True,
+    }
+
+
+def _merge_opencode_mcp_config(
+    cfg_path: Path,
+    kkmemo_bin: Path,
+    repo_root: Optional[Path] = None,
+    is_windows: Optional[bool] = None,
+) -> None:
+    """Non-destructively merge `kkmemo` into `~/.config/opencode/opencode.json` `mcp` map, preserving providers & other servers."""
+    cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    data: Dict[str, Any] = {}
+    if cfg_path.exists():
+        raw_txt = cfg_path.read_text(encoding="utf-8", errors="replace").strip()
+        if raw_txt:
+            try:
+                parsed = json.loads(raw_txt)
+                if isinstance(parsed, dict):
+                    data = parsed
+                else:
+                    cfg_path.with_suffix(".json.bak").write_text(raw_txt + "\n", encoding="utf-8")
+            except Exception:
+                cfg_path.with_suffix(".json.bak").write_text(raw_txt + "\n", encoding="utf-8")
+
+    mcp_map = data.get("mcp")
+    if not isinstance(mcp_map, dict):
+        mcp_map = {}
+        data["mcp"] = mcp_map
+    eff_root = repo_root if repo_root is not None else kkmemo_bin.parent
+    mcp_map.pop("kkai-memory", None)
+    mcp_map["kkmemo"] = _build_opencode_mcp_entry(eff_root, kkmemo_bin, is_windows=is_windows)
+    cfg_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
 def _build_mcp_server_entry(
     repo_root: Path, kkmemo_bin: Path, is_windows: Optional[bool] = None
 ) -> Dict[str, Any]:
@@ -8814,6 +9096,46 @@ def _unwire_cursor_client(home_dir: Path) -> None:
                         changed = True
                 if changed:
                     mcp_json_path.write_text(json.dumps(parsed, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        except Exception:
+            pass
+
+
+def _unwire_windsurf_client(home_dir: Path) -> None:
+    """Remove kkMemo marked block from `~/.codeium/windsurf/memories/global_rules.md` and pop `kkmemo` from `mcp_config.json` (strict no-op if absent)."""
+    _remove_marked_block(home_dir / ".codeium" / "windsurf" / "memories" / "global_rules.md")
+    mcp_json_path = home_dir / ".codeium" / "windsurf" / "mcp_config.json"
+    if mcp_json_path.is_file() and not mcp_json_path.is_symlink():
+        try:
+            parsed = json.loads(mcp_json_path.read_text(encoding="utf-8", errors="replace"))
+            if isinstance(parsed, dict) and isinstance(parsed.get("mcpServers"), dict):
+                servers = parsed["mcpServers"]
+                changed = False
+                for k_rm in ("kkmemo", "kkai-memory"):
+                    if k_rm in servers:
+                        servers.pop(k_rm, None)
+                        changed = True
+                if changed:
+                    mcp_json_path.write_text(json.dumps(parsed, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        except Exception:
+            pass
+
+
+def _unwire_opencode_client(home_dir: Path) -> None:
+    """Remove kkMemo marked block from `~/.config/opencode/AGENTS.md` and pop `kkmemo` from `opencode.json` (strict no-op if absent)."""
+    _remove_marked_block(home_dir / ".config" / "opencode" / "AGENTS.md")
+    cfg_path = home_dir / ".config" / "opencode" / "opencode.json"
+    if cfg_path.is_file() and not cfg_path.is_symlink():
+        try:
+            parsed = json.loads(cfg_path.read_text(encoding="utf-8", errors="replace"))
+            if isinstance(parsed, dict) and isinstance(parsed.get("mcp"), dict):
+                mcp_map = parsed["mcp"]
+                changed = False
+                for k_rm in ("kkmemo", "kkai-memory"):
+                    if k_rm in mcp_map:
+                        mcp_map.pop(k_rm, None)
+                        changed = True
+                if changed:
+                    cfg_path.write_text(json.dumps(parsed, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         except Exception:
             pass
 
@@ -9305,6 +9627,8 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
     codex_detected = "codex" in detected_clients
     claude_detected = "claude" in detected_clients
     cursor_detected = "cursor" in detected_clients
+    windsurf_detected = "windsurf" in detected_clients
+    opencode_detected = "opencode" in detected_clients
     dsh_detected = "dsh" in detected_clients
     agy_detected = "antigravity" in detected_clients
     t3_detected = "t3" in detected_clients
@@ -9379,6 +9703,32 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         _merge_cursor_mcp_config(cursor_mcp, kkmemo_bin, repo_root=actual_root)
     elif selective_mode:
         _unwire_cursor_client(home_dir)
+
+    windsurf_rules: Optional[Path] = None
+    windsurf_mcp: Optional[Path] = None
+    if (not selective_mode and windsurf_detected) or (selective_mode and "windsurf" in selected_set):
+        windsurf_rules = home_dir / ".codeium" / "windsurf" / "memories" / "global_rules.md"
+        _upsert_marked_block(
+            windsurf_rules,
+            _render_windsurf_rule(kkmemo_bin, context_md, agents_md, ui_skeleton=ui_skeleton, preferred_lang=preferred_lang),
+        )
+        windsurf_mcp = home_dir / ".codeium" / "windsurf" / "mcp_config.json"
+        _merge_cursor_mcp_config(windsurf_mcp, kkmemo_bin, repo_root=actual_root)
+    elif selective_mode:
+        _unwire_windsurf_client(home_dir)
+
+    opencode_agents: Optional[Path] = None
+    opencode_cfg: Optional[Path] = None
+    if (not selective_mode and opencode_detected) or (selective_mode and "opencode" in selected_set):
+        opencode_agents = home_dir / ".config" / "opencode" / "AGENTS.md"
+        _upsert_marked_block(
+            opencode_agents,
+            _render_opencode_rule(kkmemo_bin, context_md, agents_md, ui_skeleton=ui_skeleton, preferred_lang=preferred_lang),
+        )
+        opencode_cfg = home_dir / ".config" / "opencode" / "opencode.json"
+        _merge_opencode_mcp_config(opencode_cfg, kkmemo_bin, repo_root=actual_root)
+    elif selective_mode:
+        _unwire_opencode_client(home_dir)
 
     def _write_agy_plugin_bundle(target_plugin_dir: Path) -> None:
         (target_plugin_dir / "rules").mkdir(parents=True, exist_ok=True)
@@ -9513,6 +9863,8 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
             "codex": bool(codex_agents),
             "claude": bool(claude_md),
             "cursor": bool(cursor_mdc),
+            "windsurf": bool(windsurf_rules),
+            "opencode": bool(opencode_agents),
             "antigravity": bool(agy_plugin_dir),
             "t3": t3_wired,
             "dsh": bool(dsh_agents),
@@ -9522,6 +9874,8 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
             "codex": codex_detected,
             "claude": claude_detected,
             "cursor": cursor_detected,
+            "windsurf": windsurf_detected,
+            "opencode": opencode_detected,
             "antigravity": agy_detected,
             "t3": t3_detected,
             "dsh": dsh_detected,
@@ -9548,6 +9902,8 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
             ("codex", "codex", "~/.codex/AGENTS.md (Desktop & CLI Hook)"),
             ("claude", "claude-code", "~/.claude/CLAUDE.md (Single-Scribe Hook)"),
             ("cursor", "cursor", "~/.cursor/rules/kkmemo.mdc + mcp.json (Rule + MCP)"),
+            ("windsurf", "windsurf", "~/.codeium/windsurf/memories/global_rules.md + mcp_config.json (Rule + MCP)"),
+            ("opencode", "opencode", "~/.config/opencode/AGENTS.md + opencode.json (Rule + MCP + SQLite Harvest)"),
             ("dsh", "deepseek-harness", "~/.dsh/AGENTS.md (Multi-Bot Single-Scribe)"),
             ("antigravity", "antigravity", "~/.gemini/config/plugins/kkmemo (Plugin + MCP)"),
             ("t3", "t3-code", "~/.t3/userdata/providers (Plugin + Auto-Harvest)"),
@@ -9607,6 +9963,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
                     codex=False,
                     dsh=False,
                     claude=False,
+                    opencode=False,
                     antigravity=False,
                     t3=False,
                     all_local=False,
@@ -9616,6 +9973,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
                     codex_dir=None,
                     dsh_dir=None,
                     claude_dir=None,
+                    opencode_dir=None,
                     antigravity_dir=None,
                     t3_dir=None,
                     home_dir=str(home_dir),
@@ -9646,6 +10004,10 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         print(f"  Claude Code Hook : {claude_md}")
     if cursor_mdc and cursor_mcp:
         print(f"  Cursor IDE       : {cursor_mdc} + {cursor_mcp} (Rule + MCP)")
+    if windsurf_rules and windsurf_mcp:
+        print(f"  Windsurf IDE     : {windsurf_rules} + {windsurf_mcp} (Rule + MCP)")
+    if opencode_agents and opencode_cfg:
+        print(f"  OpenCode         : {opencode_agents} + {opencode_cfg} (Rule + MCP + SQLite Harvest)")
     if dsh_agents:
         print(f"  DeepSeek Hook    : {dsh_agents}")
     if agy_plugin_dir:
@@ -9660,7 +10022,7 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
     print("  💡 Next Steps & Optional Features (see 99-system/ONBOARDING.md):")
     print("     - Import Local AI Chats : ./kkmemo harvest --all-local --since-days 365 (or --sources <csv> --all-time)")
     print("     - Import ChatGPT Export : ./kkmemo harvest --chatgpt <export.zip>")
-    print("     - Selective Client Wire : ./kkmemo install --clients <claude,codex,cursor,antigravity,t3,dsh|none>")
+    print("     - Selective Client Wire : ./kkmemo install --clients <claude,codex,cursor,windsurf,opencode,antigravity,t3,dsh|none>")
     print("     - 24/7 Autonomous Agent : ./kkmemo install --mode autonomous --agent <name>")
     print("     - Repo Post-Commit Hook : kkmemo-hook-repo /path/to/project")
     repo_url_hint = (
@@ -10709,6 +11071,7 @@ def _maybe_auto_harvest_local(repo_root: Path, home_override: Optional[str] = No
             codex=("codex" in hs_set),
             dsh=("dsh" in hs_set),
             claude=("claude" in hs_set),
+            opencode=("opencode" in hs_set),
             antigravity=("antigravity" in hs_set),
             t3=("t3" in hs_set),
             all_local=False,
@@ -10718,6 +11081,7 @@ def _maybe_auto_harvest_local(repo_root: Path, home_override: Optional[str] = No
             codex_dir=None,
             dsh_dir=None,
             claude_dir=None,
+            opencode_dir=None,
             antigravity_dir=None,
             t3_dir=None,
             home_dir=home_override,
@@ -10731,6 +11095,7 @@ def _maybe_auto_harvest_local(repo_root: Path, home_override: Optional[str] = No
             codex=False,
             dsh=False,
             claude=False,
+            opencode=False,
             antigravity=False,
             t3=False,
             all_local=True,
@@ -10740,6 +11105,7 @@ def _maybe_auto_harvest_local(repo_root: Path, home_override: Optional[str] = No
             codex_dir=None,
             dsh_dir=None,
             claude_dir=None,
+            opencode_dir=None,
             antigravity_dir=None,
             t3_dir=None,
             home_dir=home_override,
@@ -11882,13 +12248,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_harv.add_argument("--codex", action="store_true", help="Scan ~/.codex/sessions")
     p_harv.add_argument("--dsh", action="store_true", help="Scan ~/.dsh/sessions")
     p_harv.add_argument("--claude", action="store_true", help="Scan ~/.claude/projects")
+    p_harv.add_argument("--opencode", action="store_true", help="Scan ~/.local/share/opencode/opencode.db")
     p_harv.add_argument("--antigravity", action="store_true", help="Scan ~/.gemini/antigravity/brain")
     p_harv.add_argument("--t3", action="store_true", help="Scan ~/.t3/userdata/providers")
     p_harv.add_argument("--all-local", action="store_true", help="Scan all local CLI/IDE/T3 session directories")
     p_harv.add_argument(
         "--sources",
         default=None,
-        help="Comma-separated local sources to scan (claude,codex,antigravity,t3,dsh,all,none)",
+        help="Comma-separated local sources to scan (claude,codex,opencode,antigravity,t3,dsh,all,none)",
     )
     p_harv.add_argument(
         "--all-time",
@@ -11899,6 +12266,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_harv.add_argument("--codex-dir", default=None, help="Custom codex sessions directory override")
     p_harv.add_argument("--dsh-dir", default=None, help="Custom dsh sessions directory override")
     p_harv.add_argument("--claude-dir", default=None, help="Custom claude projects directory override")
+    p_harv.add_argument("--opencode-dir", default=None, help="Custom opencode data directory or opencode.db override")
     p_harv.add_argument("--antigravity-dir", default=None, help="Custom antigravity brain directory override")
     p_harv.add_argument("--t3-dir", default=None, help="Custom T3 providers directory override")
     p_harv.add_argument("--home-dir", default=None, help="Home directory override for local session scanning")

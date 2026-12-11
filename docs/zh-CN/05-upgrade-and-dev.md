@@ -34,14 +34,14 @@ New-Item -ItemType Directory -Force "$HOME\Documents" > $null; gh repo clone <YO
 
 - **本机环境只读探测（`./kkmemo install --probe`）**：输出标准 JSON（不修改任何文件），报告 `version`、`os_platform`、`detected_clients`、`harvestable_clients`、`inferred_language`、`language_source`（`local_history | system_locale | existing_config | default`）以及当前仓库已有的 `existing_owner`、`existing_github_repo`、`existing_language`。
 - **按需勾选接入与未选客户端干净解绑（`--clients <csv|all|none>`）**：
-  - 标准客户端标识：`claude`（`Claude Code` 桌面端与 CLI）、`codex`（`Codex` 桌面端与 CLI）、`cursor`（`Cursor`）、`antigravity`（`Google Antigravity`）、`t3`（`T3 Code`）、`dsh`（`DeepSeek Harness`），以及 `all` 或 `none`。
-  - **仅配置所选软件**，同时对**未勾选**的客户端自动执行干净解绑：移除 `~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.dsh/AGENTS.md` 中的 `kkMemo` 规则块，删除 `~/.cursor/rules/kkmemo.mdc`，并从 `~/.cursor/mcp.json`、`~/.gemini/config` 及 T3 插件配置中移除 `"kkmemo"`（完整保留你原有的其他自定义规则与 MCP 服务）。
+  - 标准客户端标识：`claude`（`Claude Code` 桌面端与 CLI）、`codex`（`Codex` 桌面端与 CLI）、`cursor`（`Cursor`）、`windsurf`（`Windsurf`）、`opencode`（`OpenCode`）、`antigravity`（`Google Antigravity`）、`t3`（`T3 Code`）、`dsh`（`DeepSeek Harness`），以及 `all` 或 `none`。
+  - **仅配置所选软件**，同时对**未勾选**的客户端自动执行干净解绑：移除 `~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.dsh/AGENTS.md`、`~/.codeium/windsurf/memories/global_rules.md` 与 `~/.config/opencode/AGENTS.md` 中的 `kkMemo` 规则块，删除 `~/.cursor/rules/kkmemo.mdc`，并从 `~/.cursor/mcp.json`、`~/.codeium/windsurf/mcp_config.json`、`~/.config/opencode/opencode.json`、`~/.gemini/config` 及 T3 插件配置中移除 `"kkmemo"`（完整保留你原有的其他自定义规则与 MCP 服务）。
   - 同步更新 `01-state/entities.md` 的 `Connected Agents` 登记，并将本机已接入列表保存至 Git 忽略的 `99-system/.kkmemo_local_state.json`。
 - **单机同步归档源隔离（`--harvest-sources <csv|same|all|none>`）**：
   - 将本机归档源列表写入 `99-system/.kkmemo_local_state.json`，使 `./kkmemo sync` 仅增量扫描当前电脑指定的软件（多台电脑共用同一私有仓时可各自保持独立的软件接入与归档范围）。
   - 传入 `--clients` 而省略 `--harvest-sources` 时默认取 `same`（即所选 `--clients` 中支持会话归档的子集，例如 `--clients claude,cursor` 仅归档 `claude`；设为 `none` 则关闭本机同步自动归档）。
 - **按源导入与全量历史归档（`./kkmemo harvest --sources <csv|all|none> [--since-days N | --all-time]`）**：
-  - 仅从指定的本地工具（`claude`、`codex`、`antigravity`、`t3`、`dsh`、`all` 或 `none`）导入聊天记录；传入 `--all-time`（或 `--since-days 0`）可跳过默认的近 14 天时间窗，一次性导入全部历史会话：
+  - 仅从指定的本地工具（`claude`、`codex`、`opencode`、`antigravity`、`t3`、`dsh`、`all` 或 `none`）导入聊天记录；传入 `--all-time`（或 `--since-days 0`）可跳过默认的近 14 天时间窗，一次性导入全部历史会话：
   ```bash
   # 示例：仅接入 Claude Code 与 Cursor，并一次性导入 Claude Code 全部历史对话
   ./kkmemo install --clients claude,cursor --harvest-sources same
@@ -124,7 +124,7 @@ cd ~/Documents/kkMemo
 | | `./kkmemo automation list\|set\|pause\|remove`（`set` 需 `--id <id> --runner <agent>`，接管需 `--force-takeover`） | 管理 `01-state/automations.md` 中的后台定时任务独占锁。 |
 | **归档、脉冲与同步** | `./kkmemo pulse [--cwd <dir>] [--source <源>] [--summary "..."] [--files "..."] [--focus "..."] [--candidate-pref "..."]` | 被动记录代码仓进展；候选偏好观察通过 `--candidate-pref` 分流至 `04-inbox/`。 |
 | | `./kkmemo log-session --source <源> --title "..." [--session-id <id>] [--host <主机>] [--summary "..."] [--content "..."] [--file <p>]` | 将单场对话脱敏归档至 `03-episodes/<source>/YYYY/MM/`，支持按相同 `session_id` 原地续写。 |
-| | `./kkmemo harvest [--sources <csv\|all\|none>] [--all-time] [--since-days 14] [--all-local] [--codex] [--claude] [--antigravity] [--t3] [--dsh] [--chatgpt <zip>] [--dry-run]` | 按指定软件源或本地归档进度记录（`.harvest_state.json`）增量归档桌面端 AI 会话（`--all-time` 导入全部历史），或导入 `ChatGPT` 官方 `.zip` 导出包。 |
+| | `./kkmemo harvest [--sources <csv\|all\|none>] [--all-time] [--since-days 14] [--all-local] [--codex] [--claude] [--opencode] [--antigravity] [--t3] [--dsh] [--chatgpt <zip>] [--dry-run]` | 按指定软件源或本地归档进度记录（`.harvest_state.json`）增量归档桌面端 AI 会话（`--all-time` 导入全部历史），或导入 `ChatGPT` 官方 `.zip` 导出包。 |
 | | `./kkmemo redact [<path>] [--check] [--in-place]` | 扫描仓库明文凭据（`--check` 只读校验并返回状态码，`--in-place` 原地脱敏替换）。 |
 | | `./kkmemo sync [-m "..."] [--push] [--no-harvest]`<br>`./kkmemo pull [--smart] [--force] [--max-age 300]`<br>`./kkmemo undo [--push]` | 一键增量归档（遵循单机 `harvest_sources` 范围）+脱敏+重编+三路变基同步、新鲜度拉取与最近一次提交无损回滚。 |
 | **安装与工程维护** | `./kkmemo install --probe` | 只读输出 JSON，探测本机已安装客户端、可归档源、自动推断的工作语言及现有仓库配置。 |

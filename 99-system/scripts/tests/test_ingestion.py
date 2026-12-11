@@ -3762,6 +3762,258 @@ class TestkkMemoMemoryHub(unittest.TestCase):
             self.assertIn("auto_check_updates", rtxt)
             self.assertIn("--disable-check", rtxt)
 
+    def test_30_opencode_and_windsurf_adapters_and_harvest(self) -> None:
+        """
+        Isolated regression test for v1.4.8 (100% inside tmp fake HOME — never touches real $HOME):
+          1. `--probe --home-dir` detects `windsurf` & `opencode` (`opencode` harvestable, `windsurf` not);
+          2. `install --clients opencode,windsurf --harvest-sources same` non-destructively merges
+             `opencode.json` (`mcp.kkmemo` local format preserving `providers` & `mcp.rea`),
+             `opencode/AGENTS.md`, `windsurf/memories/global_rules.md`, and `windsurf/mcp_config.json`;
+          3. Unwiring (`--clients claude`) cleanly removes `kkmemo` while preserving existing user rules/servers,
+             and repeating unwiring is a strict NO-OP (unchanged file mtime);
+          4. `harvest --sources opencode --all-time` archives main SQLite sessions (`user` + assistant `text`,
+             excluding `reasoning`/`tool` blocks and subagent `parent_id` children), scrubs secrets, and deduplicates;
+          5. Homepage READMEs mention `OpenCode` and `Windsurf`.
+        """
+        import sqlite3
+        import time
+
+        oss_root = Path(__file__).resolve().parents[3]
+        fake_home = self.tmp_dir / "fake_home_oc_ws"
+        vault = self.tmp_dir / "vault_oc_ws"
+        _init_v5_blank_repo(vault)
+        (vault / "kkmemo").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+
+        # Seed realistic OpenCode + Windsurf directories & existing user configs inside fake_home
+        oc_cfg_dir = fake_home / ".config" / "opencode"
+        oc_cfg_dir.mkdir(parents=True, exist_ok=True)
+        oc_json_p = oc_cfg_dir / "opencode.json"
+        oc_json_p.write_text(
+            json.dumps(
+                {
+                    "$schema": "https://opencode.ai/config.json",
+                    "providers": {"DemoProv": {"name": "DemoProv"}},
+                    "mcp": {
+                        "rea": {"type": "local", "command": ["npx", "-y", "rea-agents", "mcp"], "enabled": True}
+                    },
+                },
+                indent=2,
+            ) + "\n",
+            encoding="utf-8",
+        )
+        oc_agents_p = oc_cfg_dir / "AGENTS.md"
+        oc_agents_p.write_text("# My OpenCode Notes\nKeep my custom prompt.\n", encoding="utf-8")
+
+        ws_dir = fake_home / ".codeium" / "windsurf"
+        (ws_dir / "memories").mkdir(parents=True, exist_ok=True)
+        ws_rules_p = ws_dir / "memories" / "global_rules.md"
+        ws_rules_p.write_text("# My Windsurf Rules\nAlways write tests.\n", encoding="utf-8")
+        ws_mcp_p = ws_dir / "mcp_config.json"
+        ws_mcp_p.write_text(
+            json.dumps({"mcpServers": {"other-tool": {"command": "echo", "args": ["ok"]}}}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+        # Seed realistic OpenCode SQLite DB (`session_v2` + `session_message`)
+        oc_data_dir = fake_home / ".local" / "share" / "opencode"
+        oc_data_dir.mkdir(parents=True, exist_ok=True)
+        oc_db_p = oc_data_dir / "opencode.db"
+        conn = sqlite3.connect(str(oc_db_p))
+        conn.execute(
+            "CREATE TABLE session_v2 (id TEXT PRIMARY KEY, title TEXT, parent_id TEXT, time_created INTEGER, time_updated INTEGER)"
+        )
+        conn.execute(
+            "CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, data TEXT)"
+        )
+        now_ms = int(time.time() * 1000)
+        conn.execute(
+            "INSERT INTO session_v2 VALUES (?, ?, ?, ?, ?)",
+            ("ses_main_001", "Gateway Retry Tuning", None, now_ms - 60000, now_ms),
+        )
+        conn.execute(
+            "INSERT INTO session_v2 VALUES (?, ?, ?, ?, ?)",
+            ("ses_sub_002", "Subagent Helper", "ses_main_001", now_ms - 30000, now_ms),
+        )
+        fake_secret = "sk-proj-" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+        conn.execute(
+            "INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                "m1",
+                "ses_main_001",
+                "user",
+                1,
+                now_ms - 50000,
+                json.dumps({"text": f"Help tune retry timeout, test token {fake_secret}"}),
+            ),
+        )
+        conn.execute(
+            "INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                "m2",
+                "ses_main_001",
+                "assistant",
+                2,
+                now_ms - 40000,
+                json.dumps(
+                    {
+                        "content": [
+                            {"type": "reasoning", "text": "INTERNAL_REASONING_SHOULD_NOT_APPEAR"},
+                            {"type": "tool", "text": "TOOL_BLOB_SHOULD_NOT_APPEAR"},
+                            {"type": "text", "text": "Set retry_timeout to 15s with exponential backoff."},
+                        ]
+                    }
+                ),
+            ),
+        )
+        conn.execute(
+            "INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?)",
+            ("m3", "ses_sub_002", "user", 1, now_ms - 25000, json.dumps({"text": "Subagent task"})),
+        )
+        conn.execute(
+            "INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                "m4",
+                "ses_sub_002",
+                "assistant",
+                2,
+                now_ms - 20000,
+                json.dumps({"content": [{"type": "text", "text": "Subagent output"}]}),
+            ),
+        )
+        conn.commit()
+        conn.close()
+
+        # 1. Probe detects windsurf + opencode (only opencode harvestable)
+        out_probe = io.StringIO()
+        with contextlib.redirect_stdout(out_probe):
+            self.assertEqual(
+                kkai_cli.main(["--repo-root", str(vault), "install", "--probe", "--home-dir", str(fake_home)]),
+                0,
+            )
+        probe_data = json.loads(out_probe.getvalue())
+        self.assertEqual(probe_data["detected_clients"], ["windsurf", "opencode"])
+        self.assertEqual(probe_data["harvestable_clients"], ["opencode"])
+
+        # 2. Selective install wires ONLY opencode & windsurf non-destructively
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(
+                kkai_cli.main(
+                    [
+                        "--repo-root", str(vault),
+                        "install",
+                        "--home-dir", str(fake_home),
+                        "--name", "Tester",
+                        "--github", "tester/kkMemo",
+                        "--clients", "opencode,windsurf",
+                        "--harvest-sources", "same",
+                    ]
+                ),
+                0,
+            )
+
+        oc_cfg = json.loads(oc_json_p.read_text(encoding="utf-8"))
+        self.assertIn("DemoProv", oc_cfg["providers"])
+        self.assertIn("rea", oc_cfg["mcp"])
+        self.assertIn("kkmemo", oc_cfg["mcp"])
+        self.assertEqual(oc_cfg["mcp"]["kkmemo"]["type"], "local")
+        self.assertTrue(oc_cfg["mcp"]["kkmemo"]["enabled"])
+        self.assertEqual(oc_cfg["mcp"]["kkmemo"]["command"][-1], "mcp")
+        self.assertIn("Keep my custom prompt.", oc_agents_p.read_text(encoding="utf-8"))
+        self.assertIn("kkMemo Unified Memory — OpenCode Integration", oc_agents_p.read_text(encoding="utf-8"))
+
+        ws_cfg = json.loads(ws_mcp_p.read_text(encoding="utf-8"))
+        self.assertIn("other-tool", ws_cfg["mcpServers"])
+        self.assertIn("kkmemo", ws_cfg["mcpServers"])
+        self.assertIn("Always write tests.", ws_rules_p.read_text(encoding="utf-8"))
+        self.assertIn("kkMemo Unified Memory — Windsurf Cascade Rule", ws_rules_p.read_text(encoding="utf-8"))
+
+        st_obj = json.loads((vault / "99-system" / ".kkmemo_local_state.json").read_text(encoding="utf-8"))
+        self.assertEqual(st_obj.get("connected_clients"), ["opencode", "windsurf"])
+        self.assertEqual(st_obj.get("harvest_sources"), ["opencode"])
+        ent_txt = (vault / "01-state" / "entities.md").read_text(encoding="utf-8")
+        self.assertIn("::opencode", ent_txt)
+        self.assertIn("::windsurf", ent_txt)
+
+        # 3. Clean unwiring removes kkmemo cleanly while preserving existing user data; 2nd pass is a strict NO-OP
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(
+                kkai_cli.main(
+                    [
+                        "--repo-root", str(vault),
+                        "install",
+                        "--home-dir", str(fake_home),
+                        "--clients", "claude",
+                    ]
+                ),
+                0,
+            )
+        oc_cfg_after = json.loads(oc_json_p.read_text(encoding="utf-8"))
+        self.assertNotIn("kkmemo", oc_cfg_after["mcp"])
+        self.assertIn("rea", oc_cfg_after["mcp"])
+        self.assertIn("DemoProv", oc_cfg_after["providers"])
+        self.assertIn("Keep my custom prompt.", oc_agents_p.read_text(encoding="utf-8"))
+        self.assertNotIn("kkMemo Unified Memory", oc_agents_p.read_text(encoding="utf-8"))
+
+        ws_cfg_after = json.loads(ws_mcp_p.read_text(encoding="utf-8"))
+        self.assertNotIn("kkmemo", ws_cfg_after["mcpServers"])
+        self.assertIn("other-tool", ws_cfg_after["mcpServers"])
+        self.assertIn("Always write tests.", ws_rules_p.read_text(encoding="utf-8"))
+        self.assertNotIn("kkMemo Unified Memory", ws_rules_p.read_text(encoding="utf-8"))
+
+        oc_mtime_before = oc_json_p.stat().st_mtime_ns
+        ws_mtime_before = ws_mcp_p.stat().st_mtime_ns
+        kkai_cli._unwire_opencode_client(fake_home)
+        kkai_cli._unwire_windsurf_client(fake_home)
+        self.assertEqual(oc_json_p.stat().st_mtime_ns, oc_mtime_before)
+        self.assertEqual(ws_mcp_p.stat().st_mtime_ns, ws_mtime_before)
+
+        # 4. OpenCode SQLite harvest: archives main session, skips subagent/reasoning/tool, scrubs secret, deduplicates
+        out_h1 = io.StringIO()
+        with contextlib.redirect_stdout(out_h1):
+            self.assertEqual(
+                kkai_cli.main(
+                    [
+                        "--repo-root", str(vault),
+                        "harvest",
+                        "--sources", "opencode",
+                        "--all-time",
+                        "--home-dir", str(fake_home),
+                    ]
+                ),
+                0,
+            )
+        self.assertIn("1 session(s) archived", out_h1.getvalue())
+        ep_files = list((vault / "03-episodes" / "opencode").rglob("*.md"))
+        self.assertEqual(len(ep_files), 1)
+        ep_txt = ep_files[0].read_text(encoding="utf-8")
+        self.assertIn("Set retry_timeout to 15s", ep_txt)
+        self.assertNotIn("INTERNAL_REASONING_SHOULD_NOT_APPEAR", ep_txt)
+        self.assertNotIn("TOOL_BLOB_SHOULD_NOT_APPEAR", ep_txt)
+        self.assertNotIn(fake_secret, ep_txt)
+        self.assertIn("[REDACTED", ep_txt)
+
+        out_h2 = io.StringIO()
+        with contextlib.redirect_stdout(out_h2):
+            self.assertEqual(
+                kkai_cli.main(
+                    [
+                        "--repo-root", str(vault),
+                        "harvest",
+                        "--sources", "opencode",
+                        "--all-time",
+                        "--home-dir", str(fake_home),
+                    ]
+                ),
+                0,
+            )
+        self.assertIn("0 session(s) archived", out_h2.getvalue())
+
+        # 5. Homepage READMEs showcase OpenCode & Windsurf
+        for rname in ("README.md", "README.zh-CN.md"):
+            rtxt = (oss_root / rname).read_text(encoding="utf-8")
+            self.assertIn("OpenCode", rtxt)
+            self.assertIn("Windsurf", rtxt)
+
 
 if __name__ == "__main__":
     unittest.main()
