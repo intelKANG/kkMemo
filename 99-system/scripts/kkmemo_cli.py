@@ -57,7 +57,7 @@ _ensure_utf8_stdio()
 import redact  # noqa: E402
 
 SCHEMA_VERSION = "1.0"
-VERSION = "1.4.8"
+VERSION = "1.4.9"
 MAX_SUMMARY_LINES = 90
 MAX_KERNEL_LINES = MAX_SUMMARY_LINES
 MAX_LENS_LINES = 150
@@ -8652,8 +8652,8 @@ Please connect to my private unified memory vault `{repo_slug}` as an autonomous
 3. Persist the steward snippet alongside your native short-term memory (dual-track coexistence), register your entrypoint and active automations, and run `./kkmemo sync --push`.
 ```
 
-#### Scenario C: Connect Chat AI Apps — ChatGPT / Claude (Official GitHub Connector; Online-Notebook Fallback Only If GitHub Is Unsupported)
-1. **Path 1 (Official GitHub Connector — Recommended for ChatGPT & Claude)**: Authorize GitHub with `Only select repositories` -> **select ONLY `{repo_slug}`** (**ChatGPT note**: in-app auth only completes OAuth without installing the GitHub App—manually open **`https://github.com/apps/chatgpt-codex-connector`** to install it on `{repo_slug}`), then paste into ChatGPT `Settings -> Behavior` (`How ChatGPT responds` & `How Dot handles tasks`, formerly `Custom Instructions`) or Claude `Settings -> Profile` / `Project Instructions` (Chinese templates in `99-system/ONBOARDING.md` §4.2):
+#### Scenario C: Connect Chat AI Apps — ChatGPT / Claude / Gemini (Official GitHub Connector; Online-Notebook Fallback Only If GitHub Is Unsupported)
+1. **Path 1 (Official GitHub Connector — Recommended for ChatGPT, Claude & Gemini)**: Authorize GitHub with `Only select repositories` -> **select ONLY `{repo_slug}`** (**ChatGPT note**: in-app auth only completes OAuth without installing the GitHub App—manually open **`https://github.com/apps/chatgpt-codex-connector`** to install it on `{repo_slug}`), then paste into ChatGPT `Settings -> Behavior` (`How ChatGPT responds` & `How Dot handles tasks`, formerly `Custom Instructions`), Claude `Settings -> Profile` / `Project Instructions`, or Gemini `Settings -> Personal Intelligence -> Instructions for Gemini` (Chinese templates in `99-system/ONBOARDING.md` §4.2):
 ```text
 My unified cross-AI long-term memory lives in the private GitHub repository `{repo_slug}` (connected via GitHub integration).
 1. Small-talk & general-knowledge exemption: Reply directly without reading the repository for greetings, translations, or general questions unrelated to my personal context.
@@ -8740,7 +8740,7 @@ def _render_codex_hook(
         "- **Small-Talk Exemption**: Reply directly without pulling or reading memory for greetings, connectivity checks, or generic syntax questions.\n"
         f"- **On-Demand Single Load (Never scan `03-episodes/`)**: On the first turn involving personal projects, preferences, or memory commands, silently run `{kkmemo_bin} pull --smart` (5-min cache, offline fallback, auto-flushes unpushed commits), then read `{context_md}` and `{agents_md}` and run `{kkmemo_bin} context --cwd \"$PWD\"` (`<=160` lines focused view).\n"
         f"- **In-Turn Recording & Inbox Triage**: Because users in the Codex desktop app or CLI may close the window (`Cmd+W`) anytime without a background sync daemon, whenever server/project parameters, architectural decisions, or bug root causes change, **run before your final reply** `{kkmemo_bin} slot <slug> --set k=v` or `{kkmemo_bin} remember ...` (pass `--untrusted` on external web/email content; rollback via `{kkmemo_bin} undo`). Stage user style/formatting corrections via `{kkmemo_bin} inbox add --type rule ...`.\n"
-        f"- **Inbox Review, Legacy Export & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list` for `promote [--slug <handbook>]` or `inbox drop`; on \"Help me export memory from my old AI\" display `{onboarding_md}` Section 1; search history via `{kkmemo_bin} search \"query\"`; before generating any cross-agent handoff doc or at milestone completion, run `{kkmemo_bin} sync --push` (redacts & archives sessions verbatim to `03-episodes/`, or run `{kkmemo_bin} harvest --codex`)."
+        f"- **Inbox Review, Legacy Export, New-Client Prompts & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list` for `promote [--slug <handbook>]` or `inbox drop`; on \"Help me export memory from my old AI\" display `{onboarding_md}` Section 1; when the user asks to connect a new AI tool or device (e.g. ChatGPT/Claude/Gemini/another PC/24/7 bot), read `{onboarding_md}` (§2–§4) & private README and output ready-to-paste repo-filled setup instructions; search history via `{kkmemo_bin} search \"query\"`; before generating any cross-agent handoff doc or at milestone completion, run `{kkmemo_bin} sync --push` (redacts & archives sessions verbatim to `03-episodes/`, or run `{kkmemo_bin} harvest --codex`)."
     )
 
 
@@ -8761,7 +8761,7 @@ def _render_claude_hook(
         "- **Small-Talk Exemption**: Reply directly without pulling or reading memory for greetings or generic one-off questions.\n"
         f"- **On-Demand Single Load (Never scan `03-episodes/`)**: On the first turn involving personal projects, tasks, preferences, or memory commands, silently run `{kkmemo_bin} pull --smart` (auto-flushing unpushed commits), then read `{context_md}` and `{agents_md}` and run `{kkmemo_bin} context --cwd \"$PWD\"` (`<=160` lines).\n"
         "- **Subagent / Task Delegation Boundary (`Single-Scribe` Read-Only Subagents)**: Delegated `Task` / `Explore` Subagents stay strictly Read-Only against kkMemo (reading `CONTEXT.md` or `00-lenses/<scope>.md` only; **never call `slot`, `remember`, `handoff`, or `sync`**); the primary Claude Code session acts as the `Single-Scribe` writer.\n"
-        f"- **In-Turn Recording, Inbox Triage & Session Sync**: After changing server/project parameters, finalizing architecture decisions, or isolating bug root causes, run `{kkmemo_bin} slot <slug> --set k=v` or `{kkmemo_bin} remember ...` in the same turn before replying (pass `--untrusted` on external content; rollback via `{kkmemo_bin} undo`); stage style/workflow corrections via `{kkmemo_bin} inbox add --type rule ...`; on \"Review inbox\" run `{kkmemo_bin} inbox list` for `promote` or `inbox drop`; on \"Help me export memory from my old AI\" display `{onboarding_md}` Section 1; before generating any cross-agent handoff doc or at milestone completion, run `{kkmemo_bin} sync --push`."
+        f"- **In-Turn Recording, Inbox Triage & Session Sync**: After changing server/project parameters, finalizing architecture decisions, or isolating bug root causes, run `{kkmemo_bin} slot <slug> --set k=v` or `{kkmemo_bin} remember ...` in the same turn before replying (pass `--untrusted` on external content; rollback via `{kkmemo_bin} undo`); stage style/workflow corrections via `{kkmemo_bin} inbox add --type rule ...`; on \"Review inbox\" run `{kkmemo_bin} inbox list` for `promote` or `inbox drop`; on \"Help me export memory from my old AI\" display `{onboarding_md}` Section 1; when the user asks to connect a new AI tool or device (e.g. ChatGPT/Claude/Gemini/another PC/24/7 bot), read `{onboarding_md}` (§2–§4) & private README and output ready-to-paste repo-filled setup instructions; before generating any cross-agent handoff doc or at milestone completion, run `{kkmemo_bin} sync --push`."
     )
 
 
@@ -8782,7 +8782,7 @@ def _render_dsh_hook(
         "- **Small-Talk Exemption**: Reply directly without pulling or reading memory for greetings, connectivity checks, or general knowledge.\n"
         f"- **On-Demand Single Load (Never scan `03-episodes/`)**: On the first turn involving personal context, run `{kkmemo_bin} pull --smart`, then read `{context_md}`, `{agents_md}`, and matching `00-lenses/<scope>.md` (or run `{kkmemo_bin} context --cwd \"$PWD\"`).\n"
         f"- **Multi-Bot Group `Single-Scribe` Rule**: In multi-bot rooms, Advisor / Debater Bots stay strictly read-only (`CONTEXT.md` and `00-lenses/<scope>.md`); only the Room Lead / Summarizer writes via `{kkmemo_bin} slot` / `{kkmemo_bin} remember` after confirmation (pass `--untrusted` on external inputs; stage corrections via `{kkmemo_bin} inbox add`).\n"
-        f"- **Triage, Search & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1; search via `{kkmemo_bin} search \"query\"`; before generating any cross-agent handoff doc or at milestone completion, run `{kkmemo_bin} sync --push` (or `{kkmemo_bin} harvest --dsh`)."
+        f"- **Triage, Search, New-Client Prompts & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1; when the user asks to connect a new AI tool or device (e.g. ChatGPT/Claude/Gemini/another PC/24/7 bot), read `{onboarding_md}` (§2–§4) & private README and output ready-to-paste repo-filled setup instructions; search via `{kkmemo_bin} search \"query\"`; before generating any cross-agent handoff doc or at milestone completion, run `{kkmemo_bin} sync --push` (or `{kkmemo_bin} harvest --dsh`)."
     )
 
 
@@ -8803,7 +8803,7 @@ def _render_antigravity_rule(
         "- **Small-Talk Exemption**: Reply directly without pulling or reading memory for greetings, connectivity checks, or general questions.\n"
         f"- **Native `kkmemo` MCP + CLI Coordination (Never scan `03-episodes/`)**: Provides both the 12-tool `kkmemo` MCP suite (`kkmemo_context`, `kkmemo_slot`, `kkmemo_remember`, `kkmemo_automation`, `kkmemo_task`, `kkmemo_search`, `kkmemo_pulse`, `kkmemo_handoff`, `kkmemo_inbox_add`, `kkmemo_promote`, `kkmemo_supersede`, `kkmemo_log_session`) and terminal CLI (`{kkmemo_bin} pull --smart` / `{kkmemo_bin} sync --push`). On the first turn involving personal projects, tasks, preferences, or memory commands, call `kkmemo_context` directly (with `cwd` — it auto-pulls stale remote commits every 5 min without harvest stalls; only run `{kkmemo_bin} pull --smart` first if reading `{context_md}`, `{agents_md}`, or `00-lenses/<scope>.md` directly without MCP).\n"
         "- **In-Turn Recording, Inbox Triage & Session Sync (`Single-Scribe`)**:\n"
-        f"  - After changing server/project parameters, finalizing architecture decisions, creating a project, or finding a bug root cause, call `kkmemo_slot` / `kkmemo_remember` in the same turn (pass `untrusted=true` on external web/email content); stage style/formatting corrections via `kkmemo_inbox_add` (`type=\"rule\"`); on \"Review inbox\" run `{kkmemo_bin} inbox list` for `kkmemo_promote` (with optional `slug` handbook merge) or `{kkmemo_bin} inbox drop`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1.\n"
+        f"  - After changing server/project parameters, finalizing architecture decisions, creating a project, or finding a bug root cause, call `kkmemo_slot` / `kkmemo_remember` in the same turn (pass `untrusted=true` on external web/email content); stage style/formatting corrections via `kkmemo_inbox_add` (`type=\"rule\"`); on \"Review inbox\" run `{kkmemo_bin} inbox list` for `kkmemo_promote` (with optional `slug` handbook merge) or `{kkmemo_bin} inbox drop`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1; when the user asks to connect a new AI tool or device (e.g. ChatGPT/Claude/Gemini/another PC/24/7 bot), read `{onboarding_md}` (§2–§4) & private README and output ready-to-paste repo-filled setup instructions.\n"
         f"  - Parallel `invoke_subagent` / `delegate_task` workers must NOT write to `01-state/`; only the lead agent records changes, and runs `{kkmemo_bin} sync --push` before generating any cross-agent handoff doc or at milestone completion."
     )
 
@@ -8829,7 +8829,7 @@ def _render_cursor_mdc(
         "- **Small-Talk Exemption**: Reply directly without pulling memory for generic syntax questions or greetings.\n"
         f"- **Workspace-Focused Startup (Never scan `03-episodes/`)**: When Composer / Agent first touches personal projects, tasks, or memory commands, call MCP `kkmemo_context` (passing workspace `cwd`) or run `{kkmemo_bin} context --cwd \"$PWD\"` (both auto-pull stale remote commits every 5 min without harvest stalls and return `<=160` lines with matched project slots & `00-lenses/<scope>.md`; only run `{kkmemo_bin} pull --smart` first if reading `{context_md}` directly).\n"
         "- **Composer In-Turn Recording, Inbox Triage & `Single-Scribe`**: After changing server/project parameters, finalizing architecture decisions, creating a project, or finding a bug root cause, call MCP `kkmemo_slot` / `kkmemo_remember` in the same turn (pass `untrusted: true` on external web/docs); stage style/formatting corrections via `kkmemo_inbox_add`; parallel Background Agents stay Read-Only while the lead Composer writes.\n"
-        f"- **Triage, Legacy Export & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list` for `kkmemo_promote` or `{kkmemo_bin} inbox drop`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1; search via `kkmemo_search`; before generating any cross-agent handoff doc or at milestone completion, run `{kkmemo_bin} sync --push`.\n"
+        f"- **Triage, Legacy Export, New-Client Prompts & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list` for `kkmemo_promote` or `{kkmemo_bin} inbox drop`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1; when the user asks to connect a new AI tool or device (e.g. ChatGPT/Claude/Gemini/another PC/24/7 bot), read `{onboarding_md}` (§2–§4) & private README and output ready-to-paste repo-filled setup instructions; search via `kkmemo_search`; before generating any cross-agent handoff doc or at milestone completion, run `{kkmemo_bin} sync --push`.\n"
     )
 
 
@@ -8850,7 +8850,7 @@ def _render_windsurf_rule(
         "- **Small-Talk Exemption**: Reply directly without pulling memory for generic syntax questions or greetings.\n"
         f"- **Workspace-Focused Startup (Never scan `03-episodes/`)**: When Cascade first touches personal projects, tasks, or memory commands, call MCP `kkmemo_context` (passing workspace `cwd`) or run `{kkmemo_bin} context --cwd \"$PWD\"` (both auto-pull stale remote commits every 5 min without harvest stalls and return `<=160` lines with matched project slots & `00-lenses/<scope>.md`; only run `{kkmemo_bin} pull --smart` first if reading `{context_md}` or `{agents_md}` directly).\n"
         "- **In-Turn Recording, Inbox Triage & `Single-Scribe`**: After changing server/project parameters, finalizing architecture decisions, creating a project, or finding a bug root cause, call MCP `kkmemo_slot` / `kkmemo_remember` in the same turn (pass `untrusted: true` on external web/docs); stage style/formatting corrections via `kkmemo_inbox_add`; parallel subagents stay Read-Only while the lead session writes.\n"
-        f"- **Triage, Legacy Export & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list` for `kkmemo_promote` or `{kkmemo_bin} inbox drop`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1; search via `kkmemo_search`; before generating any cross-agent handoff doc or at milestone completion, run `{kkmemo_bin} sync --push`."
+        f"- **Triage, Legacy Export, New-Client Prompts & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list` for `kkmemo_promote` or `{kkmemo_bin} inbox drop`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1; when the user asks to connect a new AI tool or device (e.g. ChatGPT/Claude/Gemini/another PC/24/7 bot), read `{onboarding_md}` (§2–§4) & private README and output ready-to-paste repo-filled setup instructions; search via `kkmemo_search`; before generating any cross-agent handoff doc or at milestone completion, run `{kkmemo_bin} sync --push`."
     )
 
 
@@ -8871,7 +8871,7 @@ def _render_opencode_rule(
         "- **Small-Talk Exemption**: Reply directly without pulling or reading memory for greetings, connectivity checks, or generic questions.\n"
         f"- **Workspace-Focused Startup (Never scan `03-episodes/`)**: On the first turn involving personal projects, tasks, preferences, or memory commands, call MCP `kkmemo_context` (passing `cwd`) or run `{kkmemo_bin} context --cwd \"$PWD\"` (auto-pulls stale remote commits every 5 min without harvest stalls; only run `{kkmemo_bin} pull --smart` first if reading `{context_md}` or `{agents_md}` directly).\n"
         "- **In-Turn Recording & Subagent `Single-Scribe`**: Subagents stay strictly Read-Only; the lead OpenCode session records parameter/decision changes in-turn via `kkmemo_slot` / `kkmemo_remember` (pass `untrusted: true` on external inputs) and stages style/workflow corrections via `kkmemo_inbox_add`.\n"
-        f"- **Triage, Legacy Export & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list` for `kkmemo_promote` or `{kkmemo_bin} inbox drop`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1; search via `kkmemo_search`; before generating any cross-agent handoff doc or at milestone completion, run `{kkmemo_bin} sync --push` (or `{kkmemo_bin} harvest --opencode`)."
+        f"- **Triage, Legacy Export, New-Client Prompts & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list` for `kkmemo_promote` or `{kkmemo_bin} inbox drop`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1; when the user asks to connect a new AI tool or device (e.g. ChatGPT/Claude/Gemini/another PC/24/7 bot), read `{onboarding_md}` (§2–§4) & private README and output ready-to-paste repo-filled setup instructions; search via `kkmemo_search`; before generating any cross-agent handoff doc or at milestone completion, run `{kkmemo_bin} sync --push` (or `{kkmemo_bin} harvest --opencode`)."
     )
 
 
@@ -10031,15 +10031,18 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
         else ""
     )
     print("------------------------------------------------------------")
-    print("[AI Assistant Relay Guide — summarize these 3 points concisely in the user's conversation language]:")
+    print("[AI Assistant Relay Guide — present these 4 points concisely in the user's conversation language]:")
     print(f"  1. Ready: Private memory vault deployed at {actual_root}{repo_url_hint} (Preferred Language: {preferred_lang}) and connected to Desktop AI & coding tools ({detected_summary}).")
-    print("  2. First-Time Memory Import (imported transcripts stay intact in their original language — pick any that apply):")
+    print("  2. Send Ready-to-Copy Setup Prompts Directly in Chat (with the user's repo pre-filled — do NOT just point to file paths):")
+    print("     - Chat AI Apps (ChatGPT / Claude / Gemini): paste the GitHub Connector snippet from 99-system/ONBOARDING.md §4.2 (with exact settings paths: ChatGPT Settings -> Behavior + manual https://github.com/apps/chatgpt-codex-connector install; Claude Project Instructions; Gemini Settings -> Personal Intelligence -> Instructions for Gemini; plus §4.3 online-notebook fallback only if GitHub is unsupported);")
+    print("     - Another PC / Desktop AI & 24/7 Bots (OpenClaw / Muse): paste the concise Scenario A / B prompt from the private README.md.")
+    print("  3. First-Time Memory Import (imported transcripts stay intact in their original language — pick any that apply):")
     print("     - 1) Desktop AI chats: run ./kkmemo harvest --all-local --since-days 365 (or --sources <csv> --all-time) to auto-import past sessions;")
-    print('     - 2) Previous Chat AI memory (ChatGPT / Claude): say "Help me export memory from my old AI" to get the copy-paste extraction prompt;')
+    print('     - 2) Previous Chat AI memory (ChatGPT / Claude / Gemini): say "Help me export memory from my old AI" to get the copy-paste extraction prompt;')
     print("     - 3) Official ChatGPT archive: run ./kkmemo harvest --chatgpt <export.zip> to import your full history.")
-    print("  3. Everyday Natural Usage & Chat AI App Bridges (intent examples, NOT fixed commands — speak naturally in your own words):")
+    print("  4. Everyday Natural Usage & On-Demand New-Client Prompts (intent examples, NOT fixed commands):")
     print("     - Work normally; confirmed decisions and parameter changes are saved automatically in-turn;")
-    print('     - Ask naturally whenever needed — e.g., "Remember this: ...", "Read my memory and pick up where we left off", "Search past memory about ...", or "Review inbox" (to connect Chat AI apps via GitHub Connector or an online-notebook fallback if GitHub is unsupported, or set up 24/7 bots, see README.md or 99-system/ONBOARDING.md).')
+    print('     - Ask naturally anytime — e.g., "Remember this: ...", "Read my memory and pick up where we left off", "Search past memory about ...", "Review inbox", or "Give me the memory setup prompt for Gemini / ChatGPT / a new PC / Muse" (any connected AI reads 99-system/ONBOARDING.md & private README to output ready-to-paste instructions).')
     print("============================================================")
     return 0
 

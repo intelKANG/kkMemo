@@ -3427,7 +3427,33 @@ class TestkkMemoMemoryHub(unittest.TestCase):
         self.assertIn(connector_url, priv_readme)
         self.assertIn("How ChatGPT responds", priv_readme)
         self.assertIn("How Dot handles tasks", priv_readme)
+        self.assertIn("Instructions for Gemini", priv_readme)
         self.assertNotIn("restricted on personal ChatGPT plans", priv_readme)
+
+        # Verify Gemini path, direct prompt delivery in INSTALL.md Phase 4, and on-demand lookup in client hooks
+        inst_txt = (oss_root / "99-system/INSTALL.md").read_text(encoding="utf-8")
+        self.assertIn("Instructions for Gemini", inst_txt)
+        self.assertIn("Send Ready-to-Copy Setup Prompts Directly in Chat", inst_txt)
+        self.assertIn("Instructions for Gemini", onb_txt)
+        self.assertIn("给 Gemini 的指令", onb_txt)
+        self.assertIn("Instructions for Gemini", (oss_root / "README.md").read_text(encoding="utf-8"))
+        self.assertIn("给 Gemini 的指令", (oss_root / "README.zh-CN.md").read_text(encoding="utf-8"))
+
+        dummy_bin = Path("/tmp/kkmemo/kkmemo")
+        dummy_ctx = Path("/tmp/kkmemo/CONTEXT.md")
+        dummy_ag = Path("/tmp/kkmemo/AGENTS.md")
+        for fn in (
+            kkai_cli._render_codex_hook,
+            kkai_cli._render_claude_hook,
+            kkai_cli._render_dsh_hook,
+            kkai_cli._render_antigravity_rule,
+            kkai_cli._render_cursor_mdc,
+            kkai_cli._render_windsurf_rule,
+            kkai_cli._render_opencode_rule,
+        ):
+            hook_txt = fn(dummy_bin, dummy_ctx, dummy_ag)
+            self.assertIn("connect a new AI tool or device", hook_txt)
+            self.assertIn("ONBOARDING.md", hook_txt)
 
     def test_28_context_auto_fast_smart_pull_and_noop_skip(self) -> None:
         """

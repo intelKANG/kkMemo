@@ -104,10 +104,10 @@ Built strictly on the Python 3 standard library, exposing **12 tools** to any MC
 }
 ```
 
-### 4.2 Path 1 (Recommended): Official GitHub Connector for Chat AI Apps (`ChatGPT` / `Claude`)
-1. **Repository-Scoped Access & ChatGPT GitHub App Installation**: Enable the official GitHub Connector in `ChatGPT` or `Claude` with **`Only select repositories` -> select ONLY your private `kkMemo` repo**.
+### 4.2 Path 1 (Recommended): Official GitHub Connector for Chat AI Apps (`ChatGPT` / `Claude` / `Gemini`)
+1. **Repository-Scoped Access & ChatGPT GitHub App Installation**: Enable the official GitHub Connector in `ChatGPT`, `Claude`, or `Gemini` with **`Only select repositories` -> select ONLY your private `kkMemo` repo**.
    - **Important for `ChatGPT`**: Authorizing GitHub inside ChatGPT only completes OAuth and does **not** automatically install the GitHub App on your GitHub account (leaving private repository reads empty). Manually open **`https://github.com/apps/chatgpt-codex-connector`**, click **Install / Configure**, and select **`Only select repositories` -> ONLY your private `kkMemo` repository**.
-2. **Behavior / `Custom Instructions` Template** (in `ChatGPT`, open **`Settings -> Behavior`** and paste into **`How ChatGPT responds`** and **`How Dot handles tasks`** — formerly `Settings -> Personalization -> Custom Instructions`; in `Claude`, paste into `Settings -> Profile` / `Project Instructions`):
+2. **Behavior / `Custom Instructions` Template** (in `ChatGPT`, open **`Settings -> Behavior`** and paste into **`How ChatGPT responds`** and **`How Dot handles tasks`** — formerly `Settings -> Personalization -> Custom Instructions`; in `Claude`, paste into `Settings -> Profile` / `Project Instructions`; in `Gemini`, paste into **`Settings -> Personal Intelligence -> Instructions for Gemini`**):
 ```text
 My unified cross-AI long-term memory lives in the private GitHub repository `<owner>/<repo>` (connected via GitHub integration).
 1. Small-talk & general-knowledge exemption: Reply directly without reading the repository for greetings, translations, or general questions unrelated to my personal context.
@@ -119,7 +119,7 @@ My unified cross-AI long-term memory lives in the private GitHub repository `<ow
 
 <details><summary>中文版行为设置指令（中文版 Custom Instructions，点击展开复制）</summary>
 
-> **ChatGPT 必看**：在 ChatGPT 内点授权 GitHub 只完成 OAuth，**不会自动在 GitHub 安装应用**（会导致读私仓为空）；请手动打开 `https://github.com/apps/chatgpt-codex-connector` 安装并仅勾选你的私有记忆仓。新版指令入口已移至 **`设置 -> 行为 -> ChatGPT 的回复方式` / `Dot 如何处理任务`**（原“设置 -> 个性化 -> 自定义指令”）。
+> **ChatGPT / Gemini 路径提示**：在 ChatGPT 内点授权 GitHub 只完成 OAuth，**不会自动在 GitHub 安装应用**（会导致读私仓为空）；请手动打开 `https://github.com/apps/chatgpt-codex-connector` 安装并仅勾选你的私有记忆仓，新版指令入口为 **`设置 -> 行为 -> ChatGPT 的回复方式` / `Dot 如何处理任务`**。在 **Gemini** 中，指令入口为 **`设置 -> 个性化智能服务 -> 给 Gemini 的指令`**。
 
 ```text
 我的跨 AI 统一长期记忆库位于 GitHub 私有仓库 `<owner>/<repo>`（你已连接 GitHub 插件）。
@@ -186,7 +186,7 @@ Style, formatting, or workflow corrections captured during daily work land in `0
 ./kkmemo install --clients claude,cursor --harvest-sources same
 
 # Manually harvest selected local sources across recent days or all history (--all-time), verbatim in original language:
-./kkmemo harvest [--sources <claude,codex,antigravity,t3,dsh|all|none>] [--all-time | --since-days 365] [--all-local] [--dry-run]
+./kkmemo harvest [--sources <claude,codex,opencode,antigravity,t3,dsh|all|none>] [--all-time | --since-days 365] [--all-local] [--dry-run]
 
 # Import official OpenAI ChatGPT export (.zip or conversations.json, verbatim in original language & deduplicated by session_id):
 ./kkmemo harvest --chatgpt /path/to/chatgpt-export.zip

@@ -1,6 +1,6 @@
 # kkMemo — 跨 AI 统一记忆中枢
 
-[![Release](https://img.shields.io/badge/release-v1.4.8-blue)](https://github.com/intelKANG/kkMemo/releases) ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-4A5568) ![Python](https://img.shields.io/badge/python-3.9%2B%20%7C%20zero--deps-3776AB) ![MCP](https://img.shields.io/badge/MCP-12%20native%20tools-00A67E) ![i18n](https://img.shields.io/badge/i18n-EN%20%7C%20%E4%B8%AD%E6%96%87%20%7C%20JA%20%7C%20KO%20%7C%20Any-6F42C1) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
+[![Release](https://img.shields.io/badge/release-v1.4.9-blue)](https://github.com/intelKANG/kkMemo/releases) ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-4A5568) ![Python](https://img.shields.io/badge/python-3.9%2B%20%7C%20zero--deps-3776AB) ![MCP](https://img.shields.io/badge/MCP-12%20native%20tools-00A67E) ![i18n](https://img.shields.io/badge/i18n-EN%20%7C%20%E4%B8%AD%E6%96%87%20%7C%20JA%20%7C%20KO%20%7C%20Any-6F42C1) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
 
 [English](./README.md) | **简体中文**
 
@@ -85,11 +85,13 @@
 
 ### 2.3 第三步：按需接入对话型 AI 与其他设备
 
+> **建仓完成自动送达，以后也能随时问 AI 要**：第一步完成后，桌面端 AI 会**直接在聊天里发给你填好仓库名的全套接入指令**（同时备份在你的私有仓 `README.md` 与 `99-system/ONBOARDING.md`）。以后任何时候想接新工具或新电脑，不用翻文档，直接对任一已接入的 AI 说一句*「给我接入 Gemini / ChatGPT / 新电脑的记忆指令」*即可自动生成。
+
 1. **接入对话型 AI（`ChatGPT` / `Claude` / `Gemini`）**：
    - **连接仓库**：开启官方 GitHub 连接器并仅授权你的私有记忆仓（`ChatGPT` 授权后还需打开 `https://github.com/apps/chatgpt-codex-connector` 手动安装到该仓库）。
-   - **粘贴指令**：复制第一步建仓后生成的接入指令（存于私有仓 `README.md` 与 [`99-system/ONBOARDING.md`](./99-system/ONBOARDING.md) §4.2），填进 ChatGPT「设置 -> 行为」（`ChatGPT 的回复方式` / `Dot 如何处理任务`）、Claude `Project Instructions` 或 Gemini「设置 -> 个性化智能服务 -> 给 Gemini 的指令」。
+   - **粘贴指令**：把第一步收到的现成指令直接贴进 ChatGPT「设置 -> 行为」（`ChatGPT 的回复方式` / `Dot 如何处理任务`）、Claude `Project Instructions` 或 Gemini「设置 -> 个性化智能服务 -> 给 Gemini 的指令」。
    - **不支持 GitHub 时**：改用在线笔记（如 Notion）中转，详见 [`99-system/ONBOARDING.md`](./99-system/ONBOARDING.md) §4.3。
-2. **接入新电脑或常驻助手**：在新电脑发送 `2.1` 引导词即可挂载同一私有仓，并独立勾选接入软件。
+2. **接入新电脑或常驻助手**：直接把第一步收到的新电脑/常驻助手接入指令发给另一台电脑或 `OpenClaw`/`Muse`（或发送 `2.1` 引导词），即可挂载同一私有仓并独立勾选软件。
 
 ### 2.4 第四步：日常自然对话使用
 
@@ -100,6 +102,7 @@
 - **归并手册**：*「把收件箱里的排版草稿合并成写作手册」*
 - **检索过往经验**：*「查查上个月证书续期报错怎么修的」*
 - **休假免打扰**：*「这周休假到下周一，暂停待办提醒」*
+- **随时接入新 AI 或新设备**：*「给我 Gemini / ChatGPT / 新电脑的记忆接入指令」*
 - **升级引擎或关闭提醒**：*「升级 kkMemo」*（无损同步上游新版）或*「关闭 kkMemo 更新提醒」*
 
 ## 3. 核心特点与方案对比

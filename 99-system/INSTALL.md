@@ -137,14 +137,19 @@ If requested:
 
 ---
 
-## Phase 4 — Completion Summary & Connecting Chat AI Apps
+## Phase 4 — Completion Summary & Ready-to-Copy Setup Prompts
 
-**Speaking in the user's conversation language**, present a concise summary (no raw CLI flag dumps) and **always include both options for connecting Chat AI apps**:
+**Speaking in the user's conversation language**, present a concise summary (no raw CLI flag dumps) and **directly paste the ready-to-copy, repo-filled setup prompts in chat** (do NOT merely point the user to a file path—fill in `<GH_LOGIN>/kkMemo` so they can copy-paste right away):
 
 1. **Private Vault, Language & Connected Desktop Tools**:
    - Share `https://github.com/<GH_LOGIN>/kkMemo`, local path, active working language, connected tools on this machine (confirming unselected tools were untouched), and archived session count.
-2. **Everyday Natural Conversation (Intent, Not Fixed Commands)**:
-   - Confirmed decisions and config updates are saved automatically during normal work; phrases like *"Read my memory and pick up where we left off"*, *"Remember this: ..."*, *"Search past memory about ..."*, or *"Review inbox"* are natural examples rather than rigid commands.
-3. **Connecting Chat AI Apps (`ChatGPT`, `Claude`, etc. — Always Include Both Options)**:
-   - **Recommended (Official GitHub Connector for `ChatGPT` & `Claude`)**: Enable the GitHub Connector (`Only select repositories` -> **select ONLY `<GH_LOGIN>/kkMemo`**). **Critical for `ChatGPT`**: authorizing inside ChatGPT only completes OAuth without installing the GitHub App—explicitly tell the user to manually open **`https://github.com/apps/chatgpt-codex-connector`** to install it on `<GH_LOGIN>/kkMemo`, then paste the snippet from [`99-system/ONBOARDING.md`](./ONBOARDING.md) §4.2 into ChatGPT `Settings -> Behavior` (`How ChatGPT responds` / `How Dot handles tasks`, formerly `Personalization -> Custom Instructions`) or Claude `Settings -> Profile` / `Project Instructions`.
-   - **Generic Fallback (Only When an AI App Lacks GitHub Support)**: Only if the user's Chat AI app has no GitHub integration at all but supports connecting a cloud notes app (e.g. Notion), share the **two-way online notebook bridge** pattern (`kkMemo Exchange` with `kkMemo Advisor Summary` & `kkMemo Inbox`; full setup in [`99-system/ONBOARDING.md`](./ONBOARDING.md) §4.3 and [`docs/04-web-and-agents.md`](../docs/04-web-and-agents.md)).
+2. **Send Ready-to-Copy Setup Prompts Directly in Chat (with `<GH_LOGIN>/kkMemo` Pre-Filled)**:
+   - **Chat AI Apps (`ChatGPT` / `Claude` / `Gemini`)**: Directly output the copy-pasteable GitHub Connector instruction block from [`99-system/ONBOARDING.md`](./ONBOARDING.md) §4.2 (in the user's language, with `<GH_LOGIN>/kkMemo` already filled in) plus exact settings paths:
+     - **`ChatGPT`**: Authorize GitHub (`Only select repositories` -> ONLY `<GH_LOGIN>/kkMemo`), **manually open `https://github.com/apps/chatgpt-codex-connector` to install the GitHub App** on `<GH_LOGIN>/kkMemo`, then paste into `Settings -> Behavior` (`How ChatGPT responds` / `How Dot handles tasks`, localized UI labels in `ONBOARDING.md` §4.2).
+     - **`Claude`**: Enable GitHub Connector on `<GH_LOGIN>/kkMemo`, then paste into `Settings -> Profile` / `Project Instructions`.
+     - **`Gemini`**: Paste into `Settings -> Personal Intelligence -> Instructions for Gemini` (localized UI labels in `ONBOARDING.md` §4.2).
+     - **No GitHub support?** Mention briefly that apps without GitHub integration can use an online-notebook bridge (e.g. Notion; full prompt in [`99-system/ONBOARDING.md`](./ONBOARDING.md) §4.3 and [`docs/04-web-and-agents.md`](../docs/04-web-and-agents.md)).
+   - **Another PC / Desktop AI & 24/7 Bots (`OpenClaw` / `Muse`)**: Directly output the concise ready-to-copy prompt from the private `README.md` Scenario A / B (with `<GH_LOGIN>/kkMemo` already filled in).
+3. **Everyday Natural Conversation & On-Demand Prompt Lookup Anytime**:
+   - Confirmed decisions and config updates are saved automatically during normal work; natural examples include *"Read my memory and pick up where we left off"*, *"Remember this: ..."*, *"Search past memory about ..."*, and *"Review inbox"*.
+   - **Tell the user explicitly**: All setup prompts above are saved in their private `README.md` and `99-system/ONBOARDING.md`. **Whenever they want to connect a new AI tool, computer, or 24/7 bot in the future, they don't need to dig through docs—just ask any connected AI** (e.g., *"Give me the memory setup prompt for Gemini / ChatGPT / a new PC / Muse"*).

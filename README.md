@@ -1,6 +1,6 @@
 # kkMemo — Unified Cross-AI Memory Hub
 
-[![Release](https://img.shields.io/badge/release-v1.4.8-blue)](https://github.com/intelKANG/kkMemo/releases) ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-4A5568) ![Python](https://img.shields.io/badge/python-3.9%2B%20%7C%20zero--deps-3776AB) ![MCP](https://img.shields.io/badge/MCP-12%20native%20tools-00A67E) ![i18n](https://img.shields.io/badge/i18n-EN%20%7C%20%E4%B8%AD%E6%96%87%20%7C%20JA%20%7C%20KO%20%7C%20Any-6F42C1) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
+[![Release](https://img.shields.io/badge/release-v1.4.9-blue)](https://github.com/intelKANG/kkMemo/releases) ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-4A5568) ![Python](https://img.shields.io/badge/python-3.9%2B%20%7C%20zero--deps-3776AB) ![MCP](https://img.shields.io/badge/MCP-12%20native%20tools-00A67E) ![i18n](https://img.shields.io/badge/i18n-EN%20%7C%20%E4%B8%AD%E6%96%87%20%7C%20JA%20%7C%20KO%20%7C%20Any-6F42C1) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
 
 **English** | [简体中文](./README.zh-CN.md)
 
@@ -84,11 +84,13 @@ Your Desktop AI checks your environment and confirms three quick choices:
 
 ### 2.3 Step 3: Connect Chat AI Apps & Extra Devices
 
+> **Sent right after setup—and retrievable anytime in chat**: As soon as Step 1 finishes, your Desktop AI **sends all ready-to-paste setup prompts directly in chat** with your private repo pre-filled (also saved in your private `README.md` & `99-system/ONBOARDING.md`). Later on, whenever you want to add a new AI tool or device, just ask any connected AI *"Give me the memory setup prompt for Gemini / ChatGPT / a new PC"*—no need to hunt through docs.
+
 1. **Connect Chat AI apps (`ChatGPT` / `Claude` / `Gemini`)**:
    - **Link repo**: Enable the official GitHub connector for your private memory repo only (for `ChatGPT`, also open `https://github.com/apps/chatgpt-codex-connector` to install the GitHub App on that repo).
-   - **Paste instructions**: Copy the ready-made snippet generated in Step 1 (saved in your private `README.md` and [`99-system/ONBOARDING.md`](./99-system/ONBOARDING.md) §4.2) into ChatGPT `Settings -> Behavior` (`How ChatGPT responds` / `How Dot handles tasks`), Claude `Project Instructions`, or Gemini `Settings -> Personal Intelligence -> Instructions for Gemini`.
+   - **Paste instructions**: Paste the ready-made snippet sent after Step 1 into ChatGPT `Settings -> Behavior` (`How ChatGPT responds` / `How Dot handles tasks`), Claude `Project Instructions`, or Gemini `Settings -> Personal Intelligence -> Instructions for Gemini`.
    - **No GitHub support?** Use an online-notebook bridge (e.g. Notion) instead—see [`99-system/ONBOARDING.md`](./99-system/ONBOARDING.md) §4.3.
-2. **Add computers or 24/7 bots**: Send the `2.1` link/prompt on another PC to mount the same private repo with its own client selection.
+2. **Add computers or 24/7 bots**: Paste the new-PC / bot prompt sent after Step 1 (or the `2.1` prompt) on another computer or `OpenClaw`/`Muse` to mount the same private repo with its own client selection.
 
 ### 2.4 Step 4: Everyday Natural Conversation
 
@@ -99,6 +101,7 @@ Only selected tools participate, saving decisions automatically, staging style c
 - **Fold drafts into guides**: *"Merge my recent inbox style notes into a writing guide."*
 - **Search history**: *"How did we fix the SSL renewal bug last month?"*
 - **Pause reminders**: *"I'm away until Monday—pause task reminders."*
+- **Connect a new AI or device**: *"Give me the memory setup prompt for Gemini / ChatGPT / a new PC."*
 - **Upgrade or mute checks**: *"Upgrade kkMemo"* (remote data-safe upgrade) or *"Disable kkMemo update checks."*
 
 ## 3. Key Features & Comparison
