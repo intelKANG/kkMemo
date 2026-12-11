@@ -42,7 +42,7 @@ Context discussed in Chat AI apps (mobile, web & desktop chat apps) gets lost wh
 - **Subagent Guard & Field-Level Merge** — Keeps parallel subagents read-only so only the main session writes, and merges multi-PC offline edits field by field.
 - **Silent Git Commit Tracking** — Optional lightweight repo hook records project commit progress in the background whenever you run `git commit`.
 - **Chat AI Connectors & Polite 24/7 Bots** — Connects Chat AI directly via official GitHub connectors (with an online-notebook fallback for apps without GitHub); `OpenClaw`/`Muse` keep native personas with a 2-reminder cap.
-- **Safe Upgrades, Cross-Language Search & Undo** — Upgrades never touch personal data; Obsidian-ready Markdown with one-step `undo` and `CN <-> EN` / Simplified-Traditional search.
+- **Safe One-Command Upgrades, Quiet Update Checks & Undo** — Checks upstream releases every 7 days by default with a once-per-version gentle notice (easy to disable); `./kkmemo upgrade-engine` upgrades remotely without touching personal data, alongside Obsidian support, one-step `undo`, and cross-language search.
 
 ## 4. Setup & Everyday Workflow
 
@@ -84,6 +84,7 @@ Only selected tools participate, saving decisions automatically, staging style c
 - **Fold drafts into guides**: *"Merge my recent inbox style notes into a writing guide."*
 - **Search history**: *"How did we fix the SSL renewal bug last month?"*
 - **Pause reminders**: *"I'm away until Monday—pause task reminders."*
+- **Upgrade or mute checks**: *"Upgrade kkMemo"* (remote data-safe upgrade) or *"Disable kkMemo update checks."*
 
 ## 5. FAQ, Supported Clients & Documentation
 
@@ -97,7 +98,7 @@ Only selected tools participate, saving decisions automatically, staging style c
 6. **Do I need WSL, Docker, or a server?** — Runs natively on macOS, Linux, and Windows with just Python 3.9+ and Git.
 7. **Will multiple computers conflict?** — Edits lock per window, merge field by field across PCs, and adapt folder paths.
 8. **Can I mix languages?** — Notes use your working language, imports keep original languages, and cross-language search works natively.
-9. **Will upgrades touch my data?** — `./kkmemo upgrade-engine` updates only scripts and docs, never personal memories or settings.
+9. **How do updates work, and will they touch my data?** — Low-frequency update checks are **enabled by default** (every 7 days, one gentle notice per new release, never auto-modifying code); run `./kkmemo upgrade-engine` to upgrade remotely without touching personal data, or turn checks off anytime via `./kkmemo upgrade-engine --disable-check` or `"auto_check_updates": false` in `99-system/config.json`.
 
 ### 5.2 Supported Clients & Environment Compatibility
 

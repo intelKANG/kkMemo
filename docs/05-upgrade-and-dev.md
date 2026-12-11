@@ -48,14 +48,21 @@ New-Item -ItemType Directory -Force "$HOME\Documents" > $null; gh repo clone <YO
   ./kkmemo harvest --sources claude --all-time && ./kkmemo sync --push --no-harvest
   ```
 
-### 1.2 Data-Isolated Engine Upgrades (`upgrade-engine`)
+### 1.2 Data-Isolated Engine Upgrades & Low-Frequency Update Checks (`upgrade-engine`)
 
-Private memory vaults are created from the public template repository. When upstream `kkMemo` ships new features or fixes, pull a local copy of the template repo and inject engine updates into your private vault—no manual Git branch merges required:
+Private memory vaults are created from the public template repository. To keep template users up to date without interrupting daily work, **low-frequency update checks are enabled by default**:
+
+- **Default behavior (quiet & safe)**: At most once every **7 days**, interactive `context` checks upstream Git tags (`git ls-remote --tags`, 3-second timeout, 24-hour offline backoff, automatically skipped on the public template repo itself). When a newer stable release is found, it appends one gentle notice line **once per version** in interactive sessions (never in `cron`/`autonomous` modes and never modifying code automatically).
+- **Disable or customize anytime**:
+  - Run `./kkmemo upgrade-engine --disable-check` (re-enable via `--enable-check`), or edit `99-system/config.json` (`"auto_check_updates": false`, `"update_check_interval_days": 7`), or set `KKMEMO_NO_UPDATE_CHECK=1` in scripts/CI.
+- **One-command remote upgrade (or offline `--from`)**:
 
 ```bash
 cd ~/Documents/kkMemo
-./kkmemo upgrade-engine --from /path/to/kkMemo
-./kkmemo install          # Optional: refresh local client hooks and IDE plugins
+./kkmemo upgrade-engine --check                   # Optional: check upstream version without changing files
+./kkmemo upgrade-engine                           # Remote one-command upgrade from latest upstream release tag
+# Or upgrade offline from a local template clone: ./kkmemo upgrade-engine --from /path/to/kkMemo
+./kkmemo install                                  # Optional: refresh local client hooks and IDE plugins
 ./kkmemo sync --push -m "chore(engine): upgrade kkmemo engine"
 ```
 
@@ -102,7 +109,7 @@ Global options: `--repo-root <path>` (override repository root), `-V` / `--versi
 
 | Category | Command & Key Arguments | Description |
 | :--- | :--- | :--- |
-| **Views & Search** | `./kkmemo context [--mode interactive\|autonomous\|advisor\|cron] [--cwd <dir>] [--scope <scope>] [--agent <name>] [--refresh]` | Render a line-capped summary view tailored to the caller's role and working directory. |
+| **Views & Search** | `./kkmemo context [--mode interactive\|autonomous\|advisor\|cron] [--cwd <dir>] [--scope <scope>] [--agent <name>] [--refresh] [--no-pull]` | Render a line-capped summary view tailored to the caller's role and working directory (auto-pulls stale remote commits every 5 min and checks upstream releases every 7 days in interactive mode unless `--no-pull` is passed). |
 | | `./kkmemo search "<query>" [--layer STATE\|PLAYBOOK\|EPISODE\|INBOX] [--scope <scope>] [--source <src>] [--limit 10]` | Local SQLite FTS5 full-text search with CJK/Kana/Hangul 2-gram indexing, Simplified/Traditional Chinese folding, and bidirectional `CN <-> EN` technical concept matching; active state and task guides rank above archived transcripts. |
 | **State & Guide Writes** | `./kkmemo remember --title "..." [--type decision\|adr\|insight\|playbook\|sop\|rule\|preference\|project\|entity\|task\|goal] [--scope <scope>] [--new-scope] [--slug <slug>] [--mode upsert\|append] [--slot k=v] [--del-slot k] [--content "..."] [--file <p>] [--confirmed-by-user] [--untrusted] [--done]` | Create or update `01-state/` and `02-playbooks/` with timestamped `Change History`; pass `--untrusted` for external web/email content to quarantine it in `04-inbox/`. |
 | | `./kkmemo slot <target> [--type project\|entity] [--set k=v] [--del k] [--scope <scope>] [--source <src>]` | Find a project or entity by name, slug, or alias, update `key=value` parameter slots in place, and print old-vs-new diffs. |
@@ -123,7 +130,7 @@ Global options: `--repo-root <path>` (override repository root), `-V` / `--versi
 | **Setup & Maintenance** | `./kkmemo install --probe` | Read-only JSON inspection of detected desktop AI clients, harvestable sources, inferred language, and existing vault config. |
 | | `./kkmemo install [--clients <csv\|all\|none>] [--harvest-sources <csv\|same\|all\|none>] [--mode interactive\|autonomous] [--agent <name>] [--name "..."] [--github <owner/repo>] [--timezone <TZ>] [--lang <lang>] [--private-readme]` (alias: `init`) | Selectively wire chosen desktop AI clients (and cleanly unwire unselected ones), persist per-machine harvest sources, install Git `pre-commit` secret gates, and auto-detect or set `--lang`. |
 | | `./kkmemo hook-repo <target_repo> [--source git-hook]` | Attach a non-blocking Git `post-commit` background progress hook to any local code repository. |
-| | `./kkmemo upgrade-engine --from <src_dir>`<br>`./kkmemo bump [patch\|minor\|major] [--set X.Y.Z]`<br>`./kkmemo mcp` | Upgrade engine files without touching personal data, bump semantic versions, or launch the Stdio MCP server. |
+| | `./kkmemo upgrade-engine [--from <src_dir>] [--repo <url>] [--tag <vX.Y.Z>] [--check] [--disable-check\|--enable-check] [--force]`<br>`./kkmemo bump [patch\|minor\|major] [--set X.Y.Z]`<br>`./kkmemo mcp` | Remotely (or via local `--from`) upgrade engine files without touching personal data, check/toggle periodic update notices, bump semantic versions, or launch the Stdio MCP server. |
 
 ---
 
@@ -146,7 +153,7 @@ Any MCP-compatible visual desktop app or CLI coding tool (including `Cursor`, `G
 
 | MCP Tool | Required Args | Key Optional Args | Purpose & Locking Policy |
 | :--- | :--- | :--- | :--- |
-| `kkmemo_context` | None | `mode`, `cwd`, `scope`, `agent`, `refresh` | Read role- and directory-scoped summary views (acquires file lock when refreshing). |
+| `kkmemo_context` | None | `mode`, `cwd`, `scope`, `agent`, `refresh`, `no_pull` | Read role- and directory-scoped summary views (auto-pulls stale remote commits every 5 min and appends a once-per-version update notice in interactive mode unless `no_pull=true`). |
 | `kkmemo_search` | `query` | `layer`, `scope`, `source`, `limit` | Weighted full-text search across all 4 memory folders (lock-free concurrent read). |
 | `kkmemo_remember` | `title` | `content`, `type`, `scope`, `new_scope`, `slots`, `del_slots`, `slug`, `mode`, `tags`, `confirmed_by_user`, `untrusted`, `done`, `source` | Write or update durable state, parameter slots, and task guides, with `--untrusted` quarantine support. |
 | `kkmemo_slot` | `target` | `set` (`["k=v"]`), `del` (`["k"]`), `type`, `scope`, `source` | Atomically set or delete `key=value` parameter slots on a project or entity. |

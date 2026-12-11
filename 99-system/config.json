@@ -3,6 +3,8 @@
   "language": "auto",
   "timezone": "auto",
   "auto_harvest_on_sync": true,
+  "auto_check_updates": true,
+  "update_check_interval_days": 7,
   "handoff_ttl_days": 45,
   "project_ttl_days": 90,
   "inbox_ttl_days": 60,

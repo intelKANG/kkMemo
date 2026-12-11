@@ -48,14 +48,21 @@ New-Item -ItemType Directory -Force "$HOME\Documents" > $null; gh repo clone <YO
   ./kkmemo harvest --sources claude --all-time && ./kkmemo sync --push --no-harvest
   ```
 
-### 1.2 代码与个人记忆隔离的引擎升级（`upgrade-engine`）
+### 1.2 代码与个人记忆隔离的引擎升级与低频更新提醒（`upgrade-engine`）
 
-私有记忆仓库由公开模板初始化而来。上游 `kkMemo` 发布新功能或修复后，无需手工合并 Git 分支，拉取一份上游模板目录即可将最新引擎直接同步进你的私有仓库：
+私有记忆仓库由公开模板初始化而来。为了让模板用户也能顺畅跟进新版本且不打扰日常使用，**低频更新检测默认开启**：
+
+- **默认机制（低频、无感、绝不擅自改代码）**：交互式读取 `context` 时，每 **7 天**最多静默探测一次上游 Git 标签（`git ls-remote --tags`，3 秒超时、断网退避 24 小时，公开模板仓自身自动跳过）。发现新的稳定版本后，仅在交互会话末尾附 1 行轻提醒，且**同一版本只提醒 1 次**（绝不污染 `cron`/`autonomous` 任务，也绝不背着用户自动改写代码）。
+- **随时自行关闭或调整周期**：
+  - 运行 `./kkmemo upgrade-engine --disable-check` 关闭（`--enable-check` 重新开启），或直接修改 `99-system/config.json`（`"auto_check_updates": false`、`"update_check_interval_days": 7`），亦可在脚本/CI 中设 `KKMEMO_NO_UPDATE_CHECK=1`。
+- **无参数远程一键升级（同时保留离线 `--from` 模式）**：
 
 ```bash
 cd ~/Documents/kkMemo
-./kkmemo upgrade-engine --from /path/to/kkMemo
-./kkmemo install          # 可选：同步刷新本机已接入客户端的规则钩子与插件
+./kkmemo upgrade-engine --check                   # 可选：只查上游最新版本，不修改任何文件
+./kkmemo upgrade-engine                           # 远程一键拉取上游最新 Release 并无损覆盖引擎
+# 若离线使用本地模板目录升级：./kkmemo upgrade-engine --from /path/to/kkMemo
+./kkmemo install                                  # 可选：同步刷新本机已接入客户端的规则钩子与插件
 ./kkmemo sync --push -m "chore(engine): upgrade kkmemo engine"
 ```
 
@@ -102,7 +109,7 @@ cd ~/Documents/kkMemo
 
 | 命令分类 | 命令与核心参数 | 功能说明 |
 | :--- | :--- | :--- |
-| **视图与检索** | `./kkmemo context [--mode interactive\|autonomous\|advisor\|cron] [--cwd <dir>] [--scope <域>] [--agent <名>] [--refresh]` | 按调用角色与当前工作目录输出限行裁剪后的记忆摘要视图。 |
+| **视图与检索** | `./kkmemo context [--mode interactive\|autonomous\|advisor\|cron] [--cwd <dir>] [--scope <域>] [--agent <名>] [--refresh] [--no-pull]` | 按调用角色与当前工作目录输出限行裁剪后的记忆摘要视图（默认每 5 分钟轻量检查远端新提交，交互模式每 7 天静默检测上游新版本；传 `--no-pull` 跳过网络检查）。 |
 | | `./kkmemo search "<关键词>" [--layer STATE\|PLAYBOOK\|EPISODE\|INBOX] [--scope <域>] [--source <源>] [--limit 10]` | 本地 SQLite FTS5 全文检索（支持汉字/日文假名/韩文谚文双字切分、繁简互通折叠与 `中文 <-> English` 技术概念双向扩展），现行状态与手册自动排在历史原稿之前。 |
 | **状态与手册写入** | `./kkmemo remember --title "..." [--type decision\|adr\|insight\|playbook\|sop\|rule\|preference\|project\|entity\|task\|goal] [--scope <域>] [--new-scope] [--slug <名>] [--mode upsert\|append] [--slot k=v] [--del-slot k] [--content "..."] [--file <p>] [--confirmed-by-user] [--untrusted] [--done]` | 新增或更新 `01-state/` 与 `02-playbooks/` 并记录变更历史；外部网页/邮件内容传 `--untrusted` 隔离至 `04-inbox/`。 |
 | | `./kkmemo slot <target> [--type project\|entity] [--set k=v] [--del k] [--scope <域>] [--source <源>]` | 按名称、标识或别名定位项目/设备，原地增删改 `key=value` 参数槽位并输出新旧值对比。 |
@@ -123,7 +130,7 @@ cd ~/Documents/kkMemo
 | **安装与工程维护** | `./kkmemo install --probe` | 只读输出 JSON，探测本机已安装客户端、可归档源、自动推断的工作语言及现有仓库配置。 |
 | | `./kkmemo install [--clients <csv\|all\|none>] [--harvest-sources <csv\|same\|all\|none>] [--mode interactive\|autonomous] [--agent <名>] [--name "..."] [--github <owner/repo>] [--timezone <TZ>] [--lang <lang>] [--private-readme]`（别名：`init`） | 按需配置所选本地客户端（并对未选软件干净解绑）、持久化单机归档源、挂载 Git `pre-commit` 防泄密门禁，支持自动识别或 `--lang` 指定工作语言。 |
 | | `./kkmemo hook-repo <target_repo> [--source git-hook]` | 为本地代码仓库挂载非阻塞 Git `post-commit` 提交进度钩子。 |
-| | `./kkmemo upgrade-engine --from <src_dir>`<br>`./kkmemo bump [patch\|minor\|major] [--set X.Y.Z]`<br>`./kkmemo mcp` | 数据隔离升级引擎代码、维护者版本号递增、启动零依赖 Stdio MCP 服务。 |
+| | `./kkmemo upgrade-engine [--from <src_dir>] [--repo <url>] [--tag <vX.Y.Z>] [--check] [--disable-check\|--enable-check] [--force]`<br>`./kkmemo bump [patch\|minor\|major] [--set X.Y.Z]`<br>`./kkmemo mcp` | 远程一键（或离线 `--from`）数据隔离升级引擎、查询/开关版本更新提醒、维护者版本号递增、启动零依赖 Stdio MCP 服务。 |
 
 ---
 
@@ -146,7 +153,7 @@ cd ~/Documents/kkMemo
 
 | MCP 工具名 | 必填参数 | 主要可选参数 | 功能说明与锁策略 |
 | :--- | :--- | :--- | :--- |
-| `kkmemo_context` | 无 | `mode`, `cwd`, `scope`, `agent`, `refresh` | 读取按角色与目录裁剪的上下文摘要视图（刷新时获取文件锁）。 |
+| `kkmemo_context` | 无 | `mode`, `cwd`, `scope`, `agent`, `refresh`, `no_pull` | 读取按角色与目录裁剪的上下文摘要视图（默认每 5 分钟轻量同步远端并在交互模式每 7 天单次轻提醒新版本；`no_pull=true` 跳过网络检查）。 |
 | `kkmemo_search` | `query` | `layer`, `scope`, `source`, `limit` | 四目录加权全文检索（只读免锁并发）。 |
 | `kkmemo_remember` | `title` | `content`, `type`, `scope`, `new_scope`, `slots`, `del_slots`, `slug`, `mode`, `tags`, `confirmed_by_user`, `untrusted`, `done`, `source` | 写入或更新长期状态、参数槽位与任务手册，支持 `--untrusted` 隔离。 |
 | `kkmemo_slot` | `target` | `set` (`["k=v"]`), `del` (`["k"]`), `type`, `scope`, `source` | 原子增删改项目或设备的 `key=value` 参数槽位。 |

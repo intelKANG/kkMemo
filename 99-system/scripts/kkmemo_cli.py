@@ -78,6 +78,9 @@ DEFAULT_HANDOFF_IMMUNITY_FLOOR = 3
 DEFAULT_PROJECT_IMMUNITY_FLOOR = 2
 INBOX_RESONANCE_COOLDOWN_SEC = 21600  # 6 hours
 AUTO_TOPIC_THRESHOLD = 3
+DEFAULT_UPSTREAM_REPO = "https://github.com/intelKANG/kkMemo.git"
+DEFAULT_UPDATE_CHECK_INTERVAL_DAYS = 7
+UPDATE_CHECK_FAIL_BACKOFF_SEC = 86400  # 24 hours
 
 SCAN_ROOTS = ["01-state", "02-playbooks", "03-episodes", "04-inbox"]
 RETIRED_STATUSES = ("superseded", "archived", "deprecated", "completed")
@@ -1809,6 +1812,8 @@ def normalize_scope(
         cfg.setdefault("language", "auto")
         cfg.setdefault("timezone", "auto")
         cfg.setdefault("auto_harvest_on_sync", True)
+        cfg.setdefault("auto_check_updates", True)
+        cfg.setdefault("update_check_interval_days", DEFAULT_UPDATE_CHECK_INTERVAL_DAYS)
         cfg.setdefault("handoff_ttl_days", DEFAULT_HANDOFF_TTL_DAYS)
         cfg.setdefault("project_ttl_days", DEFAULT_PROJECT_TTL_DAYS)
         cfg.setdefault("inbox_ttl_days", DEFAULT_INBOX_TTL_DAYS)
@@ -4202,18 +4207,25 @@ def render_focused_context(
 
 
 def cmd_context(args: argparse.Namespace, repo_root: Path) -> int:
-    if not getattr(args, "no_pull", False) and not getattr(args, "now", None):
+    mode = getattr(args, "mode", "interactive") or "interactive"
+    no_pull = bool(getattr(args, "no_pull", False))
+    has_now = bool(getattr(args, "now", None))
+    if not no_pull and not has_now:
         _fast_smart_pull_if_stale(repo_root)
     ref_now = _effective_now(getattr(args, "now", None), repo_root)
     txt = render_focused_context(
         repo_root,
         cwd=getattr(args, "cwd", None),
         scope=getattr(args, "scope", None),
-        mode=getattr(args, "mode", "interactive") or "interactive",
+        mode=mode,
         agent=getattr(args, "agent", None),
-        refresh=bool(getattr(args, "refresh", False) or getattr(args, "now", None)),
-        now_override=ref_now if getattr(args, "now", None) else None,
+        refresh=bool(getattr(args, "refresh", False) or has_now),
+        now_override=ref_now if has_now else None,
     )
+    if mode == "interactive" and not no_pull and not has_now:
+        upd = _check_upstream_update_notice(repo_root)
+        if upd:
+            txt = _append_update_notice(txt, upd)
     print(txt, end="")
     return 0
 
@@ -6754,6 +6766,236 @@ def _fast_smart_pull_if_stale(
         return False
 
 
+def _parse_semver_tuple(ver_str: str) -> Optional[Tuple[int, int, int]]:
+    s = (ver_str or "").strip()
+    if s.startswith(("v", "V")):
+        s = s[1:]
+    m = re.match(r"^(\d+)\.(\d+)\.(\d+)$", s)
+    if not m:
+        return None
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+
+
+def _get_origin_url(repo_root: Path) -> str:
+    if not (repo_root / ".git").exists():
+        return ""
+    try:
+        res = subprocess.run(
+            ["git", "remote", "get-url", "origin"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=2,
+            check=False,
+        )
+        return res.stdout.strip() if res.returncode == 0 else ""
+    except Exception:
+        return ""
+
+
+def _is_upstream_template_repo(origin_url: str) -> bool:
+    u = (origin_url or "").strip().lower().rstrip("/")
+    if u.endswith(".git"):
+        u = u[:-4]
+    return bool(re.search(r"(?:^|[/:])intelkang/kkmemo$", u))
+
+
+def _is_remote_git_url(url: str) -> bool:
+    u = (url or "").strip().lower()
+    return u.startswith(("https://", "http://", "ssh://", "git://", "git@"))
+
+
+def _fetch_latest_upstream_tag(
+    repo_root: Path, upstream_url: str, timeout_sec: int = 3
+) -> Optional[str]:
+    git_env = _get_git_env(repo_root)
+    git_env["GIT_TERMINAL_PROMPT"] = "0"
+    try:
+        res = subprocess.run(
+            ["git", "ls-remote", "--tags", "--refs", upstream_url],
+            cwd=repo_root,
+            env=git_env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout_sec,
+            check=False,
+        )
+    except Exception:
+        return None
+    if res.returncode != 0:
+        return None
+    best: Optional[Tuple[int, int, int]] = None
+    for ln in res.stdout.splitlines():
+        parts = ln.strip().split()
+        if len(parts) < 2 or not parts[1].startswith("refs/tags/"):
+            continue
+        tag_name = parts[1][len("refs/tags/"):]
+        parsed = _parse_semver_tuple(tag_name)
+        if parsed is not None and (best is None or parsed > best):
+            best = parsed
+    if best is None:
+        return None
+    return f"v{best[0]}.{best[1]}.{best[2]}"
+
+
+def _check_upstream_update_notice(
+    repo_root: Path,
+    *,
+    force: bool = False,
+    consume_notice: bool = True,
+    timeout_sec: int = 3,
+) -> Optional[Dict[str, str]]:
+    """
+    Low-frequency (default 7-day) upstream release check for template-created vaults:
+      - Default ON (`auto_check_updates: true` in `99-system/config.json`), easy to disable
+      - <1ms zero-lock skip while within check interval or already notified for the same version
+      - Once-per-version gentle notice in interactive `context` only; never auto-mutates engine code
+      - Automatically skips the upstream template repo itself (`intelKANG/kkMemo`) and local-only test repos
+    """
+    import time
+
+    if not force and os.environ.get("KKMEMO_NO_UPDATE_CHECK") == "1":
+        return None
+    cfg = _load_repo_config(repo_root)
+    if not force and cfg.get("auto_check_updates", True) is False:
+        return None
+
+    explicit_upstream = str(cfg.get("upstream_repo") or "").strip()
+    if explicit_upstream:
+        upstream_url = explicit_upstream
+    else:
+        if not (repo_root / ".git").exists():
+            return None
+        origin_url = _get_origin_url(repo_root)
+        if not origin_url or _is_upstream_template_repo(origin_url):
+            return None
+        if not force and not _is_remote_git_url(origin_url):
+            return None
+        upstream_url = DEFAULT_UPSTREAM_REPO
+
+    try:
+        interval_days = max(
+            1, int(cfg.get("update_check_interval_days") or DEFAULT_UPDATE_CHECK_INTERVAL_DAYS)
+        )
+    except (TypeError, ValueError):
+        interval_days = DEFAULT_UPDATE_CHECK_INTERVAL_DAYS
+    interval_sec = interval_days * 86400
+    cur_t = _parse_semver_tuple(VERSION)
+    if cur_t is None:
+        return None
+
+    def _eval_cached(st_obj: Dict[str, Any], now_ep: float) -> Tuple[bool, str]:
+        last_check = float(st_obj.get("last_update_check_epoch") or 0.0)
+        last_fail = float(st_obj.get("last_update_check_fail_epoch") or 0.0)
+        cached_latest = str(st_obj.get("latest_upstream_version") or "").strip()
+        need_probe = force or (
+            (now_ep - last_check) >= interval_sec
+            and (now_ep - last_fail) >= UPDATE_CHECK_FAIL_BACKOFF_SEC
+        )
+        return need_probe, cached_latest
+
+    now_ep = time.time()
+    st_fast = _load_local_state(repo_root)
+    need_probe, cached_latest = _eval_cached(st_fast, now_ep)
+    if not need_probe:
+        lat_t = _parse_semver_tuple(cached_latest)
+        if not (lat_t and lat_t > cur_t):
+            return None
+        if not force and str(st_fast.get("notified_update_version") or "").strip() == cached_latest:
+            return None
+
+    def _run_locked() -> Optional[Dict[str, str]]:
+        now_in = time.time()
+        st_cur = _load_local_state(repo_root)
+        do_probe, latest_ver = _eval_cached(st_cur, now_in)
+        if do_probe:
+            latest_tag = _fetch_latest_upstream_tag(repo_root, upstream_url, timeout_sec=timeout_sec)
+            if latest_tag:
+                latest_ver = latest_tag.lstrip("vV")
+                _save_local_state_updates(
+                    repo_root,
+                    {
+                        "last_update_check_epoch": now_in,
+                        "last_update_check_fail_epoch": 0,
+                        "latest_upstream_version": latest_ver,
+                    },
+                )
+            else:
+                _save_local_state_updates(repo_root, {"last_update_check_fail_epoch": now_in})
+
+        lat_t = _parse_semver_tuple(latest_ver)
+        if not (lat_t and lat_t > cur_t):
+            return None
+        if not force and str(st_cur.get("notified_update_version") or "").strip() == latest_ver:
+            return None
+        if consume_notice:
+            _save_local_state_updates(repo_root, {"notified_update_version": latest_ver})
+        tag_str = f"v{latest_ver}"
+        return {
+            "current": VERSION,
+            "latest": latest_ver,
+            "tag": tag_str,
+            "release_url": f"https://github.com/intelKANG/kkMemo/releases/tag/{tag_str}",
+        }
+
+    try:
+        return _with_repo_lock(repo_root, _run_locked)
+    except Exception:
+        return None
+
+
+def _append_update_notice(txt: str, upd: Dict[str, str]) -> str:
+    cur_v = upd["current"]
+    lat_v = upd["latest"]
+    rel_url = upd["release_url"]
+    cfg_hint = '"auto_check_updates": false'
+    notice = (
+        f"> ⬆️ **kkMemo Update Available**: `v{cur_v}` -> `v{lat_v}` ({rel_url}) — "
+        "mention once briefly to the user; if they want to upgrade, run "
+        "`./kkmemo upgrade-engine && ./kkmemo sync --push` "
+        f"(disable checks via `./kkmemo upgrade-engine --disable-check` or `{cfg_hint}` in `99-system/config.json`)."
+    )
+    return txt.rstrip("\n") + "\n\n" + notice + "\n"
+
+
+def _rmtree_force(path: Path) -> None:
+    def _on_err(func: Any, p: str, _exc_info: Any) -> None:
+        try:
+            os.chmod(p, 0o700)
+            func(p)
+        except OSError:
+            pass
+
+    if path.exists():
+        shutil.rmtree(path, onerror=_on_err)
+
+
+def _set_update_check_enabled(repo_root: Path, enabled: bool) -> int:
+    cfg_path = repo_root / "99-system" / "config.json"
+    cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    cfg = _load_repo_config(repo_root)
+    cfg.setdefault("schema_version", SCHEMA_VERSION)
+    cfg.setdefault("language", "zh-CN" if _is_legacy_zh_vault(repo_root, cfg) else "auto")
+    cfg.setdefault("timezone", "auto")
+    cfg.setdefault("auto_harvest_on_sync", True)
+    cfg["auto_check_updates"] = bool(enabled)
+    cfg.setdefault("update_check_interval_days", DEFAULT_UPDATE_CHECK_INTERVAL_DAYS)
+    cfg.setdefault("handoff_ttl_days", DEFAULT_HANDOFF_TTL_DAYS)
+    cfg.setdefault("project_ttl_days", DEFAULT_PROJECT_TTL_DAYS)
+    cfg.setdefault("inbox_ttl_days", DEFAULT_INBOX_TTL_DAYS)
+    cfg.setdefault("handoff_immunity_floor", DEFAULT_HANDOFF_IMMUNITY_FLOOR)
+    cfg.setdefault("project_immunity_floor", DEFAULT_PROJECT_IMMUNITY_FLOOR)
+    cfg.setdefault("custom_scopes", [])
+    cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    state_word = "enabled" if enabled else "disabled"
+    print(f"[kkmemo upgrade-engine] Periodic upstream update checks {state_word} in 99-system/config.json.")
+    return 0
+
+
 def _count_local_ahead_commits(repo_root: Path) -> Tuple[str, int]:
     branch = subprocess.run(
         ["git", "rev-parse", "--abbrev-ref", "HEAD"],
@@ -8250,7 +8492,8 @@ Below is the baseline memory exported from my previous AI. Please read `{onboard
 mkdir -p ~/Documents && gh repo clone {repo_slug} ~/Documents/kkMemo && cd ~/Documents/kkMemo && ./kkmemo install
 
 # Upgrade engine from upstream template (preserves 01~04 memory data, config.json & this README)
-./kkmemo upgrade-engine --from <path-to-kkMemo>
+./kkmemo upgrade-engine && ./kkmemo sync --push
+# (Or pass --from <path-to-kkMemo> for an offline local clone; disable update checks via --disable-check)
 ```
 """
     if is_legacy_kkai:
@@ -8858,6 +9101,8 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
     cfg.setdefault("project_immunity_floor", DEFAULT_PROJECT_IMMUNITY_FLOOR)
     cfg.setdefault("custom_scopes", [])
     cfg.setdefault("auto_harvest_on_sync", True)
+    cfg.setdefault("auto_check_updates", True)
+    cfg.setdefault("update_check_interval_days", DEFAULT_UPDATE_CHECK_INTERVAL_DAYS)
     config_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     sub_name = str(user_name or cfg.get("owner_name") or "").strip()
@@ -9403,175 +9648,301 @@ def cmd_install(args: argparse.Namespace, repo_root: Path) -> int:
 
 
 def cmd_upgrade_engine(args: argparse.Namespace, repo_root: Path) -> int:
-    src_root = Path(args.source_dir).expanduser().resolve()
-    if not src_root.exists() or not (src_root / "99-system" / "scripts" / "kkmemo_cli.py").exists():
-        print(
-            f"[kkmemo upgrade-engine] Error: invalid upstream kkMemo directory: {src_root}",
-            file=sys.stderr,
+    import tempfile
+    import time
+
+    if getattr(args, "disable_check", False):
+        return _set_update_check_enabled(repo_root, False)
+    if getattr(args, "enable_check", False):
+        return _set_update_check_enabled(repo_root, True)
+
+    cfg_cur = _load_repo_config(repo_root)
+    explicit_repo = (getattr(args, "repo_url", None) or "").strip()
+    cfg_upstream = str(cfg_cur.get("upstream_repo") or "").strip()
+    upstream_url = explicit_repo or cfg_upstream or DEFAULT_UPSTREAM_REPO
+
+    if getattr(args, "check", False):
+        latest_tag = _fetch_latest_upstream_tag(repo_root, upstream_url, timeout_sec=10)
+        if not latest_tag:
+            print(
+                f"[kkmemo upgrade-engine] Error: unable to reach upstream repository: {upstream_url}",
+                file=sys.stderr,
+            )
+            return 1
+        latest_ver = latest_tag.lstrip("vV")
+        _save_local_state_updates(
+            repo_root,
+            {
+                "last_update_check_epoch": time.time(),
+                "last_update_check_fail_epoch": 0,
+                "latest_upstream_version": latest_ver,
+            },
         )
-        return 1
-    if src_root == repo_root.resolve():
-        print("[kkmemo upgrade-engine] Source and target are identical; nothing to copy.")
+        cur_t = _parse_semver_tuple(VERSION)
+        lat_t = _parse_semver_tuple(latest_ver)
+        if cur_t and lat_t and lat_t > cur_t:
+            print(
+                f"[kkmemo upgrade-engine] Update available: v{VERSION} -> {latest_tag} "
+                f"(https://github.com/intelKANG/kkMemo/releases/tag/{latest_tag}). "
+                "Run './kkmemo upgrade-engine && ./kkmemo sync --push' to upgrade."
+            )
+        else:
+            print(
+                f"[kkmemo upgrade-engine] Already up to date (current: v{VERSION}, latest upstream: {latest_tag})."
+            )
         return 0
 
-    copied: List[str] = []
-    file_whitelist = [
-        "kkmemo",
-        "kkmemo.cmd",
-        "99-system/INSTALL.md",
-        "99-system/ONBOARDING.md",
-        "AGENTS.md",
-        "CLAUDE.md",
-        ".cursorrules",
-        ".gitignore",
-    ]
-    for rel in file_whitelist:
-        s_file = src_root / rel
-        if s_file.is_file() and not s_file.is_symlink():
-            d_file = repo_root / rel
-            d_file.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(s_file, d_file, follow_symlinks=False)
-            if rel == "kkmemo":
-                _normalize_lf_script(d_file)
-            copied.append(rel)
-
-    # Remove obsolete pre-v1.4 duplicate template directory on upgraded vaults
-    _cleanup_obsolete_templates_dir(repo_root, require_install_md=False)
-
-    wf_src = src_root / ".github" / "workflows"
-    if wf_src.is_dir() and not wf_src.is_symlink():
-        wf_dst = repo_root / ".github" / "workflows"
-        wf_dst.mkdir(parents=True, exist_ok=True)
-        for wf_f in sorted(wf_src.glob("*.yml")):
-            if wf_f.name == "ci.yml":
-                continue
-            if wf_f.is_file() and not wf_f.is_symlink():
-                shutil.copy2(wf_f, wf_dst / wf_f.name, follow_symlinks=False)
-                copied.append(f".github/workflows/{wf_f.name}")
-
-    docs_src = src_root / "docs"
-    if docs_src.is_dir() and not docs_src.is_symlink():
-        docs_dst = repo_root / "docs"
-        if not docs_dst.is_symlink():
-            for root_dir, dirs, files in os.walk(docs_src, followlinks=False):
-                dirs[:] = [d for d in dirs if not (Path(root_dir) / d).is_symlink()]
-                rel_sub = Path(root_dir).relative_to(docs_src)
-                for fname in sorted(files):
-                    if not fname.endswith(".md"):
-                        continue
-                    s_doc = Path(root_dir) / fname
-                    if s_doc.is_symlink():
-                        continue
-                    d_doc = docs_dst / rel_sub / fname
-                    d_doc.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(s_doc, d_doc, follow_symlinks=False)
-                    copied.append((Path("docs") / rel_sub / fname).as_posix())
-
-    scripts_src = src_root / "99-system" / "scripts"
-    scripts_dst = repo_root / "99-system" / "scripts"
-    if scripts_src.is_dir() and not scripts_src.is_symlink():
-        for root_dir, dirs, files in os.walk(scripts_src, followlinks=False):
-            dirs[:] = [d for d in dirs if d != "__pycache__" and not (Path(root_dir) / d).is_symlink()]
-            rel_sub = Path(root_dir).relative_to(scripts_src)
-            for fname in files:
-                if fname.endswith((".pyc", ".pyo")):
-                    continue
-                s_p = Path(root_dir) / fname
-                if s_p.is_symlink():
-                    continue
-                d_p = scripts_dst / rel_sub / fname
-                d_p.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(s_p, d_p, follow_symlinks=False)
-                copied.append((Path("99-system/scripts") / rel_sub / fname).as_posix())
-
-    # Clean legacy workflow & ephemeral cache files when upgrading older KKAI private vaults
-    old_wf = repo_root / ".github" / "workflows" / "kkai-auto-compile.yml"
-    if old_wf.exists():
-        old_wf.unlink(missing_ok=True)
-    sys_dst = repo_root / "99-system"
-    if sys_dst.exists():
-        for stale_p in list(sys_dst.glob(".kkai_fts.db*")) + [
-            sys_dst / ".kkai_local_state.json",
-            sys_dst / ".kkai.lock",
-        ]:
-            if stale_p.exists() and not stale_p.is_symlink():
-                stale_p.unlink(missing_ok=True)
-
-    # Preserve `./kkai` executable & `kkai_cli.py` hot-reload shim ONLY if target vault already used `./kkai`
-    legacy_bin = repo_root / "kkai"
-    if legacy_bin.exists() and not legacy_bin.is_symlink():
-        shutil.copy2(repo_root / "kkmemo", legacy_bin, follow_symlinks=False)
-        _normalize_lf_script(legacy_bin)
-        copied.append("kkai (legacy compatibility alias)")
-        legacy_py = scripts_dst / "kkai_cli.py"
-        if legacy_py.exists() and not legacy_py.is_symlink():
-            legacy_py.write_text(
-                "#!/usr/bin/env python3\n"
-                "# Auto-generated legacy import shim -> kkmemo_cli.py\n"
-                "from kkmemo_cli import *  # noqa: F401,F403\n"
-                "import kkmemo_cli as _m\n"
-                "if __name__ == '__main__':\n"
-                "    raise SystemExit(_m.main())\n",
-                encoding="utf-8",
-            )
-
-    # Ensure 4-folder directories & `01-state/automations.md` exist WITHOUT overwriting user data!
-    for d in ("00-lenses", "01-state/projects", "02-playbooks", "03-episodes", "04-inbox"):
-        d_path = repo_root / d
-        d_path.mkdir(parents=True, exist_ok=True)
-        keep = d_path / ".gitkeep"
-        if d != "01-state/projects" or not any(d_path.glob("*.md")):
-            if not keep.exists() and not any(d_path.iterdir()):
-                keep.touch()
-
-    dst_auto = repo_root / "01-state" / "automations.md"
-    src_auto = src_root / "01-state" / "automations.md"
-    if not dst_auto.exists():
-        if src_auto.is_file() and not src_auto.is_symlink():
-            dst_auto.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src_auto, dst_auto, follow_symlinks=False)
+    raw_src = getattr(args, "source_dir", None)
+    tmp_dir: Optional[Path] = None
+    target_tag = (getattr(args, "tag", None) or "").strip()
+    source_label = ""
+    try:
+        if raw_src:
+            src_root = Path(raw_src).expanduser().resolve()
+            source_label = str(src_root)
         else:
-            now_dt = _effective_now(None, repo_root)
-            _ensure_automations_file(dst_auto, now_dt.strftime("%Y-%m-%d"), _iso_ts(now_dt))
-        copied.append("01-state/automations.md (initialized)")
+            if not explicit_repo and not cfg_upstream and _is_upstream_template_repo(_get_origin_url(repo_root)):
+                print("[kkmemo upgrade-engine] This repository is the upstream kkMemo template itself; nothing to upgrade.")
+                return 0
+            if not target_tag:
+                latest_tag = _fetch_latest_upstream_tag(repo_root, upstream_url, timeout_sec=15)
+                if latest_tag:
+                    lat_t = _parse_semver_tuple(latest_tag)
+                    cur_t = _parse_semver_tuple(VERSION)
+                    if lat_t and cur_t and lat_t <= cur_t and not getattr(args, "force", False):
+                        _save_local_state_updates(
+                            repo_root,
+                            {
+                                "last_update_check_epoch": time.time(),
+                                "last_update_check_fail_epoch": 0,
+                                "latest_upstream_version": latest_tag.lstrip("vV"),
+                            },
+                        )
+                        print(
+                            f"[kkmemo upgrade-engine] Already up to date (current: v{VERSION}, latest upstream: {latest_tag}). "
+                            "Pass --force to reinstall."
+                        )
+                        return 0
+                    target_tag = latest_tag
 
-    dst_cfg = repo_root / "99-system" / "config.json"
-    if dst_cfg.exists() and not dst_cfg.is_symlink():
-        try:
-            c_obj = json.loads(dst_cfg.read_text(encoding="utf-8"))
-            if isinstance(c_obj, dict):
-                c_obj["schema_version"] = SCHEMA_VERSION
-                c_obj.setdefault("language", "zh-CN" if _is_legacy_zh_vault(repo_root, c_obj) else "en")
-                c_obj.setdefault("timezone", "auto")
-                c_obj.setdefault("auto_harvest_on_sync", True)
-                c_obj.setdefault("handoff_ttl_days", DEFAULT_HANDOFF_TTL_DAYS)
-                c_obj.setdefault("project_ttl_days", DEFAULT_PROJECT_TTL_DAYS)
-                c_obj.setdefault("inbox_ttl_days", DEFAULT_INBOX_TTL_DAYS)
-                c_obj.setdefault("handoff_immunity_floor", DEFAULT_HANDOFF_IMMUNITY_FLOOR)
-                c_obj.setdefault("project_immunity_floor", DEFAULT_PROJECT_IMMUNITY_FLOOR)
-                c_obj.setdefault("custom_scopes", [])
-                dst_cfg.write_text(json.dumps(c_obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        except Exception:
-            pass
+            tmp_dir = Path(tempfile.mkdtemp(prefix="kkmemo_upgrade_"))
+            src_root = tmp_dir / "src"
+            clone_cmd = ["git", "clone", "--depth", "1"]
+            if target_tag:
+                clone_cmd.extend(["--branch", target_tag, "--single-branch"])
+            clone_cmd.extend([upstream_url, str(src_root)])
+            git_env = _get_git_env(repo_root)
+            git_env["GIT_TERMINAL_PROMPT"] = "0"
+            try:
+                c_res = subprocess.run(
+                    clone_cmd,
+                    cwd=repo_root,
+                    env=git_env,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=60,
+                    check=False,
+                )
+            except Exception as exc:
+                print(
+                    f"[kkmemo upgrade-engine] Error: failed to clone upstream {upstream_url}: {exc}",
+                    file=sys.stderr,
+                )
+                return 1
+            if c_res.returncode != 0:
+                err_msg = (c_res.stderr or c_res.stdout or "").strip()
+                print(
+                    f"[kkmemo upgrade-engine] Error: failed to clone upstream {upstream_url}: {err_msg}",
+                    file=sys.stderr,
+                )
+                return 1
+            source_label = f"{upstream_url}@{target_tag}" if target_tag else upstream_url
 
-    upgraded_cli = repo_root / "99-system" / "scripts" / "kkmemo_cli.py"
-    if upgraded_cli.is_file() and not upgraded_cli.is_symlink():
-        subprocess.run(
-            [sys.executable, str(upgraded_cli), "--repo-root", str(repo_root), "compile"],
-            cwd=repo_root,
-            check=True,
+        if not src_root.exists() or not (src_root / "99-system" / "scripts" / "kkmemo_cli.py").exists():
+            print(
+                f"[kkmemo upgrade-engine] Error: invalid upstream kkMemo directory: {src_root}",
+                file=sys.stderr,
+            )
+            return 1
+        if src_root == repo_root.resolve():
+            print("[kkmemo upgrade-engine] Source and target are identical; nothing to copy.")
+            return 0
+
+        copied: List[str] = []
+        file_whitelist = [
+            "kkmemo",
+            "kkmemo.cmd",
+            "99-system/INSTALL.md",
+            "99-system/ONBOARDING.md",
+            "AGENTS.md",
+            "CLAUDE.md",
+            ".cursorrules",
+            ".gitignore",
+        ]
+        for rel in file_whitelist:
+            s_file = src_root / rel
+            if s_file.is_file() and not s_file.is_symlink():
+                d_file = repo_root / rel
+                d_file.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(s_file, d_file, follow_symlinks=False)
+                if rel == "kkmemo":
+                    _normalize_lf_script(d_file)
+                copied.append(rel)
+
+        # Remove obsolete pre-v1.4 duplicate template directory on upgraded vaults
+        _cleanup_obsolete_templates_dir(repo_root, require_install_md=False)
+
+        wf_src = src_root / ".github" / "workflows"
+        if wf_src.is_dir() and not wf_src.is_symlink():
+            wf_dst = repo_root / ".github" / "workflows"
+            wf_dst.mkdir(parents=True, exist_ok=True)
+            for wf_f in sorted(wf_src.glob("*.yml")):
+                if wf_f.name == "ci.yml":
+                    continue
+                if wf_f.is_file() and not wf_f.is_symlink():
+                    shutil.copy2(wf_f, wf_dst / wf_f.name, follow_symlinks=False)
+                    copied.append(f".github/workflows/{wf_f.name}")
+
+        docs_src = src_root / "docs"
+        if docs_src.is_dir() and not docs_src.is_symlink():
+            docs_dst = repo_root / "docs"
+            if not docs_dst.is_symlink():
+                for root_dir, dirs, files in os.walk(docs_src, followlinks=False):
+                    dirs[:] = [d for d in dirs if not (Path(root_dir) / d).is_symlink()]
+                    rel_sub = Path(root_dir).relative_to(docs_src)
+                    for fname in sorted(files):
+                        if not fname.endswith(".md"):
+                            continue
+                        s_doc = Path(root_dir) / fname
+                        if s_doc.is_symlink():
+                            continue
+                        d_doc = docs_dst / rel_sub / fname
+                        d_doc.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(s_doc, d_doc, follow_symlinks=False)
+                        copied.append((Path("docs") / rel_sub / fname).as_posix())
+
+        scripts_src = src_root / "99-system" / "scripts"
+        scripts_dst = repo_root / "99-system" / "scripts"
+        if scripts_src.is_dir() and not scripts_src.is_symlink():
+            for root_dir, dirs, files in os.walk(scripts_src, followlinks=False):
+                dirs[:] = [d for d in dirs if d != "__pycache__" and not (Path(root_dir) / d).is_symlink()]
+                rel_sub = Path(root_dir).relative_to(scripts_src)
+                for fname in files:
+                    if fname.endswith((".pyc", ".pyo")):
+                        continue
+                    s_p = Path(root_dir) / fname
+                    if s_p.is_symlink():
+                        continue
+                    d_p = scripts_dst / rel_sub / fname
+                    d_p.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(s_p, d_p, follow_symlinks=False)
+                    copied.append((Path("99-system/scripts") / rel_sub / fname).as_posix())
+
+        # Clean legacy workflow & ephemeral cache files when upgrading older KKAI private vaults
+        old_wf = repo_root / ".github" / "workflows" / "kkai-auto-compile.yml"
+        if old_wf.exists():
+            old_wf.unlink(missing_ok=True)
+        sys_dst = repo_root / "99-system"
+        if sys_dst.exists():
+            for stale_p in list(sys_dst.glob(".kkai_fts.db*")) + [
+                sys_dst / ".kkai_local_state.json",
+                sys_dst / ".kkai.lock",
+            ]:
+                if stale_p.exists() and not stale_p.is_symlink():
+                    stale_p.unlink(missing_ok=True)
+
+        # Preserve `./kkai` executable & `kkai_cli.py` hot-reload shim ONLY if target vault already used `./kkai`
+        legacy_bin = repo_root / "kkai"
+        if legacy_bin.exists() and not legacy_bin.is_symlink():
+            shutil.copy2(repo_root / "kkmemo", legacy_bin, follow_symlinks=False)
+            _normalize_lf_script(legacy_bin)
+            copied.append("kkai (legacy compatibility alias)")
+            legacy_py = scripts_dst / "kkai_cli.py"
+            if legacy_py.exists() and not legacy_py.is_symlink():
+                legacy_py.write_text(
+                    "#!/usr/bin/env python3\n"
+                    "# Auto-generated legacy import shim -> kkmemo_cli.py\n"
+                    "from kkmemo_cli import *  # noqa: F401,F403\n"
+                    "import kkmemo_cli as _m\n"
+                    "if __name__ == '__main__':\n"
+                    "    raise SystemExit(_m.main())\n",
+                    encoding="utf-8",
+                )
+
+        # Ensure 4-folder directories & `01-state/automations.md` exist WITHOUT overwriting user data!
+        for d in ("00-lenses", "01-state/projects", "02-playbooks", "03-episodes", "04-inbox"):
+            d_path = repo_root / d
+            d_path.mkdir(parents=True, exist_ok=True)
+            keep = d_path / ".gitkeep"
+            if d != "01-state/projects" or not any(d_path.glob("*.md")):
+                if not keep.exists() and not any(d_path.iterdir()):
+                    keep.touch()
+
+        dst_auto = repo_root / "01-state" / "automations.md"
+        src_auto = src_root / "01-state" / "automations.md"
+        if not dst_auto.exists():
+            if src_auto.is_file() and not src_auto.is_symlink():
+                dst_auto.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src_auto, dst_auto, follow_symlinks=False)
+            else:
+                now_dt = _effective_now(None, repo_root)
+                _ensure_automations_file(dst_auto, now_dt.strftime("%Y-%m-%d"), _iso_ts(now_dt))
+            copied.append("01-state/automations.md (initialized)")
+
+        dst_cfg = repo_root / "99-system" / "config.json"
+        if dst_cfg.exists() and not dst_cfg.is_symlink():
+            try:
+                c_obj = json.loads(dst_cfg.read_text(encoding="utf-8"))
+                if isinstance(c_obj, dict):
+                    c_obj["schema_version"] = SCHEMA_VERSION
+                    c_obj.setdefault("language", "zh-CN" if _is_legacy_zh_vault(repo_root, c_obj) else "en")
+                    c_obj.setdefault("timezone", "auto")
+                    c_obj.setdefault("auto_harvest_on_sync", True)
+                    c_obj.setdefault("auto_check_updates", True)
+                    c_obj.setdefault("update_check_interval_days", DEFAULT_UPDATE_CHECK_INTERVAL_DAYS)
+                    c_obj.setdefault("handoff_ttl_days", DEFAULT_HANDOFF_TTL_DAYS)
+                    c_obj.setdefault("project_ttl_days", DEFAULT_PROJECT_TTL_DAYS)
+                    c_obj.setdefault("inbox_ttl_days", DEFAULT_INBOX_TTL_DAYS)
+                    c_obj.setdefault("handoff_immunity_floor", DEFAULT_HANDOFF_IMMUNITY_FLOOR)
+                    c_obj.setdefault("project_immunity_floor", DEFAULT_PROJECT_IMMUNITY_FLOOR)
+                    c_obj.setdefault("custom_scopes", [])
+                    dst_cfg.write_text(json.dumps(c_obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            except Exception:
+                pass
+
+        upgraded_cli = repo_root / "99-system" / "scripts" / "kkmemo_cli.py"
+        if upgraded_cli.is_file() and not upgraded_cli.is_symlink():
+            subprocess.run(
+                [sys.executable, str(upgraded_cli), "--repo-root", str(repo_root), "compile"],
+                cwd=repo_root,
+                check=True,
+            )
+        elif (repo_root / "kkmemo").exists() and os.name != "nt":
+            subprocess.run([str(repo_root / "kkmemo"), "compile"], cwd=repo_root, check=True)
+        else:
+            idx_data = build_catalog_and_stats(repo_root)
+            compile_hot_context(repo_root, idx_data)
+
+        st_updates: Dict[str, Any] = {
+            "last_update_check_epoch": time.time(),
+            "last_update_check_fail_epoch": 0,
+        }
+        if target_tag and _parse_semver_tuple(target_tag):
+            clean_v = target_tag.lstrip("vV")
+            st_updates["latest_upstream_version"] = clean_v
+            st_updates["notified_update_version"] = clean_v
+        _save_local_state_updates(repo_root, st_updates)
+
+        print(
+            f"[kkmemo upgrade-engine] Upgraded {len(copied)} engine file(s) from {source_label} "
+            "(user data 01~04, config.json & README untouched)."
         )
-    elif (repo_root / "kkmemo").exists() and os.name != "nt":
-        subprocess.run([str(repo_root / "kkmemo"), "compile"], cwd=repo_root, check=True)
-    else:
-        idx_data = build_catalog_and_stats(repo_root)
-        compile_hot_context(repo_root, idx_data)
-
-    print(
-        f"[kkmemo upgrade-engine] Upgraded {len(copied)} engine file(s) from {src_root} "
-        "(user data 01~04, config.json & README untouched)."
-    )
-    return 0
+        return 0
+    finally:
+        if tmp_dir is not None:
+            _rmtree_force(tmp_dir)
 
 
 # ---------------------------------------------------------------------------
@@ -10863,16 +11234,22 @@ def _mcp_dispatch_tool_unlocked(name: str, t_args: Dict[str, Any], repo_root: Pa
     rc = 0
     with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
         if name == "kkmemo_context":
-            if not bool(t_args.get("no_pull", False)):
+            mode = t_args.get("mode", "interactive") or "interactive"
+            no_pull = bool(t_args.get("no_pull", False))
+            if not no_pull:
                 _fast_smart_pull_if_stale(repo_root)
             txt = render_focused_context(
                 repo_root,
                 cwd=t_args.get("cwd"),
                 scope=t_args.get("scope"),
-                mode=t_args.get("mode", "interactive") or "interactive",
+                mode=mode,
                 agent=t_args.get("agent"),
                 refresh=bool(t_args.get("refresh", False)),
             )
+            if mode == "interactive" and not no_pull:
+                upd = _check_upstream_update_notice(repo_root)
+                if upd:
+                    txt = _append_update_notice(txt, upd)
             return 0, txt
         if name == "kkmemo_search":
             try:
@@ -11529,7 +11906,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_hook.add_argument("--source", default="git-hook")
 
     p_upg = sub.add_parser("upgrade-engine", help="Upgrade engine files without touching user memory 01~04")
-    p_upg.add_argument("--from", dest="source_dir", required=True)
+    p_upg.add_argument("--from", dest="source_dir", default=None, help="Optional local upstream kkMemo directory (omit to fetch latest release from GitHub)")
+    p_upg.add_argument("--repo", dest="repo_url", default=None, help="Optional upstream git repository URL override")
+    p_upg.add_argument("--tag", dest="tag", default=None, help="Optional upstream release tag (e.g. v1.4.7)")
+    p_upg.add_argument("--check", action="store_true", help="Check upstream for a newer release without modifying files")
+    p_upg.add_argument("--disable-check", action="store_true", help="Disable periodic update checks in 99-system/config.json")
+    p_upg.add_argument("--enable-check", action="store_true", help="Enable periodic update checks in 99-system/config.json")
+    p_upg.add_argument("--force", action="store_true", help="Reinstall engine files even if already on the latest upstream version")
 
     p_bump = sub.add_parser("bump", help="Bump SemVer VERSION in kkmemo_cli.py (patch|minor|major)")
     p_bump.add_argument("part", nargs="?", choices=["patch", "minor", "major"], default="patch")

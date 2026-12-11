@@ -3547,6 +3547,201 @@ class TestkkMemoMemoryHub(unittest.TestCase):
         self.assertIn("5544", txt_off)
         self.assertGreater(json.loads(st_b.read_text(encoding="utf-8")).get("last_pull_fail_epoch", 0), time.time() - 30)
 
+    def test_29_upstream_update_check_and_remote_upgrade(self) -> None:
+        """
+        Regression test for v1.4.7 Option 1:
+          1. Low-frequency upstream tag check detects stable semver `v9.9.9` (ignoring pre-release `v10.0.0-alpha.1`)
+             and emits a 1-line interactive notice without mutating `CONTEXT.md` on disk;
+          2. Once-per-version anti-nag prevents repeating the notice across subsequent CLI/MCP calls;
+          3. `cron`/`autonomous` modes and `--no-pull`/`no_pull=True` never emit or consume the notice;
+          4. `--disable-check`, `--enable-check`, and `KKMEMO_NO_UPDATE_CHECK=1` control checks cleanly;
+          5. `--check` reports update availability without modifying files;
+          6. Zero-argument remote `upgrade-engine` clones `v9.9.9` and updates engine files while preserving
+             personal `01-state/profile.md`, private `README.md`, and `config.json`;
+          7. Upstream self-guard (`_is_upstream_template_repo`), offline backoff, and homepage docs checks pass.
+        """
+        import time
+
+        oss_root = Path(__file__).resolve().parents[3]
+        mock_bare = self.tmp_dir / "mock_upstream.git"
+        mock_work = self.tmp_dir / "mock_upstream_work"
+        subprocess.run(["git", "init", "--bare", "-b", "main", str(mock_bare)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["git", "init", "-b", "main", str(mock_work)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["git", "config", "user.name", "Upstream"], cwd=mock_work, check=True)
+        subprocess.run(["git", "config", "user.email", "up@test.local"], cwd=mock_work, check=True)
+        subprocess.run(["git", "remote", "add", "origin", str(mock_bare)], cwd=mock_work, check=True)
+
+        for rel in (
+            "kkmemo",
+            "kkmemo.cmd",
+            "AGENTS.md",
+            "CLAUDE.md",
+            ".cursorrules",
+            ".gitignore",
+            "99-system/INSTALL.md",
+            "99-system/ONBOARDING.md",
+            "99-system/scripts/kkmemo_cli.py",
+            "99-system/scripts/redact.py",
+        ):
+            src_f = oss_root / rel
+            dst_f = mock_work / rel
+            dst_f.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src_f, dst_f)
+
+        mock_cli_p = mock_work / "99-system" / "scripts" / "kkmemo_cli.py"
+        cli_txt = mock_cli_p.read_text(encoding="utf-8")
+        mock_cli_p.write_text(
+            cli_txt.replace(f'VERSION = "{kkai_cli.VERSION}"', 'VERSION = "9.9.9"', 1),
+            encoding="utf-8",
+        )
+        mock_onb_p = mock_work / "99-system" / "ONBOARDING.md"
+        mock_onb_p.write_text(
+            mock_onb_p.read_text(encoding="utf-8") + "\n<!-- mock-upstream-9.9.9-marker -->\n",
+            encoding="utf-8",
+        )
+        subprocess.run(["git", "add", "."], cwd=mock_work, check=True)
+        subprocess.run(["git", "commit", "-m", "release v9.9.9"], cwd=mock_work, check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["git", "tag", "v9.9.9"], cwd=mock_work, check=True)
+        subprocess.run(["git", "tag", "v10.0.0-alpha.1"], cwd=mock_work, check=True)
+        subprocess.run(["git", "push", "origin", "main", "--tags"], cwd=mock_work, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        vault = self.tmp_dir / "user_vault"
+        _init_v5_blank_repo(vault)
+        (vault / "README.md").write_text("# My Private Vault README\nDO NOT OVERWRITE\n", encoding="utf-8")
+        (vault / "01-state" / "profile.md").write_text(
+            "---\nid: profile\nlayer: STATE\n---\n# Profile\n- Keep my personal preference intact.\n",
+            encoding="utf-8",
+        )
+        cfg_p = vault / "99-system" / "config.json"
+        cfg_obj = json.loads(cfg_p.read_text(encoding="utf-8")) if cfg_p.exists() else {}
+        cfg_obj["auto_check_updates"] = True
+        cfg_obj["update_check_interval_days"] = 7
+        cfg_obj["upstream_repo"] = str(mock_bare)
+        cfg_p.write_text(json.dumps(cfg_obj, indent=2) + "\n", encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(kkai_cli.main(["--repo-root", str(vault), "compile"]), 0)
+        ctx_disk_before = (vault / "CONTEXT.md").read_text(encoding="utf-8")
+
+        # 1. Interactive CLI context detects v9.9.9 (ignoring pre-release v10.0.0-alpha.1) & does not mutate CONTEXT.md
+        out_c1 = io.StringIO()
+        with contextlib.redirect_stdout(out_c1):
+            self.assertEqual(kkai_cli.main(["--repo-root", str(vault), "context", "--mode", "interactive"]), 0)
+        txt_c1 = out_c1.getvalue()
+        self.assertIn("kkMemo Update Available", txt_c1)
+        self.assertIn("v9.9.9", txt_c1)
+        self.assertNotIn("10.0.0-alpha.1", txt_c1)
+        self.assertIn("--disable-check", txt_c1)
+        self.assertEqual((vault / "CONTEXT.md").read_text(encoding="utf-8"), ctx_disk_before)
+        st_p = vault / "99-system" / ".kkmemo_local_state.json"
+        self.assertEqual(json.loads(st_p.read_text(encoding="utf-8")).get("notified_update_version"), "9.9.9")
+
+        # 2. Second CLI context and MCP kkmemo_context do NOT repeat notice for 9.9.9
+        out_c2 = io.StringIO()
+        with contextlib.redirect_stdout(out_c2):
+            self.assertEqual(kkai_cli.main(["--repo-root", str(vault), "context", "--mode", "interactive"]), 0)
+        self.assertNotIn("kkMemo Update Available", out_c2.getvalue())
+
+        rc_m1, txt_m1 = kkai_cli._mcp_dispatch_tool("kkmemo_context", {"mode": "interactive"}, vault)
+        self.assertEqual(rc_m1, 0)
+        self.assertNotIn("kkMemo Update Available", txt_m1)
+
+        # 3. cron / autonomous modes and --no-pull / no_pull=True never emit or consume notice
+        st_data = json.loads(st_p.read_text(encoding="utf-8"))
+        st_data.pop("notified_update_version", None)
+        st_p.write_text(json.dumps(st_data, indent=2) + "\n", encoding="utf-8")
+
+        for silent_mode in ("cron", "autonomous"):
+            out_sm = io.StringIO()
+            with contextlib.redirect_stdout(out_sm):
+                self.assertEqual(kkai_cli.main(["--repo-root", str(vault), "context", "--mode", silent_mode]), 0)
+            self.assertNotIn("kkMemo Update Available", out_sm.getvalue())
+            self.assertNotIn("notified_update_version", json.loads(st_p.read_text(encoding="utf-8")))
+
+        out_np = io.StringIO()
+        with contextlib.redirect_stdout(out_np):
+            self.assertEqual(kkai_cli.main(["--repo-root", str(vault), "context", "--mode", "interactive", "--no-pull"]), 0)
+        self.assertNotIn("kkMemo Update Available", out_np.getvalue())
+        rc_np, txt_np = kkai_cli._mcp_dispatch_tool("kkmemo_context", {"mode": "interactive", "no_pull": True}, vault)
+        self.assertEqual(rc_np, 0)
+        self.assertNotIn("kkMemo Update Available", txt_np)
+        self.assertNotIn("notified_update_version", json.loads(st_p.read_text(encoding="utf-8")))
+
+        # 4. --disable-check / --enable-check and KKMEMO_NO_UPDATE_CHECK=1
+        old_env_flag = os.environ.get("KKMEMO_NO_UPDATE_CHECK")
+        try:
+            os.environ["KKMEMO_NO_UPDATE_CHECK"] = "1"
+            out_env = io.StringIO()
+            with contextlib.redirect_stdout(out_env):
+                self.assertEqual(kkai_cli.main(["--repo-root", str(vault), "context", "--mode", "interactive"]), 0)
+            self.assertNotIn("kkMemo Update Available", out_env.getvalue())
+        finally:
+            if old_env_flag is None:
+                os.environ.pop("KKMEMO_NO_UPDATE_CHECK", None)
+            else:
+                os.environ["KKMEMO_NO_UPDATE_CHECK"] = old_env_flag
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(kkai_cli.main(["--repo-root", str(vault), "upgrade-engine", "--disable-check"]), 0)
+        self.assertIs(json.loads(cfg_p.read_text(encoding="utf-8")).get("auto_check_updates"), False)
+        out_dis = io.StringIO()
+        with contextlib.redirect_stdout(out_dis):
+            self.assertEqual(kkai_cli.main(["--repo-root", str(vault), "context", "--mode", "interactive"]), 0)
+        self.assertNotIn("kkMemo Update Available", out_dis.getvalue())
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(kkai_cli.main(["--repo-root", str(vault), "upgrade-engine", "--enable-check"]), 0)
+        self.assertIs(json.loads(cfg_p.read_text(encoding="utf-8")).get("auto_check_updates"), True)
+
+        # 5. --check reports update available without modifying files
+        out_chk = io.StringIO()
+        with contextlib.redirect_stdout(out_chk):
+            self.assertEqual(kkai_cli.main(["--repo-root", str(vault), "upgrade-engine", "--check"]), 0)
+        self.assertIn("Update available", out_chk.getvalue())
+        self.assertIn("v9.9.9", out_chk.getvalue())
+        self.assertFalse((vault / "99-system" / "scripts" / "kkmemo_cli.py").exists())
+
+        # 6. Zero-argument remote `upgrade-engine` clones v9.9.9 and preserves user data
+        out_upg = io.StringIO()
+        with contextlib.redirect_stdout(out_upg):
+            self.assertEqual(kkai_cli.main(["--repo-root", str(vault), "upgrade-engine"]), 0)
+        self.assertIn("Upgraded ", out_upg.getvalue())
+        self.assertIn('VERSION = "9.9.9"', (vault / "99-system" / "scripts" / "kkmemo_cli.py").read_text(encoding="utf-8"))
+        self.assertIn("mock-upstream-9.9.9-marker", (vault / "99-system" / "ONBOARDING.md").read_text(encoding="utf-8"))
+        self.assertIn("Keep my personal preference intact.", (vault / "01-state" / "profile.md").read_text(encoding="utf-8"))
+        self.assertIn("DO NOT OVERWRITE", (vault / "README.md").read_text(encoding="utf-8"))
+        cfg_after = json.loads(cfg_p.read_text(encoding="utf-8"))
+        self.assertIs(cfg_after.get("auto_check_updates"), True)
+        self.assertEqual(cfg_after.get("update_check_interval_days"), 7)
+        self.assertEqual(json.loads(st_p.read_text(encoding="utf-8")).get("notified_update_version"), "9.9.9")
+
+        # 7. Upstream template self-guard
+        self.assertTrue(kkai_cli._is_upstream_template_repo("https://github.com/intelKANG/kkMemo.git"))
+        self.assertTrue(kkai_cli._is_upstream_template_repo("git@github.com:intelKANG/kkMemo.git"))
+        self.assertFalse(kkai_cli._is_upstream_template_repo("https://github.com/alice/kkMemo.git"))
+        self.assertFalse(kkai_cli._is_upstream_template_repo("git@github.com:intelKANG/KKAI.git"))
+
+        # 8. Unreachable upstream degrades gracefully with fail backoff
+        cfg_after["upstream_repo"] = str(self.tmp_dir / "nonexistent-upstream.git")
+        cfg_p.write_text(json.dumps(cfg_after, indent=2) + "\n", encoding="utf-8")
+        st_data = json.loads(st_p.read_text(encoding="utf-8"))
+        st_data["last_update_check_epoch"] = time.time() - (8 * 86400)
+        st_data["last_update_check_fail_epoch"] = 0
+        st_data.pop("latest_upstream_version", None)
+        st_data.pop("notified_update_version", None)
+        st_p.write_text(json.dumps(st_data, indent=2) + "\n", encoding="utf-8")
+
+        out_fail = io.StringIO()
+        with contextlib.redirect_stdout(out_fail):
+            self.assertEqual(kkai_cli.main(["--repo-root", str(vault), "context", "--mode", "interactive"]), 0)
+        self.assertNotIn("kkMemo Update Available", out_fail.getvalue())
+        self.assertGreater(json.loads(st_p.read_text(encoding="utf-8")).get("last_update_check_fail_epoch", 0), time.time() - 30)
+
+        # 9. Homepage READMEs document default-on checks and how to disable
+        for rname in ("README.md", "README.zh-CN.md"):
+            rtxt = (oss_root / rname).read_text(encoding="utf-8")
+            self.assertIn("auto_check_updates", rtxt)
+            self.assertIn("--disable-check", rtxt)
+
 
 if __name__ == "__main__":
     unittest.main()
