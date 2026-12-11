@@ -90,7 +90,7 @@ git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system
 
 ## 4. Native Stdio MCP Server (12 Tools) & Chat AI App Bridges
 
-### 4.1 Zero-Dependency Stdio MCP Server (`./kkmemo mcp`) — Connect `WorkBuddy`, `Windsurf`, `Claude Desktop`, etc.
+### 4.1 Zero-Dependency Stdio MCP Server (`./kkmemo mcp`) — Connect `WorkBuddy`, `Windsurf`, `Claude Desktop`, `OpenBot`, etc.
 Built strictly on the Python 3 standard library, exposing **12 tools** to any MCP-compatible Desktop AI or coding tool:
 `kkmemo_context`, `kkmemo_search`, `kkmemo_remember`, `kkmemo_slot`, `kkmemo_automation`, `kkmemo_task`, `kkmemo_pulse`, `kkmemo_handoff`, `kkmemo_inbox_add` (`action: add|list|drop`), `kkmemo_promote` (`slug` + `mode` playbook merge), `kkmemo_supersede`, `kkmemo_log_session`.
 ```json
@@ -103,6 +103,20 @@ Built strictly on the Python 3 standard library, exposing **12 tools** to any MC
   }
 }
 ```
+
+- **Permission Tiers for Multi-Bot Apps (`OpenBot` / `OpenClaw` / `OpenMausBot`)**: Instead of configuring separate MCP servers for every new bot, mount at most **two** fixed servers across the whole app:
+  1. **`kkmemo` (`["mcp"]`, full 12 tools)** — assign ONLY to your **Lead Bot** (sole coordinator for direct `01-state/` / `02-playbooks/` writes, `04-inbox/` triage, and `sync --push`).
+  2. **`kkmemo-member` (`["mcp", "--inbox-only"]`, 3 tools: `kkmemo_context`, `kkmemo_search`, `kkmemo_inbox_add[add|list]`)** — enable as the default for all other member bots (or use `["mcp", "--read-only"]` for strict read-only bots). Member bots can look up shared memory and stage cross-AI notes into `04-inbox/` without ever overwriting main state or dropping inbox items, even when switching underlying models or providers.
+- **3-Layer Boundary & Project-Card Hygiene**: Keep thread scratchpad in the current chat and bot-local habits/SOPs inside the app's own native memory; store ONLY cross-app / cross-device durable facts in `kkMemo`. Always update existing projects via `--slug <existing>` or `kkmemo_slot` — never create new project cards for one-off releases, icon tweaks, or daily log runs. For multi-day threads, pass `if_changed_since: "<compiled_at>"` to `kkmemo_context` to check freshness in 1 line (`UNCHANGED`) with near-zero tokens.
+
+<details><summary>中文版：多 Bot 桌面应用两档 MCP 配置建议（OpenBot / OpenClaw / OpenMausBot，点击展开）</summary>
+
+1. **只配两档 MCP，以后随便加减 Bot 都不用逐个调教**：
+   - 主控 Bot（如「问问」）单独挂载全权 `kkmemo`（`args: ["mcp"]`），负责直接读写主库、审理收件箱与对外同步；
+   - 其余所有子 Bot 共享成员档 `kkmemo-member`（`args: ["mcp", "--inbox-only"]`），物理上只能查记忆和往 `04-inbox/` 递草稿，换模型或换订阅也绝对改不坏主库（纯只读场景可用 `["mcp", "--read-only"]`）。
+2. **分工边界与防重复建项目**：各 Bot 自己的工作习惯留在 App 原生记忆里，跨软件/跨电脑需要共享的长期事实才进 `kkMemo`；更新已有项目一律用 `--slug <已有标识>` 或 `kkmemo_slot`，不要为单次发版、图标调整或日常流水账新建项目卡。长会话跨天续聊时可传 `if_changed_since: "<compiled_at>"` 低成本核对是否有新记忆。
+
+</details>
 
 ### 4.2 Path 1 (Recommended): Official GitHub Connector for Chat AI Apps (`ChatGPT` / `Claude` / `Gemini`)
 1. **Repository-Scoped Access & ChatGPT GitHub App Installation**: Enable the official GitHub Connector in `ChatGPT`, `Claude`, or `Gemini` with **`Only select repositories` -> select ONLY your private `kkMemo` repo**.

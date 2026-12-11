@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import copy
 import datetime as dt
 import hashlib
 import io
@@ -57,7 +58,7 @@ _ensure_utf8_stdio()
 import redact  # noqa: E402
 
 SCHEMA_VERSION = "1.0"
-VERSION = "1.4.9"
+VERSION = "1.5.0"
 MAX_SUMMARY_LINES = 90
 MAX_KERNEL_LINES = MAX_SUMMARY_LINES
 MAX_LENS_LINES = 150
@@ -3509,20 +3510,34 @@ def _build_steward_summary_lines(
             sl.extend(prof_lines[1:] if len(prof_lines) > 1 else prof_lines)
             sl.append("")
 
-        # 2. Scheduled Automations
+        # 2. Scheduled Automations (active only in table; completed/stopped folded into footer)
         sl.append(
             "## 2. Scheduled Automations (`01-state/automations.md` — Check Before Creating Timers)"
         )
-        if automations_list:
+        active_autos = [
+            a for a in automations_list
+            if str(a.get("status") or "").strip().lower() not in ("completed", "stopped")
+        ]
+        archived_auto_cnt = len(automations_list) - len(active_autos)
+        if active_autos:
             sl.append("| ID | Title | Schedule | Trigger | Runner | Status | Notes |")
             sl.append("| :--- | :--- | :--- | :--- | :--- | :--- | :--- |")
-            for a in automations_list[:auto_cap]:
+            for a in active_autos[:auto_cap]:
                 sl.append(
                     f"| `{a['id']}` | **{a['title'][:28]}** | `{a['schedule']}` | `{a['host_trigger'][:28]}` | "
                     f"`{a['active_runner']}` | `{a['status']}` | {a['notes'][:36]} |"
                 )
-            if len(automations_list) > auto_cap:
-                sl.append(f"- *({len(automations_list) - auto_cap} more in `01-state/automations.md`)*")
+            extra_parts: List[str] = []
+            if len(active_autos) > auto_cap:
+                extra_parts.append(f"{len(active_autos) - auto_cap} more active")
+            if archived_auto_cnt > 0:
+                extra_parts.append(f"{archived_auto_cnt} completed/stopped archived")
+            if extra_parts:
+                sl.append(f"- *({', '.join(extra_parts)} in `01-state/automations.md`)*")
+        elif archived_auto_cnt > 0:
+            sl.append(
+                f"- *(No active automations; {archived_auto_cnt} completed/stopped archived in `01-state/automations.md`)*"
+            )
         else:
             sl.append(
                 "- *(No scheduled automations; claim a runner lock via `./kkmemo automation set --id ...`)*"
@@ -4019,6 +4034,83 @@ def render_cron_context(
     return "\n".join(lines) + "\n"
 
 
+def _load_catalog_entries_readonly(
+    repo_root: Path,
+    refresh: bool = False,
+    now_override: Optional[dt.datetime] = None,
+) -> Dict[str, Any]:
+    """Read `99-system/catalog.jsonl` without writing disk or scanning `03-episodes/`; rebuild only if missing or forced."""
+    cat_path = repo_root / "99-system" / "catalog.jsonl"
+    if not refresh and cat_path.is_file() and not cat_path.is_symlink():
+        entries: List[Dict[str, Any]] = []
+        try:
+            for ln in cat_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                ln_s = ln.strip()
+                if not ln_s:
+                    continue
+                try:
+                    obj = json.loads(ln_s)
+                    if isinstance(obj, dict):
+                        entries.append(obj)
+                except json.JSONDecodeError:
+                    continue
+            gen_at = ""
+            ctx_path = repo_root / "CONTEXT.md"
+            if ctx_path.is_file() and not ctx_path.is_symlink():
+                c_meta, _ = parse_frontmatter(ctx_path.read_text(encoding="utf-8", errors="replace"))
+                gen_at = str(c_meta.get("compiled_at") or "").strip()
+            if not gen_at:
+                gen_at = _iso_ts(now_override or dt.datetime.now(dt.timezone.utc))
+            return {"entries": entries, "stats": {"generated_at": gen_at}}
+        except OSError:
+            pass
+    return _with_repo_lock(repo_root, lambda: build_catalog_and_stats(repo_root))
+
+
+def _check_context_unchanged_since(repo_root: Path, since_token: str, mode: str) -> Optional[str]:
+    """Return a 1-line UNCHANGED notice when compiled_at matches `since_token` and no hot-state file is newer."""
+    token = (since_token or "").strip().strip('"').strip("'")
+    if not token:
+        return None
+    eff_mode = (mode or "interactive").strip().lower()
+    if eff_mode == "autonomous":
+        target = repo_root / "00-lenses" / "steward.md"
+    elif eff_mode == "advisor":
+        target = repo_root / "00-lenses" / "advisor.md"
+    else:
+        target = repo_root / "CONTEXT.md"
+    if not target.is_file() or target.is_symlink():
+        target = repo_root / "CONTEXT.md"
+    if not target.is_file() or target.is_symlink():
+        return None
+    try:
+        meta, _ = parse_frontmatter(target.read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        return None
+    compiled_at = str(meta.get("compiled_at") or "").strip()
+    if not compiled_at or compiled_at != token:
+        return None
+    compiled_dt = _parse_dt_safe(compiled_at)
+    if compiled_dt is None:
+        return None
+    compiled_epoch = compiled_dt.timestamp()
+    for rel_dir in ("01-state", "01-state/projects", "02-playbooks", "04-inbox"):
+        d = repo_root / rel_dir
+        if not d.is_dir() or d.is_symlink():
+            continue
+        try:
+            for p in d.iterdir():
+                if not p.name.endswith(".md") or p.name.startswith(".") or p.name.lower() == "readme.md":
+                    continue
+                if p.is_symlink() or not p.is_file():
+                    continue
+                if p.stat().st_mtime > compiled_epoch + 1.0:
+                    return None
+        except OSError:
+            return None
+    return f"UNCHANGED (compiled_at: {compiled_at}; no new memory updates since your last read)\n"
+
+
 def render_focused_context(
     repo_root: Path,
     cwd: Optional[str] = None,
@@ -4044,20 +4136,27 @@ def render_focused_context(
     is_en = ui_skeleton == "en"
 
     ctx_path = repo_root / "CONTEXT.md"
-    if refresh or not ctx_path.exists() or eff_mode in ("autonomous", "advisor"):
+    steward_file = repo_root / "00-lenses" / "steward.md"
+    advisor_file = repo_root / "00-lenses" / "advisor.md"
+    needs_compile = bool(
+        refresh
+        or not ctx_path.exists()
+        or (eff_mode == "autonomous" and not steward_file.exists())
+        or (eff_mode == "advisor" and not advisor_file.exists())
+    )
+    if needs_compile:
         def _refresh_views() -> None:
             idx_d_inner = build_catalog_and_stats(repo_root)
             compile_hot_context(repo_root, idx_d_inner, now_override=now_override)
         _with_repo_lock(repo_root, _refresh_views)
 
     if eff_mode == "advisor":
-        advisor_file = repo_root / "00-lenses" / "advisor.md"
         if advisor_file.exists():
             return advisor_file.read_text(encoding="utf-8", errors="replace")
         owner_tz = _resolve_owner_tz(repo_root)
         ref_now = now_override.astimezone(owner_tz) if now_override else dt.datetime.now(owner_tz)
         today = ref_now.strftime("%Y-%m-%d")
-        idx_d = build_catalog_and_stats(repo_root)
+        idx_d = _load_catalog_entries_readonly(repo_root, refresh=refresh, now_override=now_override)
         cool_cfg = _load_cooling_config(repo_root)
         active_ws, _, task_rows = _parse_handoff_workstreams_and_tasks(
             repo_root / "01-state" / "handoff.md", ref_now, cool_cfg["handoff_ttl_days"], cool_cfg["handoff_immunity_floor"]
@@ -4084,13 +4183,12 @@ def render_focused_context(
         return "\n".join(a_lines) + "\n"
 
     if eff_mode == "autonomous":
-        steward_file = repo_root / "00-lenses" / "steward.md"
         if not agent and steward_file.exists():
             return steward_file.read_text(encoding="utf-8", errors="replace")
         owner_tz = _resolve_owner_tz(repo_root)
         ref_now = now_override.astimezone(owner_tz) if now_override else dt.datetime.now(owner_tz)
         today = ref_now.strftime("%Y-%m-%d")
-        idx_d = build_catalog_and_stats(repo_root)
+        idx_d = _load_catalog_entries_readonly(repo_root, refresh=refresh, now_override=now_override)
         cool_cfg = _load_cooling_config(repo_root)
         active_ws, _, task_rows = _parse_handoff_workstreams_and_tasks(
             repo_root / "01-state" / "handoff.md", ref_now, cool_cfg["handoff_ttl_days"], cool_cfg["handoff_immunity_floor"]
@@ -4229,8 +4327,15 @@ def cmd_context(args: argparse.Namespace, repo_root: Path) -> int:
     mode = getattr(args, "mode", "interactive") or "interactive"
     no_pull = bool(getattr(args, "no_pull", False))
     has_now = bool(getattr(args, "now", None))
+    do_refresh = bool(getattr(args, "refresh", False) or has_now)
+    if_changed_since = getattr(args, "if_changed_since", None)
     if not no_pull and not has_now:
         _fast_smart_pull_if_stale(repo_root)
+    if if_changed_since and not do_refresh:
+        unchanged_msg = _check_context_unchanged_since(repo_root, str(if_changed_since), mode)
+        if unchanged_msg is not None:
+            print(unchanged_msg, end="")
+            return 0
     ref_now = _effective_now(getattr(args, "now", None), repo_root)
     txt = render_focused_context(
         repo_root,
@@ -4238,7 +4343,7 @@ def cmd_context(args: argparse.Namespace, repo_root: Path) -> int:
         scope=getattr(args, "scope", None),
         mode=mode,
         agent=getattr(args, "agent", None),
-        refresh=bool(getattr(args, "refresh", False) or has_now),
+        refresh=do_refresh,
         now_override=ref_now if has_now else None,
     )
     if mode == "interactive" and not no_pull and not has_now:
@@ -5155,7 +5260,12 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
             init_note += "; " + "; ".join(slot_notes)
         history_rows.append(f"| `{today}` | `present` | {init_note.replace('|', '/')} | `{args.source}` |")
 
-    summary_src = final_narrative or " ".join(f"{k}={v}" for k, v, _, _ in final_slots) or safe_title
+    clean_narr_lines = [
+        ln.strip()
+        for ln in (final_narrative or "").splitlines()
+        if ln.strip() and not ln.strip().startswith(("|", "#"))
+    ]
+    summary_src = " ".join(clean_narr_lines) or " ".join(f"{k}={v}" for k, v, _, _ in final_slots) or safe_title
     summary_line = summary_src.replace("\n", " ").strip()[:160][:140]
     tags_yaml = ", ".join(_yaml_dq(t) for t in tags)
 
@@ -5216,6 +5326,36 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
             f"[kkmemo hint] Playbook '{target_path.name}' has {rendered_lines} lines (>{PLAYBOOK_SOFT_LINE_WARN}); "
             "consider '--mode upsert' to merge duplicate rules while keeping key examples."
         )
+    if args.type == "project" and not is_upgrade:
+        proj_dir = repo_root / "01-state" / "projects"
+        new_slug = target_path.stem
+        new_toks = {t for t in _cjk_query_tokens(f"{safe_title} {new_slug}") if len(t) >= 2}
+        similar_stems: List[str] = []
+        if proj_dir.is_dir():
+            for existing_p in sorted(proj_dir.glob("*.md")):
+                if existing_p == target_path or existing_p.is_symlink() or existing_p.name.startswith(".") or existing_p.name.lower() == "readme.md":
+                    continue
+                ex_meta, _ = parse_frontmatter(existing_p.read_text(encoding="utf-8", errors="replace"))
+                if str(ex_meta.get("status", "active")).lower() in RETIRED_STATUSES:
+                    continue
+                ex_stem = existing_p.stem
+                ex_title = str(ex_meta.get("title") or ex_stem)
+                ex_toks = {t for t in _cjk_query_tokens(f"{ex_title} {ex_stem}") if len(t) >= 2}
+                prefix_hit = (
+                    new_slug.startswith(ex_stem + "-")
+                    or ex_stem.startswith(new_slug + "-")
+                    or (len(ex_stem) >= 4 and ex_stem in new_slug)
+                )
+                overlap = new_toks & ex_toks
+                if prefix_hit or len(overlap) >= 2:
+                    similar_stems.append(ex_stem)
+        if similar_stems:
+            shown = ", ".join(similar_stems[:3])
+            print(
+                f"[kkmemo hint] Similar active project(s) already exist: {shown}. "
+                f"To avoid duplicate project cards, prefer '--slug {similar_stems[0]}' or "
+                f"'./kkmemo slot {similar_stems[0]} --set k=v' instead of creating a new project file."
+            )
     _promote_topic_scopes(repo_root)
     final_meta, _ = parse_frontmatter(target_path.read_text(encoding="utf-8", errors="replace"))
     eff_final_scope = str(final_meta.get("scope") or scope)
@@ -7851,6 +7991,10 @@ def _extract_session_turns_from_jsonl(fpath: Path) -> List[Tuple[str, str]]:
             continue
         if text.lstrip().lower().startswith(boilerplate_prefixes):
             continue
+        if role == "user":
+            text = _strip_injected_prompt_wrappers(text)
+            if not text:
+                continue
         if turns and turns[-1] == (role, text):
             continue
         turns.append((role, text))
@@ -7966,6 +8110,10 @@ def _strip_injected_prompt_wrappers(raw_text: str) -> str:
         "user_settings_change",
         "environment_context",
         "system-reminder",
+        "openbot_saved_memories",
+        "agent_memories",
+        "files_mentioned_by_the_user",
+        "applications_mentioned_by_the_user",
     ):
         s = re.sub(rf"(?is)<{tag}(?:\s[^>]*)?>[\s\S]*?</{tag}>", "", s)
     s = re.sub(r"(?is)<external_codex_apps[^>]*>[\s\S]*?</external_codex_apps[^>]*>", "", s)
@@ -11288,6 +11436,7 @@ MCP_TOOLS = [
                 "agent": {"type": "string", "description": "Optional agent or team/role name for autonomous/cron ownership filtering."},
                 "refresh": {"type": "boolean", "description": "Recompile CONTEXT.md & 00-lenses/ before returning."},
                 "no_pull": {"type": "boolean", "description": "Skip automatic 5-min lightweight remote pull check."},
+                "if_changed_since": {"type": "string", "description": "Optional compiled_at timestamp from a previous context read; returns 1-line UNCHANGED if no new memory updates occurred."},
             },
         },
     },
@@ -11613,12 +11762,68 @@ def _with_repo_lock(repo_root: Path, fn: Any) -> Any:
                     pass
 
 
-def _mcp_dispatch_tool(name: str, t_args: Dict[str, Any], repo_root: Path) -> Tuple[int, str]:
+def _filter_mcp_tools(tools: List[Dict[str, Any]], access_mode: str = "full") -> List[Dict[str, Any]]:
+    """Filter MCP tool schemas by server permission tier (`full`, `inbox-only`, or `read-only`)."""
+    mode = (access_mode or "full").strip().lower()
+    if mode == "full":
+        return tools
+    if mode == "read-only":
+        return [copy.deepcopy(t) for t in tools if t.get("name") in ("kkmemo_context", "kkmemo_search")]
+    if mode == "inbox-only":
+        filtered: List[Dict[str, Any]] = []
+        for t in tools:
+            tname = t.get("name")
+            if tname in ("kkmemo_context", "kkmemo_search"):
+                filtered.append(copy.deepcopy(t))
+            elif tname == "kkmemo_inbox_add":
+                tc = copy.deepcopy(t)
+                tc["description"] = (
+                    "Stage or list candidates in 04-inbox/ (`action`: add | list; "
+                    "inbox-only member tier cannot drop or modify main state)."
+                )
+                props = tc.get("inputSchema", {}).get("properties", {})
+                if "action" in props and isinstance(props["action"], dict):
+                    props["action"]["enum"] = ["add", "list"]
+                props.pop("candidate", None)
+                props.pop("reason", None)
+                filtered.append(tc)
+        return filtered
+    return tools
+
+
+def _mcp_dispatch_tool(
+    name: str,
+    t_args: Dict[str, Any],
+    repo_root: Path,
+    access_mode: str = "full",
+) -> Tuple[int, str]:
     if not isinstance(t_args, dict):
         return 1, "Tool arguments must be a JSON object"
     if name.startswith("kkai_"):
         name = "kkmemo_" + name[5:]
-    if name != "kkmemo_search":
+    mode = (access_mode or "full").strip().lower()
+    if mode == "read-only" and name not in ("kkmemo_context", "kkmemo_search"):
+        return (
+            1,
+            f"[kkmemo mcp] Permission denied: '{name}' is blocked in --read-only mode "
+            "(allowed: kkmemo_context, kkmemo_search).",
+        )
+    if mode == "inbox-only":
+        if name not in ("kkmemo_context", "kkmemo_search", "kkmemo_inbox_add"):
+            return (
+                1,
+                f"[kkmemo mcp] Permission denied: '{name}' is blocked in --inbox-only mode "
+                "(allowed: kkmemo_context, kkmemo_search, kkmemo_inbox_add[add|list]).",
+            )
+        if name == "kkmemo_inbox_add":
+            ib_act = str(t_args.get("action") or "add").strip().lower()
+            if ib_act not in ("add", "list"):
+                return (
+                    1,
+                    f"[kkmemo mcp] Permission denied: action='{ib_act}' is blocked in --inbox-only mode "
+                    "(allowed: add, list).",
+                )
+    if name not in ("kkmemo_search", "kkmemo_context"):
         return _with_repo_lock(repo_root, lambda: _mcp_dispatch_tool_unlocked(name, t_args, repo_root))
     return _mcp_dispatch_tool_unlocked(name, t_args, repo_root)
 
@@ -11640,15 +11845,21 @@ def _mcp_dispatch_tool_unlocked(name: str, t_args: Dict[str, Any], repo_root: Pa
         if name == "kkmemo_context":
             mode = t_args.get("mode", "interactive") or "interactive"
             no_pull = bool(t_args.get("no_pull", False))
+            do_refresh = bool(t_args.get("refresh", False))
+            if_changed_since = t_args.get("if_changed_since")
             if not no_pull:
                 _fast_smart_pull_if_stale(repo_root)
+            if if_changed_since and not do_refresh:
+                unchanged_msg = _check_context_unchanged_since(repo_root, str(if_changed_since), mode)
+                if unchanged_msg is not None:
+                    return 0, unchanged_msg.strip()
             txt = render_focused_context(
                 repo_root,
                 cwd=t_args.get("cwd"),
                 scope=t_args.get("scope"),
                 mode=mode,
                 agent=t_args.get("agent"),
-                refresh=bool(t_args.get("refresh", False)),
+                refresh=do_refresh,
             )
             if mode == "interactive" and not no_pull:
                 upd = _check_upstream_update_notice(repo_root)
@@ -11815,17 +12026,18 @@ def _mcp_dispatch_tool_unlocked(name: str, t_args: Dict[str, Any], repo_root: Pa
     return rc, buf.getvalue().strip()
 
 
-def cmd_mcp(repo_root: Path) -> int:
+def cmd_mcp(repo_root: Path, access_mode: str = "full") -> int:
     import importlib
     import importlib.util
 
+    eff_access_mode = (access_mode or "full").strip().lower()
     script_file = Path(__file__).resolve()
     try:
         loaded_mtime_ns = script_file.stat().st_mtime_ns
     except OSError:
         loaded_mtime_ns = 0
     active_dispatcher = _mcp_dispatch_tool
-    active_tools = MCP_TOOLS
+    active_tools = _filter_mcp_tools(MCP_TOOLS, eff_access_mode)
     active_version = VERSION
     last_framing = "newline"
 
@@ -11841,7 +12053,7 @@ def cmd_mcp(repo_root: Path) -> int:
                     hot_mod = importlib.util.module_from_spec(spec)
                     spec.loader.exec_module(hot_mod)
                     active_dispatcher = hot_mod._mcp_dispatch_tool
-                    active_tools = hot_mod.MCP_TOOLS
+                    active_tools = hot_mod._filter_mcp_tools(hot_mod.MCP_TOOLS, eff_access_mode)
                     active_version = hot_mod.VERSION
                     loaded_mtime_ns = cur_mtime_ns
         except Exception:
@@ -11891,7 +12103,7 @@ def cmd_mcp(repo_root: Path) -> int:
             if t_args is None:
                 t_args = {}
             try:
-                rc, out_txt = active_dispatcher(t_name, t_args, repo_root)
+                rc, out_txt = active_dispatcher(t_name, t_args, repo_root, access_mode=eff_access_mode)
             except Exception as exc:
                 rc, out_txt = 1, f"[kkmemo mcp] Internal error in {t_name}: {exc}"
             _mcp_write_message(
@@ -12023,6 +12235,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ctx.add_argument("--agent", default=None, help="Agent or team/role name (e.g. muse, openclaw, steward-bot/ops)")
     p_ctx.add_argument("--refresh", action="store_true", help="Recompile before returning")
     p_ctx.add_argument("--no-pull", action="store_true", help="Skip automatic 5-min lightweight remote pull check")
+    p_ctx.add_argument("--if-changed-since", dest="if_changed_since", default=None, help="Return 1-line UNCHANGED if vault compiled_at & hot state have not changed since this timestamp")
     p_ctx.add_argument("--now", default=None, help="ISO date/datetime override (testing)")
 
     # 2. inbox
@@ -12324,7 +12537,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_bump.add_argument("part", nargs="?", choices=["patch", "minor", "major"], default="patch")
     p_bump.add_argument("--set", dest="set_version", default=None, help="Set explicit X.Y.Z SemVer")
 
-    sub.add_parser("mcp", help="Run zero-dependency MCP stdio JSON-RPC 2.0 server (12 tools)")
+    p_mcp = sub.add_parser("mcp", help="Run zero-dependency MCP stdio JSON-RPC 2.0 server (12 tools; supports --inbox-only / --read-only)")
+    mcp_tier_grp = p_mcp.add_mutually_exclusive_group()
+    mcp_tier_grp.add_argument("--inbox-only", dest="inbox_only", action="store_true", help="Member-bot tier: expose only kkmemo_context, kkmemo_search, and kkmemo_inbox_add (add|list)")
+    mcp_tier_grp.add_argument("--read-only", dest="read_only", action="store_true", help="Read-only tier: expose only kkmemo_context and kkmemo_search")
 
     return parser
 
@@ -12390,7 +12606,12 @@ def _dispatch_command(args: argparse.Namespace, repo_root: Path) -> int:
     if args.command == "bump":
         return cmd_bump(args, repo_root)
     if args.command == "mcp":
-        return cmd_mcp(repo_root)
+        mcp_mode = (
+            "read-only"
+            if getattr(args, "read_only", False)
+            else ("inbox-only" if getattr(args, "inbox_only", False) else "full")
+        )
+        return cmd_mcp(repo_root, access_mode=mcp_mode)
     return 0
 
 

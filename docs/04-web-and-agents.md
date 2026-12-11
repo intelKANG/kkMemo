@@ -107,3 +107,11 @@ Running `./kkmemo install --mode autonomous --agent <bot-name>` prints a prompt 
 | **Exclusive Timer Lock** | `./kkmemo automation set --id <id> --runner <bot> ...` (`01-state/automations.md`) | Cron or polling jobs claim a lock first; if `<id>` is already held by another active runner, returns `BLOCKED` (exit `1`) unless `--force-takeover` is explicitly requested. |
 | **2-Reminder Cap & `[AWAY]` Quiet Mode** | `./kkmemo task nudge <id> --source <bot>`<br>`./kkmemo task add --away --expires YYYY-MM-DD` | Call `task nudge` before reminding; returns `SUPPRESSED` (exit `1`) once nudges hit 2 (`nudges:2/2(MAX)`), while snoozed/muted, or during `--away` windows. |
 | **Zero-Commit Clean Checks** | Routine check exit policy | Real updates run `./kkmemo sync --push`; routine checks with nothing new perform **0 writes, 0 commits, and 0 pushes**. |
+
+### 2.4 Multi-Bot Desktop Apps (`OpenBot`, `OpenClaw`, `OpenMausBot`) — 2-Tier MCP Setup
+
+When one desktop app hosts many specialized bots (each with multiple concurrent threads), avoid per-bot custom configs and mount at most **two** Stdio MCP servers:
+
+- **Lead Bot (`./kkmemo mcp`, 12 tools)**: Assign full read/write access solely to the coordinator bot to manage `01-state/`, `02-playbooks/`, `04-inbox/` triage, and `sync --push`.
+- **All Other Member Bots (`./kkmemo mcp --inbox-only`, 3 tools)**: Expose only `kkmemo_context`, `kkmemo_search`, and `kkmemo_inbox_add` (`add` | `list` only — `drop` and direct state mutations are blocked at the tool layer). For strict read-only bots, use `./kkmemo mcp --read-only` (2 tools).
+- **Clean Boundaries & Long Threads**: Keep per-bot habits inside the app's native memory and use `kkMemo` only for cross-app/cross-device shared truth. Update existing projects in-place via `--slug` or `kkmemo_slot` (never spawn new project cards for one-off releases or daily run logs), and pass `if_changed_since: "<compiled_at>"` in long-running threads for a 1-line `UNCHANGED` freshness check.

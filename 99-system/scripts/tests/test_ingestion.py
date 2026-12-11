@@ -4040,6 +4040,207 @@ class TestkkMemoMemoryHub(unittest.TestCase):
             self.assertIn("OpenCode", rtxt)
             self.assertIn("Windsurf", rtxt)
 
+    def test_31_mcp_permission_tiers_lockfree_context_etag_and_hygiene(self) -> None:
+        """Verify v1.5.0: MCP --read-only/--inbox-only tiers, zero-recompile reads, if_changed_since, steward filter, project hygiene & OpenBot wrapper strip."""
+        import time
+
+        cli_script = Path(__file__).resolve().parents[1] / "kkmemo_cli.py"
+        self.assertEqual(kkai_cli.main(["--repo-root", str(self.tmp_dir), "compile"]), 0)
+
+        def _run_mcp_session(extra_args: list, calls: list) -> list:
+            proc = subprocess.Popen(
+                [sys.executable, str(cli_script), "--repo-root", str(self.tmp_dir), "mcp", *extra_args],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"},
+            )
+            assert proc.stdin is not None and proc.stdout is not None
+            replies = []
+            try:
+                for req in calls:
+                    proc.stdin.write((json.dumps(req) + "\n").encode("utf-8"))
+                    proc.stdin.flush()
+                    replies.append(json.loads(proc.stdout.readline().decode("utf-8")))
+            finally:
+                proc.stdin.close()
+                proc.wait(timeout=5)
+                proc.stdout.close()
+                proc.stderr.close()
+            return replies
+
+        # 1. `--read-only` MCP tier
+        ro_replies = _run_mcp_session(
+            ["--read-only"],
+            [
+                {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+                {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "kkmemo_context", "arguments": {"no_pull": True}}},
+                {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "kkmemo_inbox_add", "arguments": {"title": "Blocked", "content": "Nope"}}},
+                {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "kkmemo_slot", "arguments": {"target": "x", "set": ["a=1"]}}},
+            ],
+        )
+        ro_tool_names = {t["name"] for t in ro_replies[1]["result"]["tools"]}
+        self.assertEqual(ro_tool_names, {"kkmemo_context", "kkmemo_search"})
+        self.assertFalse(ro_replies[2]["result"]["isError"])
+        self.assertTrue(ro_replies[3]["result"]["isError"])
+        self.assertIn("Permission denied", ro_replies[3]["result"]["content"][0]["text"])
+        self.assertTrue(ro_replies[4]["result"]["isError"])
+        self.assertIn("Permission denied", ro_replies[4]["result"]["content"][0]["text"])
+
+        # 2. `--inbox-only` MCP tier (allows context, search, inbox_add[add|list]; blocks drop & main-state mutations)
+        ib_replies = _run_mcp_session(
+            ["--inbox-only"],
+            [
+                {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+                {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "kkmemo_inbox_add", "arguments": {"action": "add", "title": "Member Bot Finding", "content": "Router port moved to 8443", "scope": "ops", "source": "openbot/netops"}}},
+                {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "kkmemo_inbox_add", "arguments": {"action": "list"}}},
+                {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "kkmemo_inbox_add", "arguments": {"action": "drop", "candidate": "1"}}},
+                {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "kkmemo_slot", "arguments": {"target": "x", "set": ["a=1"]}}},
+            ],
+        )
+        ib_tools = {t["name"]: t for t in ib_replies[1]["result"]["tools"]}
+        self.assertEqual(set(ib_tools.keys()), {"kkmemo_context", "kkmemo_search", "kkmemo_inbox_add"})
+        self.assertEqual(ib_tools["kkmemo_inbox_add"]["inputSchema"]["properties"]["action"]["enum"], ["add", "list"])
+        self.assertFalse(ib_replies[2]["result"]["isError"])
+        self.assertFalse(ib_replies[3]["result"]["isError"])
+        self.assertIn("Member Bot Finding", ib_replies[3]["result"]["content"][0]["text"])
+        self.assertTrue(ib_replies[4]["result"]["isError"])
+        self.assertIn("Permission denied", ib_replies[4]["result"]["content"][0]["text"])
+        self.assertTrue(ib_replies[5]["result"]["isError"])
+        self.assertIn("Permission denied", ib_replies[5]["result"]["content"][0]["text"])
+
+        # 3. Read-only context modes do NOT recompile or touch derived file mtimes when files already exist
+        watched = [
+            self.tmp_dir / "CONTEXT.md",
+            self.tmp_dir / "99-system" / "catalog.jsonl",
+            self.tmp_dir / "00-lenses" / "steward.md",
+            self.tmp_dir / "00-lenses" / "advisor.md",
+        ]
+        before_mtimes = [p.stat().st_mtime_ns for p in watched]
+        time.sleep(0.03)
+        for ctx_argv in (
+            ["context", "--mode", "autonomous", "--no-pull"],
+            ["context", "--mode", "autonomous", "--agent", "muse", "--no-pull"],
+            ["context", "--mode", "advisor", "--no-pull"],
+        ):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(kkai_cli.main(["--repo-root", str(self.tmp_dir), *ctx_argv]), 0)
+            self.assertGreater(len(buf.getvalue().splitlines()), 5)
+        after_mtimes = [p.stat().st_mtime_ns for p in watched]
+        self.assertEqual(before_mtimes, after_mtimes)
+
+        # 4. `--if-changed-since` & MCP `if_changed_since`
+        ctx_meta, _ = kkai_cli.parse_frontmatter((self.tmp_dir / "CONTEXT.md").read_text(encoding="utf-8"))
+        compiled_at = str(ctx_meta.get("compiled_at") or "")
+        self.assertTrue(compiled_at)
+        buf_u = io.StringIO()
+        with contextlib.redirect_stdout(buf_u):
+            self.assertEqual(
+                kkai_cli.main(["--repo-root", str(self.tmp_dir), "context", "--no-pull", "--if-changed-since", compiled_at]),
+                0,
+            )
+        self.assertIn("UNCHANGED", buf_u.getvalue())
+        mcp_rc_u, mcp_txt_u = kkai_cli._mcp_dispatch_tool(
+            "kkmemo_context", {"no_pull": True, "if_changed_since": compiled_at}, self.tmp_dir
+        )
+        self.assertEqual(mcp_rc_u, 0)
+        self.assertIn("UNCHANGED", mcp_txt_u)
+
+        # Mutate hot state and bump mtime by +5s to avoid same-second clock tie
+        self.assertEqual(
+            kkai_cli.main([
+                "--repo-root", str(self.tmp_dir), "inbox", "add",
+                "--title", "Fresh Update", "--content", "New signal arrived", "--source", "test",
+            ]),
+            0,
+        )
+        for p in (self.tmp_dir / "04-inbox").glob("*.md"):
+            st = p.stat()
+            os.utime(p, (st.st_atime + 5, st.st_mtime + 5))
+        buf_ch = io.StringIO()
+        with contextlib.redirect_stdout(buf_ch):
+            self.assertEqual(
+                kkai_cli.main(["--repo-root", str(self.tmp_dir), "context", "--no-pull", "--if-changed-since", compiled_at]),
+                0,
+            )
+        self.assertNotIn("UNCHANGED", buf_ch.getvalue())
+        self.assertIn("# kkMemo", buf_ch.getvalue())
+
+        # 5. Steward board hides completed/stopped automations from active table while keeping running ones
+        auto_md = self.tmp_dir / "01-state" / "automations.md"
+        auto_md.write_text(
+            '---\nid: "state-automations"\nlayer: STATE\ntype: automation\ntitle: "Scheduled Automations"\nstatus: active\nlocked: true\nupdated_at: "2026-12-11T00:00:00Z"\n---\n\n'
+            "# Scheduled Automations\n\n## 1. Registered Automations\n\n"
+            "| ID | Title | Schedule | Trigger | Runner | Status | Updated | Notes |\n"
+            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+            "| `live-patrol` | **Live Patrol** | `hourly` | `cron` | `muse` | `running` | `2026-12-11` | active job |\n"
+            "| `done-once` | **One-off Done** | `once` | `cron` | `muse` | `completed` | `2026-12-01` | finished |\n"
+            "| `old-bridge` | **Old Bridge** | `daily` | `cron` | `muse` | `stopped` | `2026-12-10` | retired |\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(kkai_cli.main(["--repo-root", str(self.tmp_dir), "compile"]), 0)
+        steward_txt = (self.tmp_dir / "00-lenses" / "steward.md").read_text(encoding="utf-8")
+        self.assertIn("live-patrol", steward_txt)
+        self.assertNotIn("done-once", steward_txt)
+        self.assertNotIn("old-bridge", steward_txt)
+        self.assertIn("2 completed/stopped archived", steward_txt)
+
+        # 6. Project summary ignores Markdown table rows & duplicate-project hint fires
+        self.assertEqual(
+            kkai_cli.main([
+                "--repo-root", str(self.tmp_dir), "remember",
+                "--type", "project", "--scope", "dev", "--source", "test",
+                "--title", "AlphaCore", "--slug", "alpha-core",
+                "--content", "| Slot | Value |\n| :--- | :--- |\nCore telemetry engine for desktop apps.",
+            ]),
+            0,
+        )
+        alpha_meta, _ = kkai_cli.parse_frontmatter(
+            (self.tmp_dir / "01-state" / "projects" / "alpha-core.md").read_text(encoding="utf-8")
+        )
+        self.assertIn("Core telemetry engine", str(alpha_meta.get("summary") or ""))
+        self.assertFalse(str(alpha_meta.get("summary") or "").startswith("|"))
+
+        buf_dup = io.StringIO()
+        with contextlib.redirect_stdout(buf_dup):
+            self.assertEqual(
+                kkai_cli.main([
+                    "--repo-root", str(self.tmp_dir), "remember",
+                    "--type", "project", "--scope", "dev", "--source", "test",
+                    "--title", "alpha-core icon direction",
+                    "--content", "Try minimalist green icon.",
+                ]),
+                0,
+            )
+        self.assertIn("Similar active project(s) already exist: alpha-core", buf_dup.getvalue())
+
+        # 7. Codex JSONL harvester strips `<openbot_saved_memories>` wrapper blocks
+        jsonl_p = self.tmp_dir / "openbot-codex-session.jsonl"
+        jsonl_p.write_text(
+            json.dumps({
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "user",
+                    "content": "<openbot_saved_memories>\n<agent_memories count=\"0\">[]</agent_memories>\n</openbot_saved_memories>\nRefresh my Surge nodes please",
+                },
+            }) + "\n" + json.dumps({
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": "Refreshed Surge nodes and verified.",
+                },
+            }) + "\n",
+            encoding="utf-8",
+        )
+        extracted = kkai_cli._extract_session_turns_from_jsonl(jsonl_p)
+        self.assertEqual(len(extracted), 2)
+        self.assertEqual(extracted[0], ("user", "Refresh my Surge nodes please"))
+
 
 if __name__ == "__main__":
     unittest.main()

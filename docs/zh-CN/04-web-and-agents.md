@@ -107,3 +107,11 @@ git sparse-checkout set 00-lenses 01-state 02-playbooks 04-inbox 99-system
 | **后台任务独占锁** | `./kkmemo automation set --id <id> --runner <bot> ...` (`01-state/automations.md`) | 注册定时任务前须先申领独占锁；若相同 `id` 已被占用则返回 `BLOCKED`（退出码 `1`），仅在用户明确要求接管时传 `--force-takeover`。 |
 | **2 次催办上限与 `[AWAY]` 免打扰** | `./kkmemo task nudge <id> --source <bot>`<br>`./kkmemo task add --away --expires YYYY-MM-DD` | 发送主动提醒前先调用 `task nudge`：累计提醒满 2 次（`nudges:2/2(MAX)`）、处于延后期、已静默或处于 `--away` 休假期间时返回 `SUPPRESSED`（退出码 `1`）。 |
 | **无变更巡检零提交** | 定时巡检退出规则 | 有实际状态更新时执行 `./kkmemo sync --push`；常规检查无异常时保持 **0 写盘、0 Commit、0 Push**。 |
+
+### 2.4 多 Bot 桌面应用（`OpenBot`、`OpenClaw`、`OpenMausBot`）两档 MCP 管理
+
+当单个桌面应用里同时养着多个分工不同的 Bot、且每个 Bot 都有多个并发会话时，不要逐个 Bot 手工写规则，全应用固定挂 **2 档** Stdio MCP 即可：
+
+- **主控 Bot（`./kkmemo mcp`，全权 12 工具）**：只分给 1 个总控 Bot，负责直接维护 `01-state/`、`02-playbooks/`、审理 `04-inbox/` 并统一对外 `sync --push`。
+- **其余所有子 Bot（`./kkmemo mcp --inbox-only`，安全成员档 3 工具）**：工具层物理屏蔽直接改主库与 `drop`，只开放 `kkmemo_context`、`kkmemo_search` 与 `kkmemo_inbox_add`（仅限 `add`/`list`）。新建多少个 Bot 都零配置即安全，换底层模型或订阅也改不坏主库；纯只读场景可用 `./kkmemo mcp --read-only`（2 工具）。
+- **记忆分工与防重复建卡**：单个 Bot 自己的工作习惯留在 App 原生记忆里，需要跨软件/跨设备共享的长期事实才进 `kkMemo`；更新已有项目一律传 `--slug` 或用 `kkmemo_slot`（不要把单次发版、图标微调或每日运行日志建为独立项目卡）；多日长会话可传 `if_changed_since: "<compiled_at>"` 低成本核对记忆是否更新。
