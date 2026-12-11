@@ -6,7 +6,7 @@
 
 > Shared long-term memory across all your AI agents and chat apps · Plain Markdown in your private GitHub repo · Obsidian-ready · Zero dependencies
 >
-> **Quick Navigation**: [Overview](#1-overview) · [Key Features](#2-key-features) · [More Capabilities](#3-more-capabilities) · [Setup & Everyday Workflow](#4-setup--everyday-workflow) · [FAQ, Supported Clients & Documentation](#5-faq-supported-clients--documentation)
+> **Quick Navigation**: [Overview](#1-overview) · [Quick Start & Everyday Workflow](#2-quick-start--everyday-workflow) · [Key Features & Comparison](#3-key-features--comparison) · [More Capabilities](#4-more-capabilities) · [FAQ, Supported Clients & Documentation](#5-faq-supported-clients--documentation)
 
 ## 1. Overview
 
@@ -19,7 +19,86 @@ Context discussed in Chat AI apps (mobile, web & desktop chat apps) gets lost wh
 
 <p align="center"><img src="./assets/demo-en.svg" width="100%" alt="kkMemo — Shared long-term memory across your AI agents and chat apps in private GitHub Markdown" /></p>
 
-## 2. Key Features
+> **Works out of the box with**: `Claude Code` · `Codex` · `Cursor` · `Windsurf` · `OpenCode` · `Antigravity` · `T3 Code` · `DeepSeek Harness` · `ChatGPT` · `Claude` · `OpenClaw` / `Muse` (+ any `AGENTS.md` or MCP client)
+
+**What it feels like in practice**:
+1. On mobile **ChatGPT**, you finalize a service refactor and decide the staging API runs on port `8443` — saved to your private repo.
+2. Back at your desk, you open **Cursor** or **OpenCode** and ask *"Pick up where we left off"* — kkMemo pulls the latest state automatically and loads a ~90-line summary with port `8443` and next steps.
+3. After finishing the change, your Desktop AI updates the project state, scrubs secrets, and archives the full transcript locally for future search.
+
+<details>
+<summary>👀 Preview a real compiled <code>CONTEXT.md</code> hot summary (full sample: <code>examples/CONTEXT.example.md</code>)</summary>
+
+```markdown
+# kkMemo — Global Memory Summary
+- Live Counts: State 7 | Playbooks 6 | Episodes 4 | Inbox 3 | Lenses 3
+- ✈️ Active [AWAY] / DND Window: Kyoto Autumn Break (until 2026-11-24)
+- 🤖 Active Automations (2): ssl-patrol[ops-bot/infra], morning-digest[steward-bot]
+- 📬 Inbox Triage Pending (3) — ask AI to "Review inbox" to promote or drop
+
+## 1. Global Profile & Redlines (01-state/profile.md)
+- Lead with the conclusion; update key-value slots in-turn when server configs or ADRs change.
+
+## 2. Active Workstreams (01-state/handoff.md)
+| Workstream | Scope | Agent | Updated | Completed | Next Steps |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **VoiceNotes Desktop** | `dev` | `claude-code` | `2026-11-19` | Wired Tauri hotkeys & ring buffer | Add Whisper hot-swap selector |
+| **Home NAS Health Patrol** | `ops` | `codex` | `2026-11-18` | Migrated SMART alert script | Connect daily digest alert |
+
+## 3. Domain Context Lenses (00-lenses/)
+| Scope | Active Projects | Playbooks/ADR | Alerts | On-Demand Lens |
+| :--- | :--- | :--- | :--- | :--- |
+| `dev` | 2 | 3 | - | `00-lenses/dev.md` |
+| `ops` | 1 | 2 | ⚠️ 1 | `00-lenses/ops.md` |
+```
+
+See the full sample in [`examples/CONTEXT.example.md`](./examples/CONTEXT.example.md).
+
+</details>
+
+## 2. Quick Start & Everyday Workflow
+
+Four quick steps: **① Send repo link/prompt to Desktop AI** → **② Confirm tools in chat** → **③ Connect Chat AI or extra PCs** → **④ Chat naturally**.
+
+> Note: Follow Step 1 to create a **Private** repository automatically on macOS, Linux, or Windows—never click `Fork` (for manual CLI setup via `Use this template`, see Section 5.3).
+
+### 2.1 Step 1: Send the Repo Link or Setup Prompt to Your Desktop AI
+
+Send **`https://github.com/intelKANG/kkMemo`** to your Desktop AI (e.g., `Claude Code`, `Codex`, `Cursor`, `Windsurf`, or `OpenCode`) or paste this 3-line prompt:
+
+```text
+Please set up or connect my personal cross-AI memory hub (kkMemo):
+First clone https://github.com/intelKANG/kkMemo.git and read 99-system/INSTALL.md (never push back to the public template),
+then strictly follow its interactive workflow—confirming my preferences first before configuring my Private memory repository and importing data.
+```
+
+> **AI Agent Bootstrap Directive**: AI Agents reading this page for setup: clone `https://github.com/intelKANG/kkMemo.git` (never push back to the public template), read [`99-system/INSTALL.md`](./99-system/INSTALL.md), and follow its interactive workflow.
+
+### 2.2 Step 2: Confirm Clients & History Import in Chat
+
+Your Desktop AI checks your environment and confirms three quick choices:
+
+1. **Select local tools** — Only chosen apps connect; skipped apps get zero rules and zero chat scanning.
+2. **Select history import** — Import **Last 2 weeks**, **All history**, or **Skip** in original language (working language auto-detects).
+3. **Migrate old memories (optional)** — Export a summary from old Chat AI apps or import a `ChatGPT` `.zip` archive.
+
+### 2.3 Step 3: Connect Chat AI Apps & Extra Devices
+
+1. **Connect Chat AI apps** — Enable the official GitHub connector (for `ChatGPT`, also install `https://github.com/apps/chatgpt-codex-connector`) and configure `Behavior` (`How ChatGPT responds` / `How Dot handles tasks`, or `Custom Instructions`); use an online-notebook bridge (e.g. Notion) only for apps without GitHub support.
+2. **Add computers or 24/7 bots** — Send the `2.1` link/prompt on another PC to mount the same private repo independently.
+
+### 2.4 Step 4: Everyday Natural Conversation
+
+Only selected tools participate, saving decisions automatically, staging style corrections, and archiving scrubbed chats on sync. For explicit requests, just speak naturally (**no** fixed commands):
+
+- **Resume work**: *"Check where we left off"* or *"Catch up on the payment refactor."*
+- **Save facts or rules**: *"Remember I use pnpm"* or *"Staging API runs on port 8443."*
+- **Fold drafts into guides**: *"Merge my recent inbox style notes into a writing guide."*
+- **Search history**: *"How did we fix the SSL renewal bug last month?"*
+- **Pause reminders**: *"I'm away until Monday—pause task reminders."*
+- **Upgrade or mute checks**: *"Upgrade kkMemo"* (remote data-safe upgrade) or *"Disable kkMemo update checks."*
+
+## 3. Key Features & Comparison
 
 - **Cross-Tool & Multi-PC Continuity** — Syncs progress and preferences across Desktop AI, Chat AI apps, and multiple PCs with selective local wiring.
 - **Hot + Cold Tiers Save Tokens** — Loads a compact ~50–180 line summary per session while keeping full chats unloaded on disk until searched.
@@ -35,56 +114,15 @@ Context discussed in Chat AI apps (mobile, web & desktop chat apps) gets lost wh
 | **Capture & Recall** | Auto-captures updates; ranks live state first | Manual paste; closing loses context | Summaries drop exact config values | No project state or search |
 | **Secret & Input Safety** | Scrubs 25+ secrets; quarantines external | Easy to commit plaintext keys | Rarely scrubs secrets before upload | No secret scrubbing or quarantine |
 
-## 3. More Capabilities
+## 4. More Capabilities
 
 - **Role- & Folder-Tailored Views** — Auto-focuses mapped project folders on open and compiles tailored summaries for coding, chat advisors, and cron checks.
 - **Shared Config Change Alerts** — Updating a shared server IP or port automatically flags dependent project files and guides for review.
 - **Subagent Guard & Field-Level Merge** — Keeps parallel subagents read-only so only the main session writes, and merges multi-PC offline edits field by field.
 - **Silent Git Commit Tracking** — Optional lightweight repo hook records project commit progress in the background whenever you run `git commit`.
 - **Chat AI Connectors & Polite 24/7 Bots** — Connects Chat AI directly via official GitHub connectors (with an online-notebook fallback for apps without GitHub); `OpenClaw`/`Muse` keep native personas with a 2-reminder cap.
-- **Safe One-Command Upgrades, Quiet Update Checks & Undo** — Checks upstream releases every 7 days by default with a once-per-version gentle notice (easy to disable); `./kkmemo upgrade-engine` upgrades remotely without touching personal data, alongside Obsidian support, one-step `undo`, and cross-language search.
-
-## 4. Setup & Everyday Workflow
-
-Four quick steps: **① Send repo link/prompt to Desktop AI** → **② Confirm tools in chat** → **③ Connect Chat AI or extra PCs** → **④ Chat naturally**.
-
-> Note: Follow Step 1 to create a **Private** repository automatically on macOS, Linux, or Windows—never click `Fork` (for manual CLI setup via `Use this template`, see Section 5.3).
-
-### 4.1 Step 1: Send the Repo Link or Setup Prompt to Your Desktop AI
-
-Send **`https://github.com/intelKANG/kkMemo`** to your Desktop AI (e.g., `Claude Code`, `Codex`, `Cursor`, `Windsurf`, or `OpenCode`) or paste this 3-line prompt:
-
-```text
-Please set up or connect my personal cross-AI memory hub (kkMemo):
-First clone https://github.com/intelKANG/kkMemo.git and read 99-system/INSTALL.md (never push back to the public template),
-then strictly follow its interactive workflow—confirming my preferences first before configuring my Private memory repository and importing data.
-```
-
-> **AI Agent Bootstrap Directive**: AI Agents reading this page for setup: clone `https://github.com/intelKANG/kkMemo.git` (never push back to the public template), read [`99-system/INSTALL.md`](./99-system/INSTALL.md), and follow its interactive workflow.
-
-### 4.2 Step 2: Confirm Clients & History Import in Chat
-
-Your Desktop AI checks your environment and confirms three quick choices:
-
-1. **Select local tools** — Only chosen apps connect; skipped apps get zero rules and zero chat scanning.
-2. **Select history import** — Import **Last 2 weeks**, **All history**, or **Skip** in original language (working language auto-detects).
-3. **Migrate old memories (optional)** — Export a summary from old Chat AI apps or import a `ChatGPT` `.zip` archive.
-
-### 4.3 Step 3: Connect Chat AI Apps & Extra Devices
-
-1. **Connect Chat AI apps** — Enable the official GitHub connector (for `ChatGPT`, also install `https://github.com/apps/chatgpt-codex-connector`) and configure `Behavior` (`How ChatGPT responds` / `How Dot handles tasks`, or `Custom Instructions`); use an online-notebook bridge (e.g. Notion) only for apps without GitHub support.
-2. **Add computers or 24/7 bots** — Send the `4.1` link/prompt on another PC to mount the same private repo independently.
-
-### 4.4 Step 4: Everyday Natural Conversation
-
-Only selected tools participate, saving decisions automatically, staging style corrections, and archiving scrubbed chats on sync. For explicit requests, just speak naturally (**no** fixed commands):
-
-- **Resume work**: *"Check where we left off"* or *"Catch up on the payment refactor."*
-- **Save facts or rules**: *"Remember I use pnpm"* or *"Staging API runs on port 8443."*
-- **Fold drafts into guides**: *"Merge my recent inbox style notes into a writing guide."*
-- **Search history**: *"How did we fix the SSL renewal bug last month?"*
-- **Pause reminders**: *"I'm away until Monday—pause task reminders."*
-- **Upgrade or mute checks**: *"Upgrade kkMemo"* (remote data-safe upgrade) or *"Disable kkMemo update checks."*
+- **Quiet Update Checks & Safe One-Command Upgrades** — Checks upstream releases every 7 days by default (read-only GitHub tag check, zero telemetry, one gentle notice per release, easy to disable); `./kkmemo upgrade-engine` upgrades remotely without touching personal data.
+- **Obsidian-Ready, Cross-Language Search & One-Step Undo** — Plain Markdown opens directly in Obsidian, supports `CN <-> EN` and Simplified/Traditional search, and reverts mistakes safely via `./kkmemo undo`.
 
 ## 5. FAQ, Supported Clients & Documentation
 
@@ -98,7 +136,7 @@ Only selected tools participate, saving decisions automatically, staging style c
 6. **Do I need WSL, Docker, or a server?** — Runs natively on macOS, Linux, and Windows with just Python 3.9+ and Git.
 7. **Will multiple computers conflict?** — Edits lock per window, merge field by field across PCs, and adapt folder paths.
 8. **Can I mix languages?** — Notes use your working language, imports keep original languages, and cross-language search works natively.
-9. **How do updates work, and will they touch my data?** — Low-frequency update checks are **enabled by default** (every 7 days, one gentle notice per new release, never auto-modifying code); run `./kkmemo upgrade-engine` to upgrade remotely without touching personal data, or turn checks off anytime via `./kkmemo upgrade-engine --disable-check` or `"auto_check_updates": false` in `99-system/config.json`.
+9. **How do updates work, and will they touch my data?** — Low-frequency update checks are **enabled by default** (every 7 days, read-only GitHub tag check with zero telemetry, one gentle notice per new release, never auto-modifying code); run `./kkmemo upgrade-engine` to upgrade remotely without touching personal data, or turn checks off anytime via `./kkmemo upgrade-engine --disable-check` or `"auto_check_updates": false` in `99-system/config.json`.
 
 ### 5.2 Supported Clients & Environment Compatibility
 

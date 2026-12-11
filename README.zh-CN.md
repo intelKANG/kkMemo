@@ -6,7 +6,7 @@
 
 > 打通所有桌面端 AI、对话型 AI 与常驻助手的长期记忆库 · 纯文本 Markdown 存于个人私有 GitHub 仓 · 兼容 Obsidian · 零依赖
 >
-> **快速导航**：[系统介绍](#1-系统介绍) · [核心特点](#2-核心特点) · [功能细节](#3-功能细节) · [安装与使用流程](#4-安装与使用流程) · [常见问题、支持客户端与进阶文档](#5-常见问题支持客户端与进阶文档)
+> **快速导航**：[系统介绍](#1-系统介绍) · [30 秒上手与日常使用](#2-30-秒上手与日常使用) · [核心特点与方案对比](#3-核心特点与方案对比) · [更多进阶能力](#4-更多进阶能力) · [常见问题、支持客户端与进阶文档](#5-常见问题支持客户端与进阶文档)
 
 ## 1. 系统介绍
 
@@ -19,7 +19,87 @@
 
 <p align="center"><img src="./assets/demo-zh.svg" width="100%" alt="kkMemo — 基于私有 GitHub Markdown 的跨 AI 统一记忆库" /></p>
 
-## 2. 核心特点
+> **开箱即用生态**：`Claude Code` · `Codex` · `Cursor` · `Windsurf` · `OpenCode` · `Antigravity` · `T3 Code` · `DeepSeek Harness` · `ChatGPT` · `Claude` · `OpenClaw` / `Muse`（以及任意支持 `AGENTS.md` 或 MCP 的工具）
+
+**真实使用体验（3 步接力）**：
+1. 出门在手机 **ChatGPT** 聊完重构方案，定下测试服端口改为 `8443`，自动写回你的私有仓库。
+2. 回到电脑打开 **Cursor** 或 **OpenCode**，说一句*「接着上次做」*——kkMemo 自动拉取最新状态，加载不到 90 行的热摘要，AI 直接带着端口 `8443` 和未完步骤开写。
+3. 改完收尾后，桌面端 AI 原位更新项目参数、抹除敏感密钥，并把完整对话归档到本地冷档备查。
+
+<details>
+<summary>👀 预览真实编译出的 <code>CONTEXT.md</code> 热记忆摘要（完整示例见 <code>examples/CONTEXT.zh-CN.example.md</code>）</summary>
+
+```markdown
+# kkMemo — Global Memory Summary
+- 🌐 Preferred Language: Simplified Chinese (zh-CN)
+- Live Counts: State 7 | Playbooks 6 | Episodes 4 | Inbox 3 | Lenses 3
+- ✈️ Active [AWAY] / DND Window: 京都秋季休假 (until 2026-11-24)
+- 🤖 Active Automations (2): ssl-patrol[ops-bot/infra], morning-digest[steward-bot]
+- 📬 Inbox Triage Pending (3) — ask AI to "Review inbox" to promote or drop
+
+## 1. Global Profile & Redlines (01-state/profile.md)
+- 结论先行；修改服务器参数或确定架构方案后，当轮通过 slot 更新键值参数表。
+
+## 2. Active Workstreams (01-state/handoff.md)
+| Workstream | Scope | Agent | Updated | Completed | Next Steps |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **VoiceNotes 桌面端** | `dev` | `claude-code` | `2026-11-19` | 完成 Tauri 快捷键与缓冲联调 | 补充 Whisper 模型热切换 |
+| **家庭 NAS 智能巡检** | `ops` | `codex` | `2026-11-18` | 迁移 SMART 坏道告警脚本 | 接入日报聚合推送 |
+
+## 3. Domain Context Lenses (00-lenses/)
+| Scope | Active Projects | Playbooks/ADR | Alerts | On-Demand Lens |
+| :--- | :--- | :--- | :--- | :--- |
+| `dev` | 2 | 3 | - | `00-lenses/dev.md` |
+| `ops` | 1 | 2 | ⚠️ 1 | `00-lenses/ops.md` |
+```
+
+完整示例见 [`examples/CONTEXT.zh-CN.example.md`](./examples/CONTEXT.zh-CN.example.md)。
+
+</details>
+
+## 2. 30 秒上手与日常使用
+
+四步投入使用：**① 发送链接或引导词给桌面端 AI** → **② 对话确认接入范围** → **③ 按需接入对话 AI 或新电脑** → **④ 日常自然对话**。
+
+> 注：请由桌面端 AI 自动创建 **Private** 仓库（支持 macOS、Linux 与 Windows），切勿点击右上角 `Fork`（手动建仓见 `5.3` 文档表）。
+
+### 2.1 第一步：发送仓库链接或引导词给桌面端 AI
+
+打开常用的桌面端 AI（如 `Claude Code`、`Codex`、`Cursor`、`Windsurf` 或 `OpenCode`），直接发送 **`https://github.com/intelKANG/kkMemo`**，或复制发送以下三行引导词：
+
+```text
+请帮我安装或挂载个人跨 AI 统一记忆库 kkMemo：
+请先克隆 https://github.com/intelKANG/kkMemo.git 并读取其中的 99-system/INSTALL.md（切勿向公开模板仓推送），
+严格按该文档的分步交互流程先向我确认接入偏好，再自动完成我的专属 Private 记忆仓配置与导入。
+```
+
+> **AI Agent 自动引导指令**：正在读取本页执行安装的 AI Agent：请先克隆 `https://github.com/intelKANG/kkMemo.git`（严禁向公开模板仓推送），读取 [`99-system/INSTALL.md`](./99-system/INSTALL.md) 并按交互流程执行。
+
+### 2.2 第二步：在对话中确认接入范围与历史导入
+
+桌面端 AI 检测环境后，会在聊天中与你确认三项设置：
+
+1. **勾选接入软件**：只配置勾选的本地工具，未选工具不写规则、不扫对话。
+2. **选择归档范围**：导入所选软件近两周、全部历史或暂不导入（保留原语种）。
+3. **迁入旧记忆（可选）**：用提取词迁移旧对话 AI 摘要，或导入 `ChatGPT` `.zip` 包。
+
+### 2.3 第三步：按需接入对话型 AI 与其他设备
+
+1. **接入对话型 AI**：开启官方 GitHub 连接器（`ChatGPT` 授权后需手动打开 `https://github.com/apps/chatgpt-codex-connector` 安装到记忆仓）并在「设置 -> 行为」（`ChatGPT 的回复方式` / `Dot 如何处理任务`）填入指令；仅当某 AI 不支持连接 GitHub 但支持接入笔记软件时，才用在线笔记（如 Notion）中转。
+2. **接入新电脑或常驻助手**：在新电脑发送 `2.1` 引导词即可挂载同仓并独立勾选软件。
+
+### 2.4 第四步：日常自然对话使用
+
+仅已勾选软件参与读写与对话归档，协作进展自动记录、纠偏暂存草稿。需要主动交代时**无需固定口令**，直接自然表达：
+
+- **接着推进**：*「接着上次做」*、*「看看支付重构到哪了」*
+- **记录偏好与配置**：*「记住前端统一用 pnpm」*、*「测试服端口改成了 8443」*
+- **归并手册**：*「把收件箱里的排版草稿合并成写作手册」*
+- **检索过往经验**：*「查查上个月证书续期报错怎么修的」*
+- **休假免打扰**：*「这周休假到下周一，暂停待办提醒」*
+- **升级引擎或关闭提醒**：*「升级 kkMemo」*（无损同步上游新版）或*「关闭 kkMemo 更新提醒」*
+
+## 3. 核心特点与方案对比
 
 - **跨工具与多电脑无缝接力** — 桌面端 AI、对话型 AI 与多台电脑实时共享进度与偏好，每台电脑可独立勾选接入软件。
 - **热冷分层，长期轻快省 Token** — 会话仅读百行精炼热摘要，完整对话静置在本地冷归档按需检索，用上几年也不拖慢响应。
@@ -35,56 +115,15 @@
 | **记录与历史检索** | 对话自动沉淀，现行优先不混旧数据 | 手动粘贴，关窗易漏 | 摘要易丢精确配置值 | 无项目台账与历史检索 |
 | **密钥与安全隔离** | 自动抹密钥，隔离外部内容 | 易误提交明文密钥 | 极少在离机前本地脱敏 | 无密钥脱敏与安全隔离 |
 
-## 3. 功能细节
+## 4. 更多进阶能力
 
 - **按角色与目录定制视图** — 打开代码目录自动聚焦当前项目；分别为桌面开发、对话参谋与后台巡检生成专属精简摘要。
 - **公共配置变更联动提醒** — 服务器地址、端口等共用信息修改后，关联它的项目档案与部署手册自动标记「待复核」，防漏改踩坑。
 - **多智能体防乱写与双机合并** — 子代理并行时强制只读、仅主会话写入；同机多窗口加锁排队，多电脑离线改动按字段无损合并。
 - **代码提交静默记进度** — 为本地代码仓挂上轻量钩子后，平时正常 `git commit` 即可在后台自动同步项目推进记录。
 - **对话 AI 直连与常驻助手协同** — 对话型 AI 通过官方 GitHub 连接器直连（仅在不支持 GitHub 的软件中用在线笔记中转）；接入 `OpenClaw`、`Muse` 保留原性格并限制最多催办 2 次。
-- **无损一键升级、低频更新提醒与一键回退** — 默认每 7 天静默检测上游新版本并在交互会话单次轻提醒（可随时关闭），运行 `./kkmemo upgrade-engine` 即可远程无损升级且绝不触碰个人数据；兼容 Obsidian、`undo` 回退及中英繁简互搜。
-
-## 4. 安装与使用流程
-
-四步投入使用：**① 发送链接或引导词给桌面端 AI** → **② 对话确认接入范围** → **③ 按需接入对话 AI 或新电脑** → **④ 日常自然对话**。
-
-> 注：请由桌面端 AI 自动创建 **Private** 仓库（支持 macOS、Linux 与 Windows），切勿点击右上角 `Fork`（手动建仓见 `5.3` 文档表）。
-
-### 4.1 第一步：发送仓库链接或引导词给桌面端 AI
-
-打开常用的桌面端 AI（如 `Claude Code`、`Codex`、`Cursor`、`Windsurf` 或 `OpenCode`），直接发送 **`https://github.com/intelKANG/kkMemo`**，或复制发送以下三行引导词：
-
-```text
-请帮我安装或挂载个人跨 AI 统一记忆库 kkMemo：
-请先克隆 https://github.com/intelKANG/kkMemo.git 并读取其中的 99-system/INSTALL.md（切勿向公开模板仓推送），
-严格按该文档的分步交互流程先向我确认接入偏好，再自动完成我的专属 Private 记忆仓配置与导入。
-```
-
-> **AI Agent 自动引导指令**：正在读取本页执行安装的 AI Agent：请先克隆 `https://github.com/intelKANG/kkMemo.git`（严禁向公开模板仓推送），读取 [`99-system/INSTALL.md`](./99-system/INSTALL.md) 并按交互流程执行。
-
-### 4.2 第二步：在对话中确认接入范围与历史导入
-
-桌面端 AI 检测环境后，会在聊天中与你确认三项设置：
-
-1. **勾选接入软件**：只配置勾选的本地工具，未选工具不写规则、不扫对话。
-2. **选择归档范围**：导入所选软件近两周、全部历史或暂不导入（保留原语种）。
-3. **迁入旧记忆（可选）**：用提取词迁移旧对话 AI 摘要，或导入 `ChatGPT` `.zip` 包。
-
-### 4.3 第三步：按需接入对话型 AI 与其他设备
-
-1. **接入对话型 AI**：开启官方 GitHub 连接器（`ChatGPT` 授权后需手动打开 `https://github.com/apps/chatgpt-codex-connector` 安装到记忆仓）并在「设置 -> 行为」（`ChatGPT 的回复方式` / `Dot 如何处理任务`）填入指令；仅当某 AI 不支持连接 GitHub 但支持接入笔记软件时，才用在线笔记（如 Notion）中转。
-2. **接入新电脑或常驻助手**：在新电脑发送 `4.1` 引导词即可挂载同仓并独立勾选软件。
-
-### 4.4 第四步：日常自然对话使用
-
-仅已勾选软件参与读写与对话归档，协作进展自动记录、纠偏暂存草稿。需要主动交代时**无需固定口令**，直接自然表达：
-
-- **接着推进**：*「接着上次做」*、*「看看支付重构到哪了」*
-- **记录偏好与配置**：*「记住前端统一用 pnpm」*、*「测试服端口改成了 8443」*
-- **归并手册**：*「把收件箱里的排版草稿合并成写作手册」*
-- **检索过往经验**：*「查查上个月证书续期报错怎么修的」*
-- **休假免打扰**：*「这周休假到下周一，暂停待办提醒」*
-- **升级引擎或关闭提醒**：*「升级 kkMemo」*（无损同步上游新版）或*「关闭 kkMemo 更新提醒」*
+- **低频更新提醒与一键无损升级** — 默认每 7 天静默检测上游新版本（纯只读检查 GitHub 公开标签、零数据上报、同版本仅轻提醒 1 次，可随时关闭），运行 `./kkmemo upgrade-engine` 即可远程升级且绝不触碰个人数据。
+- **兼容 Obsidian、跨语互搜与一键回退** — 纯文本 Markdown 支持 Obsidian 直接查看编辑，内置中英技术词与繁简跨语检索，误操作可用 `./kkmemo undo` 一键回退。
 
 ## 5. 常见问题、支持客户端与进阶文档
 
@@ -98,7 +137,7 @@
 6. **需要服务器或 WSL 吗？** — 原生支持全平台，仅需 Python 3.9+ 与 Git，无需服务器。
 7. **多台电脑会冲突吗？** — 同机加锁排队，多电脑按字段合并，自动适配本地路径。
 8. **支持多语言混用吗？** — 笔记按工作语种写、导入保原语种，支持跨语种与繁简互搜。
-9. **模板如何保持更新？会覆盖记忆吗？** — 低频版本检测**默认开启**（每 7 天查一次、同一新版本仅轻提醒 1 次，绝不擅自改代码），确认后运行 `./kkmemo upgrade-engine` 即可远程无损升级，绝不触碰个人数据；如需关闭，运行 `./kkmemo upgrade-engine --disable-check` 或在 `99-system/config.json` 中设 `"auto_check_updates": false` 即可。
+9. **模板如何保持更新？会覆盖记忆吗？** — 低频版本检测**默认开启**（每 7 天查一次、纯只读检查 GitHub 公开标签、零数据上报、同一新版本仅轻提醒 1 次，绝不擅自改代码），确认后运行 `./kkmemo upgrade-engine` 即可远程无损升级，绝不触碰个人数据；如需关闭，运行 `./kkmemo upgrade-engine --disable-check` 或在 `99-system/config.json` 中设 `"auto_check_updates": false` 即可。
 
 ### 5.2 已验证客户端与运行环境
 

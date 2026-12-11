@@ -27,7 +27,7 @@
 
   <rect x="38" y="98" width="248" height="50" rx="9" fill="#0B1324" stroke="#1E2D47" stroke-width="1" />
   <text x="49" y="119" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Desktop AI</text>
-  <text x="49" y="139" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5">Claude Code · Codex · Cursor, etc.</text>
+  <text x="49" y="139" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5">Claude Code · Cursor · Windsurf · OpenCode…</text>
 
   <rect x="38" y="157" width="248" height="50" rx="9" fill="#0B1324" stroke="#1E2D47" stroke-width="1" />
   <text x="49" y="178" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Chat AI Apps</text>
