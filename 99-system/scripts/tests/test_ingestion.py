@@ -3429,6 +3429,124 @@ class TestkkMemoMemoryHub(unittest.TestCase):
         self.assertIn("How Dot handles tasks", priv_readme)
         self.assertNotIn("restricted on personal ChatGPT plans", priv_readme)
 
+    def test_28_context_auto_fast_smart_pull_and_noop_skip(self) -> None:
+        """
+        Regression test for v1.4.7:
+          1. CLI `context` & MCP `kkmemo_context` automatically pull new remote commits when stale (>=5 min)
+             without polluting stdout, harvesting sessions, or pushing;
+          2. 5-min debounce skips redundant remote fetches while fresh;
+          3. `--no-pull` / `no_pull=True` explicitly skips remote check;
+          4. Zero-change fast path skips FTS5/CONTEXT recompile when `origin/main` has no new commits;
+          5. Offline/unreachable origin degrades gracefully with 60s failure backoff (`last_pull_fail_epoch`).
+        """
+        import time
+
+        bare_origin = self.tmp_dir / "ctx_pull_origin.git"
+        pc_a = self.tmp_dir / "ctx_pull_pc_a"
+        pc_b = self.tmp_dir / "ctx_pull_pc_b"
+        subprocess.run(["git", "init", "--bare", "-b", "main", str(bare_origin)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        _init_v5_blank_repo(pc_a)
+        subprocess.run(["git", "init", "-b", "main"], cwd=pc_a, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["git", "config", "user.name", "TestA"], cwd=pc_a, check=True)
+        subprocess.run(["git", "config", "user.email", "a@test.local"], cwd=pc_a, check=True)
+        subprocess.run(["git", "remote", "add", "origin", str(bare_origin)], cwd=pc_a, check=True)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(
+                kkai_cli.main([
+                    "--repo-root", str(pc_a),
+                    "remember", "--type", "project", "--scope", "dev", "--slug", "demo-gw",
+                    "--title", "Demo Gateway", "--slot", "port=8080", "--content", "Initial port",
+                ]),
+                0,
+            )
+            self.assertEqual(
+                kkai_cli.main(["--repo-root", str(pc_a), "sync", "--push", "--no-harvest", "-m", "init"]),
+                0,
+            )
+
+        subprocess.run(["git", "clone", str(bare_origin), str(pc_b)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["git", "config", "user.name", "TestB"], cwd=pc_b, check=True)
+        subprocess.run(["git", "config", "user.email", "b@test.local"], cwd=pc_b, check=True)
+
+        # 1. pc_a updates port=9988 and pushes; pc_b runs CLI `context` (never called `pull`) -> auto-pulls 9988 cleanly!
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(kkai_cli.main(["--repo-root", str(pc_a), "slot", "demo-gw", "--set", "port=9988"]), 0)
+            self.assertEqual(kkai_cli.main(["--repo-root", str(pc_a), "sync", "--push", "--no-harvest", "-m", "port 9988"]), 0)
+
+        out_b1 = io.StringIO()
+        with contextlib.redirect_stdout(out_b1):
+            self.assertEqual(kkai_cli.main(["--repo-root", str(pc_b), "context", "--mode", "interactive", "--scope", "dev"]), 0)
+        txt_b1 = out_b1.getvalue()
+        self.assertIn("9988", txt_b1)
+        self.assertNotIn("[kkmemo pull]", txt_b1)
+        st_b = pc_b / "99-system" / ".kkmemo_local_state.json"
+        self.assertTrue(st_b.is_file())
+        self.assertGreater(json.loads(st_b.read_text(encoding="utf-8")).get("last_pull_epoch", 0), 0)
+
+        # 2. pc_a pushes port=7766; immediate MCP `kkmemo_context` (<300s) uses cache and does NOT fetch yet
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(kkai_cli.main(["--repo-root", str(pc_a), "slot", "demo-gw", "--set", "port=7766"]), 0)
+            self.assertEqual(kkai_cli.main(["--repo-root", str(pc_a), "sync", "--push", "--no-harvest", "-m", "port 7766"]), 0)
+
+        rc_m1, txt_m1 = kkai_cli._mcp_dispatch_tool("kkmemo_context", {"mode": "interactive", "scope": "dev"}, pc_b)
+        self.assertEqual(rc_m1, 0)
+        self.assertIn("9988", txt_m1)
+        self.assertNotIn("7766", txt_m1)
+
+        # 3. Expire last_pull_epoch (>300s) -> MCP `kkmemo_context` auto-pulls 7766!
+        st_data = json.loads(st_b.read_text(encoding="utf-8"))
+        st_data["last_pull_epoch"] = time.time() - 400
+        st_b.write_text(json.dumps(st_data, indent=2) + "\n", encoding="utf-8")
+
+        rc_m2, txt_m2 = kkai_cli._mcp_dispatch_tool("kkmemo_context", {"mode": "interactive", "scope": "dev"}, pc_b)
+        self.assertEqual(rc_m2, 0)
+        self.assertIn("7766", txt_m2)
+
+        # 4. `--no-pull` / `no_pull=True` skips remote pull even when stale
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(kkai_cli.main(["--repo-root", str(pc_a), "slot", "demo-gw", "--set", "port=5544"]), 0)
+            self.assertEqual(kkai_cli.main(["--repo-root", str(pc_a), "sync", "--push", "--no-harvest", "-m", "port 5544"]), 0)
+        st_data = json.loads(st_b.read_text(encoding="utf-8"))
+        st_data["last_pull_epoch"] = time.time() - 400
+        st_b.write_text(json.dumps(st_data, indent=2) + "\n", encoding="utf-8")
+
+        out_np = io.StringIO()
+        with contextlib.redirect_stdout(out_np):
+            self.assertEqual(kkai_cli.main(["--repo-root", str(pc_b), "context", "--mode", "interactive", "--scope", "dev", "--no-pull"]), 0)
+        self.assertIn("7766", out_np.getvalue())
+        self.assertNotIn("5544", out_np.getvalue())
+
+        rc_np, txt_np = kkai_cli._mcp_dispatch_tool("kkmemo_context", {"mode": "interactive", "scope": "dev", "no_pull": True}, pc_b)
+        self.assertEqual(rc_np, 0)
+        self.assertIn("7766", txt_np)
+        self.assertNotIn("5544", txt_np)
+
+        # 5. Zero-change fast path: pull 5544, record compiled_at, expire TTL with NO new commits -> skips recompile!
+        rc_m3, txt_m3 = kkai_cli._mcp_dispatch_tool("kkmemo_context", {"mode": "interactive", "scope": "dev"}, pc_b)
+        self.assertEqual(rc_m3, 0)
+        self.assertIn("5544", txt_m3)
+        compiled_before = (pc_b / "CONTEXT.md").read_text(encoding="utf-8")
+        st_data = json.loads(st_b.read_text(encoding="utf-8"))
+        st_data["last_pull_epoch"] = time.time() - 400
+        st_b.write_text(json.dumps(st_data, indent=2) + "\n", encoding="utf-8")
+
+        merged_again = kkai_cli._fast_smart_pull_if_stale(pc_b)
+        self.assertFalse(merged_again)
+        self.assertEqual((pc_b / "CONTEXT.md").read_text(encoding="utf-8"), compiled_before)
+        self.assertGreater(json.loads(st_b.read_text(encoding="utf-8")).get("last_pull_epoch", 0), time.time() - 30)
+
+        # 6. Offline/unreachable origin degrades cleanly with 60s failure backoff
+        subprocess.run(["git", "remote", "set-url", "origin", str(self.tmp_dir / "nonexistent-origin.git")], cwd=pc_b, check=True)
+        st_data = json.loads(st_b.read_text(encoding="utf-8"))
+        st_data["last_pull_epoch"] = time.time() - 400
+        st_b.write_text(json.dumps(st_data, indent=2) + "\n", encoding="utf-8")
+
+        rc_off, txt_off = kkai_cli._mcp_dispatch_tool("kkmemo_context", {"mode": "interactive", "scope": "dev"}, pc_b)
+        self.assertEqual(rc_off, 0)
+        self.assertIn("5544", txt_off)
+        self.assertGreater(json.loads(st_b.read_text(encoding="utf-8")).get("last_pull_fail_epoch", 0), time.time() - 30)
+
 
 if __name__ == "__main__":
     unittest.main()

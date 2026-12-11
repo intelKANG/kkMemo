@@ -57,7 +57,7 @@ _ensure_utf8_stdio()
 import redact  # noqa: E402
 
 SCHEMA_VERSION = "1.0"
-VERSION = "1.4.6"
+VERSION = "1.4.7"
 MAX_SUMMARY_LINES = 90
 MAX_KERNEL_LINES = MAX_SUMMARY_LINES
 MAX_LENS_LINES = 150
@@ -4202,6 +4202,8 @@ def render_focused_context(
 
 
 def cmd_context(args: argparse.Namespace, repo_root: Path) -> int:
+    if not getattr(args, "no_pull", False) and not getattr(args, "now", None):
+        _fast_smart_pull_if_stale(repo_root)
     ref_now = _effective_now(getattr(args, "now", None), repo_root)
     txt = render_focused_context(
         repo_root,
@@ -6553,11 +6555,203 @@ def _record_local_pull_ts(repo_root: Path) -> None:
         except Exception:
             data = {}
     data["last_pull_epoch"] = time.time()
+    data.pop("last_pull_fail_epoch", None)
     try:
         st_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         _chmod_private(st_path)
     except OSError:
         pass
+
+
+def _record_local_pull_fail_ts(repo_root: Path) -> None:
+    import time
+    st_path = repo_root / "99-system" / ".kkmemo_local_state.json"
+    st_path.parent.mkdir(parents=True, exist_ok=True)
+    data: Dict[str, Any] = {}
+    if st_path.exists():
+        try:
+            data = json.loads(st_path.read_text(encoding="utf-8"))
+        except Exception:
+            data = {}
+    data["last_pull_fail_epoch"] = time.time()
+    try:
+        st_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        _chmod_private(st_path)
+    except OSError:
+        pass
+
+
+def _fast_smart_pull_if_stale(
+    repo_root: Path,
+    max_age: int = 300,
+    fail_backoff: int = 60,
+    timeout_sec: int = 6,
+) -> bool:
+    """
+    Lightweight, offline-safe remote freshness check invoked by `kkmemo context` & MCP `kkmemo_context`:
+      - <1ms zero-lock skip when `last_pull_epoch` < `max_age` (5 min) or `last_pull_fail_epoch` < `fail_backoff` (60s)
+      - Zero recompile when `origin/<branch>` has no new commits (`merge-base --is-ancestor`)
+      - Rebase + recompile ONLY when new remote commits arrived (strictly no harvest, no push, no stdout pollution)
+    Returns True if new remote commits were merged into local HEAD, else False.
+    """
+    import contextlib
+    import io
+    import time
+
+    if not (repo_root / ".git").exists():
+        return False
+
+    def _is_fresh_or_backed_off() -> bool:
+        st_path = repo_root / "99-system" / ".kkmemo_local_state.json"
+        if not st_path.exists():
+            return False
+        try:
+            data = json.loads(st_path.read_text(encoding="utf-8"))
+        except Exception:
+            return False
+        now_ep = time.time()
+        last_ok = float(data.get("last_pull_epoch") or 0.0)
+        if (now_ep - last_ok) < max_age and (repo_root / "CONTEXT.md").exists():
+            return True
+        last_fail = float(data.get("last_pull_fail_epoch") or 0.0)
+        if (now_ep - last_fail) < fail_backoff:
+            return True
+        return False
+
+    if _is_fresh_or_backed_off():
+        return False
+
+    def _run_locked() -> bool:
+        if _is_fresh_or_backed_off():
+            return False
+        remotes = subprocess.run(
+            ["git", "remote"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=2,
+            check=False,
+        ).stdout.strip()
+        if not remotes:
+            return False
+
+        branch = subprocess.run(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=2,
+            check=False,
+        ).stdout.strip() or "main"
+        before_head = subprocess.run(
+            ["git", "rev-parse", "--verify", "HEAD"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=2,
+            check=False,
+        ).stdout.strip()
+
+        git_env = _get_git_env(repo_root)
+        try:
+            f_res = subprocess.run(
+                ["git", "fetch", "origin"],
+                cwd=repo_root,
+                env=git_env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=timeout_sec,
+                check=False,
+            )
+        except Exception:
+            _record_local_pull_fail_ts(repo_root)
+            return False
+        if f_res.returncode != 0:
+            _record_local_pull_fail_ts(repo_root)
+            return False
+
+        remote_head_res = subprocess.run(
+            ["git", "rev-parse", "--verify", f"origin/{branch}"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=2,
+            check=False,
+        )
+        if remote_head_res.returncode != 0:
+            _record_local_pull_ts(repo_root)
+            return False
+
+        if before_head:
+            anc_res = subprocess.run(
+                ["git", "merge-base", "--is-ancestor", f"origin/{branch}", "HEAD"],
+                cwd=repo_root,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=2,
+                check=False,
+            )
+            if anc_res.returncode == 0:
+                _record_local_pull_ts(repo_root)
+                return False
+
+        # Remote has new commits not yet in local HEAD: rebase cleanly and recompile hot views
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                _clean_derived_working_tree(repo_root)
+                dirty_status = subprocess.run(
+                    ["git", "status", "--porcelain"],
+                    cwd=repo_root,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=3,
+                    check=False,
+                ).stdout.strip()
+                if dirty_status and not redact.scan_path(repo_root, in_place=False):
+                    _git_add_safe(repo_root, None)
+                    u_name = subprocess.run(
+                        ["git", "config", "user.name"],
+                        cwd=repo_root,
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                    ).stdout.strip()
+                    if not u_name:
+                        subprocess.run(["git", "config", "user.name", "kkMemo-Agent"], cwd=repo_root, check=False)
+                        subprocess.run(["git", "config", "user.email", "agent@kkmemo.local"], cwd=repo_root, check=False)
+                    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+                    subprocess.run(
+                        ["git", "commit", "-m", f"chore(pull): seal pending local edits [{now_s}] [kkmemo-sync]"],
+                        cwd=repo_root,
+                        check=False,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                _resolve_rebase_conflicts(repo_root, git_env, branch)
+                idx_data = build_catalog_and_stats(repo_root)
+                compile_hot_context(repo_root, idx_data)
+            _record_local_pull_ts(repo_root)
+            return True
+        except Exception:
+            subprocess.run(["git", "rebase", "--abort"], cwd=repo_root, check=False, stderr=subprocess.DEVNULL)
+            _record_local_pull_fail_ts(repo_root)
+            return False
+
+    try:
+        return bool(_with_repo_lock(repo_root, _run_locked))
+    except Exception:
+        return False
 
 
 def _count_local_ahead_commits(repo_root: Path) -> Tuple[str, int]:
@@ -6659,6 +6853,9 @@ def cmd_pull(args: argparse.Namespace, repo_root: Path) -> int:
                 pass
 
     pulled_ok = False
+    sealed_local = False
+    before_head = ""
+    after_head = ""
     if remotes:
         print("[kkmemo pull] Pulling latest memory from GitHub remote (conflict-free rebase)...")
         git_env = _get_git_env(repo_root)
@@ -6688,13 +6885,26 @@ def cmd_pull(args: argparse.Namespace, repo_root: Path) -> int:
                 subprocess.run(["git", "config", "user.name", "kkMemo-Agent"], cwd=repo_root, check=False)
                 subprocess.run(["git", "config", "user.email", "agent@kkmemo.local"], cwd=repo_root, check=False)
             now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-            subprocess.run(
+            c_res = subprocess.run(
                 ["git", "commit", "-m", f"chore(pull): seal pending local edits [{now_s}] [kkmemo-sync]"],
                 cwd=repo_root,
                 check=False,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
+            if c_res.returncode == 0:
+                sealed_local = True
+
+        before_head = subprocess.run(
+            ["git", "rev-parse", "--verify", "HEAD"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        ).stdout.strip()
+        after_head = before_head
 
         branch = subprocess.run(
             ["git", "rev-parse", "--abbrev-ref", "HEAD"],
@@ -6728,18 +6938,41 @@ def cmd_pull(args: argparse.Namespace, repo_root: Path) -> int:
                 )
                 if has_up:
                     _resolve_rebase_conflicts(repo_root, git_env, branch)
+                after_head = subprocess.run(
+                    ["git", "rev-parse", "--verify", "HEAD"],
+                    cwd=repo_root,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    check=False,
+                ).stdout.strip()
                 pulled_ok = True
                 _record_local_pull_ts(repo_root)
             else:
+                _record_local_pull_fail_ts(repo_root)
                 print("[kkmemo pull] Warning: remote fetch non-zero; falling back to cached local memory.", file=sys.stderr)
         except subprocess.TimeoutExpired:
+            _record_local_pull_fail_ts(repo_root)
             print("[kkmemo pull] Warning: remote pull timed out (8s); falling back to cached local memory.", file=sys.stderr)
         except Exception as exc:
             subprocess.run(["git", "rebase", "--abort"], cwd=repo_root, check=False, stderr=subprocess.DEVNULL)
+            _record_local_pull_fail_ts(repo_root)
             print(f"[kkmemo pull] Warning: remote rebase warning ({exc}); falling back to local memory.", file=sys.stderr)
 
-    idx_data = build_catalog_and_stats(repo_root)
-    compile_hot_context(repo_root, idx_data)
+    need_compile = (
+        force
+        or not remotes
+        or not pulled_ok
+        or sealed_local
+        or not before_head
+        or before_head != after_head
+        or not (repo_root / "CONTEXT.md").exists()
+        or not (repo_root / "99-system" / "catalog.jsonl").exists()
+    )
+    if need_compile:
+        idx_data = build_catalog_and_stats(repo_root)
+        compile_hot_context(repo_root, idx_data)
 
     # Auto-harvest closed local sessions & auto-flush unpushed local commits!
     if remotes and pulled_ok:
@@ -10270,7 +10503,7 @@ def cmd_sync(args: argparse.Namespace, repo_root: Path) -> int:
 MCP_TOOLS = [
     {
         "name": "kkmemo_context",
-        "description": "Read role-adaptive kkMemo context: interactive (<=160 lines), autonomous steward (<=240 lines), conversational advisor (<=180 lines), or cron heartbeat (<=50 lines).",
+        "description": "Read role-adaptive kkMemo context: interactive (<=160 lines), autonomous steward (<=240 lines), conversational advisor (<=180 lines), or cron heartbeat (<=50 lines). Automatically performs a 5-min lightweight remote pull check (offline-safe, zero recompile when unchanged; pass no_pull=true to skip).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -10279,6 +10512,7 @@ MCP_TOOLS = [
                 "mode": {"type": "string", "enum": ["interactive", "autonomous", "advisor", "cron"], "default": "interactive"},
                 "agent": {"type": "string", "description": "Optional agent or team/role name for autonomous/cron ownership filtering."},
                 "refresh": {"type": "boolean", "description": "Recompile CONTEXT.md & 00-lenses/ before returning."},
+                "no_pull": {"type": "boolean", "description": "Skip automatic 5-min lightweight remote pull check."},
             },
         },
     },
@@ -10629,6 +10863,8 @@ def _mcp_dispatch_tool_unlocked(name: str, t_args: Dict[str, Any], repo_root: Pa
     rc = 0
     with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
         if name == "kkmemo_context":
+            if not bool(t_args.get("no_pull", False)):
+                _fast_smart_pull_if_stale(repo_root)
             txt = render_focused_context(
                 repo_root,
                 cwd=t_args.get("cwd"),
@@ -11005,6 +11241,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ctx.add_argument("--mode", choices=["interactive", "autonomous", "advisor", "cron"], default="interactive")
     p_ctx.add_argument("--agent", default=None, help="Agent or team/role name (e.g. muse, openclaw, steward-bot/ops)")
     p_ctx.add_argument("--refresh", action="store_true", help="Recompile before returning")
+    p_ctx.add_argument("--no-pull", action="store_true", help="Skip automatic 5-min lightweight remote pull check")
     p_ctx.add_argument("--now", default=None, help="ISO date/datetime override (testing)")
 
     # 2. inbox
