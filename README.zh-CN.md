@@ -19,7 +19,7 @@
 
 <p align="center"><img src="./assets/demo-zh.svg" width="100%" alt="kkMemo — 基于私有 GitHub Markdown 的跨 AI 统一记忆库" /></p>
 
-> **开箱即用生态**：`Claude Code` · `Codex` · `Cursor` · `Windsurf` · `OpenCode` · `Antigravity` · `T3 Code` · `DeepSeek Harness` · `ChatGPT` · `Claude` · `OpenClaw` / `Muse`（以及任意支持 `AGENTS.md` 或 MCP 的工具）
+> **开箱即用生态**：`Claude Code` · `Codex` · `Cursor` · `Windsurf` · `OpenCode` · `Antigravity` · `T3 Code` · `DeepSeek Harness` · `ChatGPT` · `Claude` · `Gemini` · `OpenClaw` / `Muse`（以及任意支持 `AGENTS.md` 或 MCP 的工具）
 
 **真实使用体验（3 步接力）**：
 1. 出门在手机 **ChatGPT** 聊完重构方案，定下测试服端口改为 `8443`，自动写回你的私有仓库。
@@ -85,8 +85,11 @@
 
 ### 2.3 第三步：按需接入对话型 AI 与其他设备
 
-1. **接入对话型 AI**：开启官方 GitHub 连接器（`ChatGPT` 授权后需手动打开 `https://github.com/apps/chatgpt-codex-connector` 安装到记忆仓）并在「设置 -> 行为」（`ChatGPT 的回复方式` / `Dot 如何处理任务`）填入指令；仅当某 AI 不支持连接 GitHub 但支持接入笔记软件时，才用在线笔记（如 Notion）中转。
-2. **接入新电脑或常驻助手**：在新电脑发送 `2.1` 引导词即可挂载同仓并独立勾选软件。
+1. **接入对话型 AI（`ChatGPT` / `Claude` / `Gemini`）**：
+   - **连接仓库**：开启官方 GitHub 连接器并仅授权你的私有记忆仓（`ChatGPT` 授权后还需打开 `https://github.com/apps/chatgpt-codex-connector` 手动安装到该仓库）。
+   - **粘贴指令**：复制第一步建仓后生成的接入指令（存于私有仓 `README.md` 与 [`99-system/ONBOARDING.md`](./99-system/ONBOARDING.md) §4.2），填进 ChatGPT「设置 -> 行为」（`ChatGPT 的回复方式` / `Dot 如何处理任务`）、Claude `Project Instructions` 或 Gemini「设置 -> 个性化智能服务 -> 给 Gemini 的指令」。
+   - **不支持 GitHub 时**：改用在线笔记（如 Notion）中转，详见 [`99-system/ONBOARDING.md`](./99-system/ONBOARDING.md) §4.3。
+2. **接入新电脑或常驻助手**：在新电脑发送 `2.1` 引导词即可挂载同一私有仓，并独立勾选接入软件。
 
 ### 2.4 第四步：日常自然对话使用
 
@@ -152,7 +155,7 @@
 | **T3 Code** | `~/.t3/userdata/providers` | 自动启用 `kkmemo` 插件并归档主会话记录。 |
 | **DeepSeek Harness** | `~/.dsh/AGENTS.md` | 参谋只读、主控角色统一写入，自动归档本地会话。 |
 | **WorkBuddy / Qoder / Cline 等** | `AGENTS.md` + `./kkmemo mcp` | 支持 `AGENTS.md` 或标准 Stdio MCP 的客户端均可按需接入。 |
-| **ChatGPT / Claude 等对话 AI** | `00-lenses/advisor.md` | 通过官方 GitHub 连接器直读摘要（不支持 GitHub 的软件可用在线笔记中转）；支持 `.zip` 导入。 |
+| **ChatGPT / Claude / Gemini 等对话 AI** | `00-lenses/advisor.md` | 通过官方 GitHub 连接器直读摘要（不支持 GitHub 的软件可用在线笔记中转）；支持 `.zip` 导入。 |
 | **Muse / OpenClaw 常驻助手** | `--mode autonomous --agent <name>` | 保留原有性格文件，支持服务器轻量检出与 2 次催办上限。 |
 
 - **全平台原生支持**：支持 macOS、Linux、Windows（PowerShell / CMD）与 WSL，自动适配桌面端与 CLI。

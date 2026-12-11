@@ -19,7 +19,7 @@ Context discussed in Chat AI apps (mobile, web & desktop chat apps) gets lost wh
 
 <p align="center"><img src="./assets/demo-en.svg" width="100%" alt="kkMemo — Shared long-term memory across your AI agents and chat apps in private GitHub Markdown" /></p>
 
-> **Works out of the box with**: `Claude Code` · `Codex` · `Cursor` · `Windsurf` · `OpenCode` · `Antigravity` · `T3 Code` · `DeepSeek Harness` · `ChatGPT` · `Claude` · `OpenClaw` / `Muse` (+ any `AGENTS.md` or MCP client)
+> **Works out of the box with**: `Claude Code` · `Codex` · `Cursor` · `Windsurf` · `OpenCode` · `Antigravity` · `T3 Code` · `DeepSeek Harness` · `ChatGPT` · `Claude` · `Gemini` · `OpenClaw` / `Muse` (+ any `AGENTS.md` or MCP client)
 
 **What it feels like in practice**:
 1. On mobile **ChatGPT**, you finalize a service refactor and decide the staging API runs on port `8443` — saved to your private repo.
@@ -84,8 +84,11 @@ Your Desktop AI checks your environment and confirms three quick choices:
 
 ### 2.3 Step 3: Connect Chat AI Apps & Extra Devices
 
-1. **Connect Chat AI apps** — Enable the official GitHub connector (for `ChatGPT`, also install `https://github.com/apps/chatgpt-codex-connector`) and configure `Behavior` (`How ChatGPT responds` / `How Dot handles tasks`, or `Custom Instructions`); use an online-notebook bridge (e.g. Notion) only for apps without GitHub support.
-2. **Add computers or 24/7 bots** — Send the `2.1` link/prompt on another PC to mount the same private repo independently.
+1. **Connect Chat AI apps (`ChatGPT` / `Claude` / `Gemini`)**:
+   - **Link repo**: Enable the official GitHub connector for your private memory repo only (for `ChatGPT`, also open `https://github.com/apps/chatgpt-codex-connector` to install the GitHub App on that repo).
+   - **Paste instructions**: Copy the ready-made snippet generated in Step 1 (saved in your private `README.md` and [`99-system/ONBOARDING.md`](./99-system/ONBOARDING.md) §4.2) into ChatGPT `Settings -> Behavior` (`How ChatGPT responds` / `How Dot handles tasks`), Claude `Project Instructions`, or Gemini `Settings -> Personal Intelligence -> Instructions for Gemini`.
+   - **No GitHub support?** Use an online-notebook bridge (e.g. Notion) instead—see [`99-system/ONBOARDING.md`](./99-system/ONBOARDING.md) §4.3.
+2. **Add computers or 24/7 bots**: Send the `2.1` link/prompt on another PC to mount the same private repo with its own client selection.
 
 ### 2.4 Step 4: Everyday Natural Conversation
 
@@ -151,7 +154,7 @@ Only selected tools participate, saving decisions automatically, staging style c
 | **T3 Code** | `~/.t3/userdata/providers` | Enables the `kkmemo` plugin automatically and archives main-session chats. |
 | **DeepSeek Harness** | `~/.dsh/AGENTS.md` | Advisor roles stay read-only while coordinator writes updates and archives chats. |
 | **WorkBuddy / Qoder / Cline / Others** | `AGENTS.md` + `./kkmemo mcp` | Any client supporting `AGENTS.md` rules or standard Stdio MCP connects on demand. |
-| **ChatGPT / Claude & Chat AI** | `00-lenses/advisor.md` | Reads Advisor Summary via official GitHub connectors (or online-notebook fallback if GitHub is unsupported); imports `.zip` exports. |
+| **ChatGPT / Claude / Gemini & Chat AI** | `00-lenses/advisor.md` | Reads Advisor Summary via official GitHub connectors (or online-notebook fallback if GitHub is unsupported); imports `.zip` exports. |
 | **Muse / OpenClaw / 24/7 Bots** | `--mode autonomous --agent <name>` | Preserves native persona files, supports sparse checkout, and caps reminders at 2. |
 
 - **Native Cross-OS Support**: Runs natively on macOS, Linux, Windows (PowerShell / CMD), and WSL across visual apps and CLIs.
