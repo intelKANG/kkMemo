@@ -3480,6 +3480,11 @@ class TestkkMemoMemoryHub(unittest.TestCase):
         txt_b1 = out_b1.getvalue()
         self.assertIn("9988", txt_b1)
         self.assertNotIn("[kkmemo pull]", txt_b1)
+        # Clean fast-forward of `[kkmemo-sync]` commit skips redundant recompile and leaves working tree clean!
+        st_b1_git = subprocess.run(
+            ["git", "status", "--porcelain"], cwd=pc_b, capture_output=True, text=True, check=True
+        ).stdout.strip()
+        self.assertEqual(st_b1_git, "")
         st_b = pc_b / "99-system" / ".kkmemo_local_state.json"
         self.assertTrue(st_b.is_file())
         self.assertGreater(json.loads(st_b.read_text(encoding="utf-8")).get("last_pull_epoch", 0), 0)
@@ -3536,6 +3541,20 @@ class TestkkMemoMemoryHub(unittest.TestCase):
         self.assertEqual((pc_b / "CONTEXT.md").read_text(encoding="utf-8"), compiled_before)
         self.assertGreater(json.loads(st_b.read_text(encoding="utf-8")).get("last_pull_epoch", 0), time.time() - 30)
 
+        # 5b. Non-`[kkmemo-sync]` raw remote commit (e.g., manual/ChatGPT source edit) DOES recompile CONTEXT.md on auto-pull
+        raw_proj = pc_a / "01-state" / "projects" / "demo-gw.md"
+        raw_proj.write_text(raw_proj.read_text(encoding="utf-8").replace("5544", "4433"), encoding="utf-8")
+        subprocess.run(["git", "add", "01-state/projects/demo-gw.md"], cwd=pc_a, check=True)
+        subprocess.run(["git", "commit", "-m", "manual web edit port 4433"], cwd=pc_a, check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["git", "push", "origin", "main"], cwd=pc_a, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        st_data = json.loads(st_b.read_text(encoding="utf-8"))
+        st_data["last_pull_epoch"] = time.time() - 400
+        st_b.write_text(json.dumps(st_data, indent=2) + "\n", encoding="utf-8")
+
+        rc_raw, txt_raw = kkai_cli._mcp_dispatch_tool("kkmemo_context", {"mode": "interactive", "scope": "dev"}, pc_b)
+        self.assertEqual(rc_raw, 0)
+        self.assertIn("4433", txt_raw)
+
         # 6. Offline/unreachable origin degrades cleanly with 60s failure backoff
         subprocess.run(["git", "remote", "set-url", "origin", str(self.tmp_dir / "nonexistent-origin.git")], cwd=pc_b, check=True)
         st_data = json.loads(st_b.read_text(encoding="utf-8"))
@@ -3544,7 +3563,7 @@ class TestkkMemoMemoryHub(unittest.TestCase):
 
         rc_off, txt_off = kkai_cli._mcp_dispatch_tool("kkmemo_context", {"mode": "interactive", "scope": "dev"}, pc_b)
         self.assertEqual(rc_off, 0)
-        self.assertIn("5544", txt_off)
+        self.assertIn("4433", txt_off)
         self.assertGreater(json.loads(st_b.read_text(encoding="utf-8")).get("last_pull_fail_epoch", 0), time.time() - 30)
 
     def test_29_upstream_update_check_and_remote_upgrade(self) -> None:
@@ -3631,6 +3650,7 @@ class TestkkMemoMemoryHub(unittest.TestCase):
         self.assertIn("v9.9.9", txt_c1)
         self.assertNotIn("10.0.0-alpha.1", txt_c1)
         self.assertIn("--disable-check", txt_c1)
+        self.assertIn(str(vault.resolve()), txt_c1)
         self.assertEqual((vault / "CONTEXT.md").read_text(encoding="utf-8"), ctx_disk_before)
         st_p = vault / "99-system" / ".kkmemo_local_state.json"
         self.assertEqual(json.loads(st_p.read_text(encoding="utf-8")).get("notified_update_version"), "9.9.9")

@@ -202,6 +202,8 @@ Style, formatting, or workflow corrections captured during daily work land in `0
   "language": "auto",
   "timezone": "auto",
   "auto_harvest_on_sync": true,
+  "auto_check_updates": true,
+  "update_check_interval_days": 7,
   "handoff_ttl_days": 45,
   "project_ttl_days": 90,
   "inbox_ttl_days": 60,
@@ -211,4 +213,4 @@ Style, formatting, or workflow corrections captured during daily work land in `0
 }
 ```
 - **Per-Machine Local State (`99-system/.kkmemo_local_state.json`)**: Gitignored per-computer file storing `connected_clients` and `harvest_sources`, so each machine sharing the same vault connects and scans its own chosen subset of tools.
-- **Engine Upgrade**: `./kkmemo upgrade-engine --from /path/to/kkMemo` (updates scripts, `docs/`, `INSTALL.md` / `ONBOARDING.md`, workflows, and root charters without touching `01~04` personal memory, `config.json`, or private `README.md`; run `./kkmemo install` afterwards to refresh local hooks).
+- **Engine Upgrade & Update Checks**: `./kkmemo upgrade-engine && ./kkmemo sync --push` (fetches the latest upstream release tag and updates scripts, `docs/`, `INSTALL.md` / `ONBOARDING.md`, workflows, and root charters without touching `01~04` personal memory, `config.json`, or private `README.md`; pass `--from /path/to/kkMemo` for an offline local clone, `--check` to inspect upstream without editing files, or `--disable-check` / `--enable-check` to toggle the default 7-day update notice; run `./kkmemo install` afterwards if you want to refresh local hooks).

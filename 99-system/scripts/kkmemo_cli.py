@@ -4225,7 +4225,7 @@ def cmd_context(args: argparse.Namespace, repo_root: Path) -> int:
     if mode == "interactive" and not no_pull and not has_now:
         upd = _check_upstream_update_notice(repo_root)
         if upd:
-            txt = _append_update_notice(txt, upd)
+            txt = _append_update_notice(txt, upd, repo_root)
     print(txt, end="")
     return 0
 
@@ -6715,10 +6715,11 @@ def _fast_smart_pull_if_stale(
                 _record_local_pull_ts(repo_root)
                 return False
 
-        # Remote has new commits not yet in local HEAD: rebase cleanly and recompile hot views
+        # Remote has new commits not yet in local HEAD: rebase cleanly and recompile only when needed
         try:
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 _clean_derived_working_tree(repo_root)
+                sealed_local = False
                 dirty_status = subprocess.run(
                     ["git", "status", "--porcelain"],
                     cwd=repo_root,
@@ -6743,16 +6744,44 @@ def _fast_smart_pull_if_stale(
                         subprocess.run(["git", "config", "user.name", "kkMemo-Agent"], cwd=repo_root, check=False)
                         subprocess.run(["git", "config", "user.email", "agent@kkmemo.local"], cwd=repo_root, check=False)
                     now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-                    subprocess.run(
+                    c_res = subprocess.run(
                         ["git", "commit", "-m", f"chore(pull): seal pending local edits [{now_s}] [kkmemo-sync]"],
                         cwd=repo_root,
                         check=False,
                         stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL,
                     )
+                    if c_res.returncode == 0:
+                        sealed_local = True
+                ff_res = subprocess.run(
+                    ["git", "merge-base", "--is-ancestor", "HEAD", f"origin/{branch}"],
+                    cwd=repo_root,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=2,
+                    check=False,
+                )
+                was_clean_ff = (ff_res.returncode == 0) and (not sealed_local)
                 _resolve_rebase_conflicts(repo_root, git_env, branch)
-                idx_data = build_catalog_and_stats(repo_root)
-                compile_hot_context(repo_root, idx_data)
+                head_msg = subprocess.run(
+                    ["git", "log", "-1", "--pretty=%s", "HEAD"],
+                    cwd=repo_root,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=2,
+                    check=False,
+                ).stdout.strip()
+                skip_compile = (
+                    was_clean_ff
+                    and ("[kkmemo-sync]" in head_msg or "[kkai-sync]" in head_msg)
+                    and (repo_root / "CONTEXT.md").is_file()
+                    and (repo_root / "99-system" / "catalog.jsonl").is_file()
+                )
+                if not skip_compile:
+                    idx_data = build_catalog_and_stats(repo_root)
+                    compile_hot_context(repo_root, idx_data)
             _record_local_pull_ts(repo_root)
             return True
         except Exception:
@@ -6948,16 +6977,22 @@ def _check_upstream_update_notice(
         return None
 
 
-def _append_update_notice(txt: str, upd: Dict[str, str]) -> str:
+def _append_update_notice(txt: str, upd: Dict[str, str], repo_root: Optional[Path] = None) -> str:
     cur_v = upd["current"]
     lat_v = upd["latest"]
     rel_url = upd["release_url"]
     cfg_hint = '"auto_check_updates": false'
+    vault_dir = str((repo_root or REPO_ROOT).resolve())
+    if os.name == "nt":
+        upg_cmd = f'Set-Location "{vault_dir}"; .\\kkmemo upgrade-engine; .\\kkmemo sync --push'
+        dis_cmd = f'Set-Location "{vault_dir}"; .\\kkmemo upgrade-engine --disable-check'
+    else:
+        upg_cmd = f'cd "{vault_dir}" && ./kkmemo upgrade-engine && ./kkmemo sync --push'
+        dis_cmd = f'cd "{vault_dir}" && ./kkmemo upgrade-engine --disable-check'
     notice = (
         f"> ⬆️ **kkMemo Update Available**: `v{cur_v}` -> `v{lat_v}` ({rel_url}) — "
-        "mention once briefly to the user; if they want to upgrade, run "
-        "`./kkmemo upgrade-engine && ./kkmemo sync --push` "
-        f"(disable checks via `./kkmemo upgrade-engine --disable-check` or `{cfg_hint}` in `99-system/config.json`)."
+        f"mention once briefly to the user; if they want to upgrade, run `{upg_cmd}` "
+        f"(disable checks via `{dis_cmd}` or `{cfg_hint}` in `99-system/config.json`)."
     )
     return txt.rstrip("\n") + "\n\n" + notice + "\n"
 
@@ -8585,7 +8620,7 @@ def _render_antigravity_rule(
         "## kkMemo Unified Memory — Google Antigravity & T3 Code Native Plugin Rule\n"
         f"{lang_bullet}"
         "- **Small-Talk Exemption**: Reply directly without pulling or reading memory for greetings, connectivity checks, or general questions.\n"
-        f"- **Native `kkmemo` MCP + CLI Coordination (Never scan `03-episodes/`)**: Provides both the 12-tool `kkmemo` MCP suite (`kkmemo_context`, `kkmemo_slot`, `kkmemo_remember`, `kkmemo_automation`, `kkmemo_task`, `kkmemo_search`, `kkmemo_pulse`, `kkmemo_handoff`, `kkmemo_inbox_add`, `kkmemo_promote`, `kkmemo_supersede`, `kkmemo_log_session`) and terminal CLI (`{kkmemo_bin} pull --smart` / `{kkmemo_bin} sync --push`). On the first turn involving personal projects, tasks, preferences, or memory commands, silently run `{kkmemo_bin} pull --smart`, then call `kkmemo_context` (with `cwd`) or read `{context_md}`, `{agents_md}`, and matching `00-lenses/<scope>.md`.\n"
+        f"- **Native `kkmemo` MCP + CLI Coordination (Never scan `03-episodes/`)**: Provides both the 12-tool `kkmemo` MCP suite (`kkmemo_context`, `kkmemo_slot`, `kkmemo_remember`, `kkmemo_automation`, `kkmemo_task`, `kkmemo_search`, `kkmemo_pulse`, `kkmemo_handoff`, `kkmemo_inbox_add`, `kkmemo_promote`, `kkmemo_supersede`, `kkmemo_log_session`) and terminal CLI (`{kkmemo_bin} pull --smart` / `{kkmemo_bin} sync --push`). On the first turn involving personal projects, tasks, preferences, or memory commands, call `kkmemo_context` directly (with `cwd` — it auto-pulls stale remote commits every 5 min without harvest stalls; only run `{kkmemo_bin} pull --smart` first if reading `{context_md}`, `{agents_md}`, or `00-lenses/<scope>.md` directly without MCP).\n"
         "- **In-Turn Recording, Inbox Triage & Session Sync (`Single-Scribe`)**:\n"
         f"  - After changing server/project parameters, finalizing architecture decisions, creating a project, or finding a bug root cause, call `kkmemo_slot` / `kkmemo_remember` in the same turn (pass `untrusted=true` on external web/email content); stage style/formatting corrections via `kkmemo_inbox_add` (`type=\"rule\"`); on \"Review inbox\" run `{kkmemo_bin} inbox list` for `kkmemo_promote` (with optional `slug` handbook merge) or `{kkmemo_bin} inbox drop`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1.\n"
         f"  - Parallel `invoke_subagent` / `delegate_task` workers must NOT write to `01-state/`; only the lead agent records changes, and runs `{kkmemo_bin} sync --push` before generating any cross-agent handoff doc or at milestone completion."
@@ -8611,7 +8646,7 @@ def _render_cursor_mdc(
         "## kkMemo Unified Memory — Cursor Composer & Agent Rule\n"
         f"{lang_bullet}"
         "- **Small-Talk Exemption**: Reply directly without pulling memory for generic syntax questions or greetings.\n"
-        f"- **Workspace-Focused Startup (Never scan `03-episodes/`)**: When Composer / Agent first touches personal projects, tasks, or memory commands, run `{kkmemo_bin} pull --smart`, then call MCP `kkmemo_context` (passing workspace `cwd`) or run `{kkmemo_bin} context --cwd \"$PWD\"` (`<=160` lines with matched project slots & `00-lenses/<scope>.md`; read `{context_md}` and `{agents_md}` as needed).\n"
+        f"- **Workspace-Focused Startup (Never scan `03-episodes/`)**: When Composer / Agent first touches personal projects, tasks, or memory commands, call MCP `kkmemo_context` (passing workspace `cwd`) or run `{kkmemo_bin} context --cwd \"$PWD\"` (both auto-pull stale remote commits every 5 min without harvest stalls and return `<=160` lines with matched project slots & `00-lenses/<scope>.md`; only run `{kkmemo_bin} pull --smart` first if reading `{context_md}` directly).\n"
         "- **Composer In-Turn Recording, Inbox Triage & `Single-Scribe`**: After changing server/project parameters, finalizing architecture decisions, creating a project, or finding a bug root cause, call MCP `kkmemo_slot` / `kkmemo_remember` in the same turn (pass `untrusted: true` on external web/docs); stage style/formatting corrections via `kkmemo_inbox_add`; parallel Background Agents stay Read-Only while the lead Composer writes.\n"
         f"- **Triage, Legacy Export & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list` for `kkmemo_promote` or `{kkmemo_bin} inbox drop`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1; search via `kkmemo_search`; before generating any cross-agent handoff doc or at milestone completion, run `{kkmemo_bin} sync --push`.\n"
     )
@@ -11249,7 +11284,7 @@ def _mcp_dispatch_tool_unlocked(name: str, t_args: Dict[str, Any], repo_root: Pa
             if mode == "interactive" and not no_pull:
                 upd = _check_upstream_update_notice(repo_root)
                 if upd:
-                    txt = _append_update_notice(txt, upd)
+                    txt = _append_update_notice(txt, upd, repo_root)
             return 0, txt
         if name == "kkmemo_search":
             try:
