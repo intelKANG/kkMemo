@@ -154,7 +154,7 @@ SCOPE_SYNONYMS: Dict[str, str] = {
 }
 
 STRUCTURAL_TAGS: Set[str] = {
-    "project", "playbook", "adr", "sop", "rule", "insight", "decision",
+    "project", "projects", "playbook", "playbooks", "adr", "sop", "rule", "insight", "decision",
     "preference", "goal", "entity", "task", "automation", "automations", "cron",
     "promoted", "locked", "handoff", "tasks", "entities", "slots",
     "profile", "preferences", "agents", "roster", "untrusted-external",
@@ -1846,7 +1846,7 @@ def normalize_scope(
     if s in SCOPE_SYNONYMS:
         return SCOPE_SYNONYMS[s], s
 
-    if _count_active_topic_items(repo_root, s, exclude_path=exclude_path) >= AUTO_TOPIC_THRESHOLD:
+    if s not in STRUCTURAL_TAGS and _count_active_topic_items(repo_root, s, exclude_path=exclude_path) >= AUTO_TOPIC_THRESHOLD:
         return s, None
 
     return "general", s
@@ -7759,21 +7759,37 @@ def cmd_log_session(args: argparse.Namespace, repo_root: Path) -> int:
 
     created_at_iso = str(getattr(args, "created_at", None) or iso_now)
     is_existing = out_path.exists()
+    ep_date = created_at_iso[:10] if len(created_at_iso) >= 10 else today
+    ep_id = f"ep-{source_slug}-{ep_date}-{short_hash}"
     if is_existing:
         try:
             existing_meta, _ = parse_frontmatter(out_path.read_text(encoding="utf-8", errors="replace"))
+            if existing_meta.get("created_at"):
+                created_at_iso = str(existing_meta["created_at"])
+                ep_date = created_at_iso[:10] if len(created_at_iso) >= 10 else today
+                ep_id = f"ep-{source_slug}-{ep_date}-{short_hash}"
             if existing_meta.get("content_hash") == content_hash:
                 setattr(args, "_wrote_episode", False)
+                setattr(args, "_episode_path", str(out_path))
+                setattr(args, "_episode_id", ep_id)
                 print(
                     f"[kkmemo log-session] Session unchanged (stateless hash match), skipped duplicate write: {rel_path}"
                 )
                 return 0
-            if existing_meta.get("created_at"):
-                created_at_iso = str(existing_meta["created_at"])
         except OSError:
             pass
 
-    ep_date = created_at_iso[:10] if len(created_at_iso) >= 10 else today
+    branched_from = getattr(args, "branched_from", None)
+    branched_from_session = getattr(args, "branched_from_session", None)
+    shared_prefix_turns = getattr(args, "shared_prefix_turns", None)
+    branch_fm_lines: List[str] = []
+    if branched_from:
+        branch_fm_lines.append(f"branched_from: {_yaml_dq(str(branched_from))}")
+        if branched_from_session:
+            branch_fm_lines.append(f"branched_from_session: {_yaml_dq(str(branched_from_session))}")
+        if shared_prefix_turns is not None:
+            branch_fm_lines.append(f"shared_prefix_turns: {int(shared_prefix_turns)}")
+
     yaml_summary = safe_summary.replace("\n", " ").strip()[:160]
     ep_meta_lines = [
         f"- **Source Agent**: `{source_slug}` | **Host**: `{host_slug}`",
@@ -7787,7 +7803,7 @@ def cmd_log_session(args: argparse.Namespace, repo_root: Path) -> int:
     md = "\n".join(
         [
             "---",
-            f"id: {_yaml_dq(f'ep-{source_slug}-{ep_date}-{short_hash}')}",
+            f"id: {_yaml_dq(ep_id)}",
             f"session_id: {_yaml_dq(canonical_sid)}",
             "layer: EPISODE",
             f"source: {_yaml_dq(source_slug)}",
@@ -7798,6 +7814,7 @@ def cmd_log_session(args: argparse.Namespace, repo_root: Path) -> int:
             f'updated_at: "{iso_now}"',
             f'content_hash: "{content_hash}"',
             "status: archived",
+            *branch_fm_lines,
             f"redacted_secrets: {redacted_total}",
             f"summary: {_yaml_dq(yaml_summary)}",
             "---",
@@ -7812,6 +7829,8 @@ def cmd_log_session(args: argparse.Namespace, repo_root: Path) -> int:
     )
     out_path.write_text(md, encoding="utf-8")
     setattr(args, "_wrote_episode", True)
+    setattr(args, "_episode_path", str(out_path))
+    setattr(args, "_episode_id", ep_id)
 
     if not getattr(args, "skip_recompile", False):
         idx_data = build_catalog_and_stats(repo_root)
@@ -7992,8 +8011,8 @@ def _extract_session_turns_from_jsonl(fpath: Path) -> List[Tuple[str, str]]:
         if text.lstrip().lower().startswith(boilerplate_prefixes):
             continue
         if role == "user":
-            text = _strip_injected_prompt_wrappers(text)
-            if not text:
+            text = _strip_injected_prompt_wrappers(text, role="user")
+            if not text or text.lstrip().lower().startswith(boilerplate_prefixes):
                 continue
         if turns and turns[-1] == (role, text):
             continue
@@ -8096,11 +8115,17 @@ def _extract_claude_code_turns(fpath: Path) -> Tuple[str, str, List[Tuple[str, s
     return custom_title, first_ts, turns
 
 
-def _strip_injected_prompt_wrappers(raw_text: str) -> str:
-    """Strip IDE/harness wrapper blocks (<t3_code_instructions>, <runtime_info>, <recommended_plugins>, etc.) while keeping user prose."""
+def _strip_injected_prompt_wrappers(raw_text: str, role: str = "user") -> str:
+    """Strip IDE/harness wrapper blocks (<t3_code_instructions>, <runtime_info>, OpenBot/Codex headers, etc.) while keeping user prose."""
     if not raw_text:
         return ""
     s = raw_text
+    # Remove injected `# AGENTS.md instructions\n<INSTRUCTIONS>...</INSTRUCTIONS>` preamble blocks first
+    s = re.sub(
+        r"(?is)#\s*AGENTS\.md\s+instructions[^\n]*\n+\s*<INSTRUCTIONS>[\s\S]*?</INSTRUCTIONS>\s*",
+        "",
+        s,
+    )
     for tag in (
         "t3_code_instructions",
         "runtime_info",
@@ -8111,15 +8136,43 @@ def _strip_injected_prompt_wrappers(raw_text: str) -> str:
         "environment_context",
         "system-reminder",
         "openbot_saved_memories",
+        "openbot_saved_logins",
+        "openbot_steer",
         "agent_memories",
         "files_mentioned_by_the_user",
         "applications_mentioned_by_the_user",
+        "instructions",
+        "user_instructions",
+        "permissions instructions",
     ):
-        s = re.sub(rf"(?is)<{tag}(?:\s[^>]*)?>[\s\S]*?</{tag}>", "", s)
+        esc_tag = re.escape(tag)
+        s = re.sub(rf"(?is)<{esc_tag}(?:\s[^>]*)?>[\s\S]*?</{esc_tag}>", "", s)
     s = re.sub(r"(?is)<external_codex_apps[^>]*>[\s\S]*?</external_codex_apps[^>]*>", "", s)
     m_req = re.search(r"(?is)<user_request>\s*([\s\S]*?)\s*</user_request>", s)
     if m_req:
         return m_req.group(1).strip()
+
+    s = s.strip()
+    if role == "user" and s:
+        # Handle OpenBot synthetic setup / continuation wrappers without discarding real user messages
+        if s.startswith("OpenBot sent this setup message when the user created you."):
+            cur_matches = list(re.finditer(r"(?im)^---\s*current message\s*---\s*$", s))
+            if cur_matches:
+                s = s[cur_matches[-1].end():].strip()
+            else:
+                return ""
+        if s.startswith("Continue this OpenBot conversation."):
+            cur_matches = list(re.finditer(r"(?im)^---\s*current message\s*---\s*$", s))
+            if cur_matches:
+                s = s[cur_matches[-1].end():].strip()
+            else:
+                s = re.sub(
+                    r"(?im)^(?:Continue this OpenBot conversation\.|Previous conversation excerpts\.[^\n]*|Omitted details remain available:[^\n]*)\s*\n?",
+                    "",
+                    s,
+                ).strip()
+        # Strip leading OpenBot member attribution line(s)
+        s = re.sub(r"(?im)^(?:This message is from member [0-9a-fA-F-]+\.\s*(?:\n|$))+", "", s).strip()
     return s.strip()
 
 
@@ -8424,6 +8477,163 @@ def _extract_antigravity_turns(fpath: Path) -> Tuple[str, List[Tuple[str, str]]]
     return first_ts, turns
 
 
+MIN_BRANCH_SHARED_TURNS = 4
+MIN_BRANCH_SHARED_CHARS = 1200
+
+
+def _turn_norm_text(text: str) -> str:
+    return text.replace("\r\n", "\n").strip()
+
+
+def _turn_bucket_key(role: str, text: str) -> str:
+    return f"{role.lower()}:{_turn_norm_text(text)[:160]}"
+
+
+def _split_episode_transcript_turns(md_text: str) -> List[Tuple[str, str]]:
+    """Parse `(role, text)` turns under `## Session Transcript & Key Notes` of an archived episode."""
+    marker = "## Session Transcript & Key Notes"
+    idx = md_text.find(marker)
+    if idx < 0:
+        return []
+    body = md_text[idx + len(marker):].lstrip("\r\n")
+    # Skip any leading Branched Session pointer blockquote lines
+    lines = body.splitlines()
+    start_i = 0
+    while start_i < len(lines):
+        ln_s = lines[start_i].strip()
+        if not ln_s or ln_s.startswith("> 🌿 **Branched Session**:"):
+            start_i += 1
+        else:
+            break
+    body = "\n".join(lines[start_i:])
+    parts = re.split(r"(?m)^### (User|Assistant)\n", body)
+    turns: List[Tuple[str, str]] = []
+    for i in range(1, len(parts) - 1, 2):
+        role = parts[i].strip().lower()
+        txt = _turn_norm_text(parts[i + 1])
+        if txt:
+            turns.append((role, txt))
+    return turns
+
+
+def _build_episode_root_index(
+    repo_root: Path, source_slug: str
+) -> Tuple[Dict[str, List[Dict[str, Any]]], Set[str]]:
+    """Lazily index non-branched root episodes for `source_slug` using only the first 3000 bytes per file."""
+    root_index: Dict[str, List[Dict[str, Any]]] = {}
+    locked_roots: Set[str] = set()
+    src_ep_root = repo_root / "03-episodes" / source_slug
+    if not src_ep_root.exists():
+        return root_index, locked_roots
+    for ep_p in sorted(src_ep_root.rglob("*.md")):
+        try:
+            with ep_p.open("r", encoding="utf-8", errors="replace") as fh:
+                head = fh.read(3000)
+        except OSError:
+            continue
+        meta, _ = parse_frontmatter(head)
+        b_from = str(meta.get("branched_from") or "").strip()
+        b_from_sid = str(meta.get("branched_from_session") or "").strip()
+        if b_from or b_from_sid:
+            if b_from:
+                locked_roots.add(b_from)
+            if b_from_sid:
+                locked_roots.add(b_from_sid)
+            continue
+        sid = str(meta.get("session_id") or "").strip()
+        ep_id = str(meta.get("id") or "").strip()
+        if not sid:
+            continue
+        first_turns = _split_episode_transcript_turns(head)
+        if not first_turns:
+            continue
+        bkey = _turn_bucket_key(first_turns[0][0], first_turns[0][1])
+        root_index.setdefault(bkey, []).append(
+            {
+                "path": ep_p,
+                "rel_path": ep_p.relative_to(repo_root).as_posix(),
+                "id": ep_id,
+                "session_id": sid,
+                "created_at": str(meta.get("created_at") or ""),
+                "turns": None,
+            }
+        )
+    return root_index, locked_roots
+
+
+def _deduplicate_branched_turns(
+    canonical_sid: str,
+    turns: List[Tuple[str, str]],
+    root_index: Dict[str, List[Dict[str, Any]]],
+    locked_roots: Set[str],
+) -> Tuple[Optional[Dict[str, Any]], List[Tuple[str, str]]]:
+    """Match a session's redacted turn prefix against non-branched root episodes; returns `(branch_info, remaining_turns)`."""
+    if len(turns) < MIN_BRANCH_SHARED_TURNS or canonical_sid in locked_roots:
+        return None, turns
+    safe_t0 = _turn_norm_text(redact.redact_text(turns[0][1])[0])
+    bkey = _turn_bucket_key(turns[0][0], safe_t0)
+    candidates = [e for e in (root_index.get(bkey) or []) if e["session_id"] != canonical_sid]
+    if not candidates:
+        return None, turns
+
+    safe_child = [(r, _turn_norm_text(redact.redact_text(t)[0])) for r, t in turns]
+    best_entry: Optional[Dict[str, Any]] = None
+    best_rank: Optional[Tuple[int, int, str, str]] = None
+    best_shared = 0
+
+    for entry in candidates:
+        if entry["turns"] is None:
+            try:
+                raw_txt = entry["path"].read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                entry["turns"] = []
+                continue
+            entry["turns"] = _split_episode_transcript_turns(raw_txt)
+        cand_turns: List[Tuple[str, str]] = entry["turns"]
+        max_n = min(len(safe_child), len(cand_turns))
+        shared = 0
+        while shared < max_n and safe_child[shared] == cand_turns[shared]:
+            shared += 1
+        if shared < MIN_BRANCH_SHARED_TURNS:
+            continue
+        shared_chars = sum(len(safe_child[i][1]) for i in range(shared))
+        if shared_chars < MIN_BRANCH_SHARED_CHARS:
+            continue
+        rank = (-shared, -shared_chars, entry["created_at"] or "9999", entry["session_id"])
+        if best_rank is None or rank < best_rank:
+            best_rank = rank
+            best_entry = entry
+            best_shared = shared
+
+    if best_entry is None:
+        return None, turns
+
+    locked_roots.add(best_entry["session_id"])
+    if best_entry["id"]:
+        locked_roots.add(best_entry["id"])
+    return (
+        {
+            "id": best_entry["id"] or best_entry["session_id"],
+            "session_id": best_entry["session_id"],
+            "rel_path": best_entry["rel_path"],
+            "shared_turns": best_shared,
+        },
+        turns[best_shared:],
+    )
+
+
+def _file_harvest_sort_key(fpath: Path) -> Tuple[float, int, str]:
+    """Sort session files so original parent sessions (earliest birth/creation time, larger size) harvest before branches."""
+    try:
+        st = fpath.stat()
+        bt = getattr(st, "st_birthtime", None)
+        if bt is None or bt <= 0:
+            bt = min(st.st_ctime, st.st_mtime)
+        return (float(bt), -int(st.st_size), str(fpath))
+    except OSError:
+        return (float("inf"), 0, str(fpath))
+
+
 def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
     """
     Lossless watermark & export harvester (`03-episodes/`):
@@ -8638,6 +8848,10 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
         else:
             files = sorted(scan_dir.rglob("*.jsonl"))
 
+        files = sorted(files, key=_file_harvest_sort_key)
+        root_index: Optional[Dict[str, List[Dict[str, Any]]]] = None
+        locked_roots: Set[str] = set()
+
         for fpath in files:
             if fpath.is_symlink():
                 continue
@@ -8668,7 +8882,12 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
                 first_ts, turns = _extract_antigravity_turns(fpath)
             else:
                 turns = _extract_session_turns_from_jsonl(fpath)
-                turns = [(r, _strip_injected_prompt_wrappers(t)) for r, t in turns if _strip_injected_prompt_wrappers(t)]
+                cleaned_turns: List[Tuple[str, str]] = []
+                for r, t in turns:
+                    ct = _strip_injected_prompt_wrappers(t, role=r)
+                    if ct:
+                        cleaned_turns.append((r, ct))
+                turns = cleaned_turns
             if sess_stem in seen_provider_sids:
                 skipped += 1
                 continue
@@ -8682,11 +8901,48 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
                 skipped += 1
                 continue
 
+            canonical_sid = f"{src_name}-{sess_stem}"
             first_u = custom_title or re.sub(r"\s+", " ", (user_turns[0].splitlines() or [sess_stem])[0]).strip()[:64]
             last_a = re.sub(r"\s+", " ", (asst_turns[-1] if asst_turns else first_u)).strip()[:140]
-            body_txt = "\n\n".join(
-                f"{'### User' if r == 'user' else '### Assistant'}\n{t}" for r, t in turns
-            )
+
+            branch_info: Optional[Dict[str, Any]] = None
+            turns_to_store = turns
+            if len(turns) >= MIN_BRANCH_SHARED_TURNS:
+                if root_index is None:
+                    root_index, locked_roots = _build_episode_root_index(repo_root, src_name)
+                branch_info, remaining_turns = _deduplicate_branched_turns(
+                    canonical_sid, turns, root_index, locked_roots
+                )
+                if branch_info is not None:
+                    turns_to_store = remaining_turns
+                    if not custom_title:
+                        rem_user_turns = [t for r, t in remaining_turns if r == "user"]
+                        if rem_user_turns:
+                            first_u = re.sub(
+                                r"\s+", " ", (rem_user_turns[0].splitlines() or [first_u])[0]
+                            ).strip()[:64]
+
+            if branch_info is not None:
+                b_rel = branch_info["rel_path"]
+                b_sid = branch_info["session_id"]
+                b_n = branch_info["shared_turns"]
+                branch_notice = (
+                    f"> 🌿 **Branched Session**: Inherits the first `{b_n}` turns verbatim from "
+                    f"[`{b_rel}`]({b_rel}) (`session_id: {b_sid}`). "
+                    "Only turns after the branch point are stored below to avoid duplicate archiving."
+                )
+                if turns_to_store:
+                    tail_body = "\n\n".join(
+                        f"{'### User' if r == 'user' else '### Assistant'}\n{t}" for r, t in turns_to_store
+                    )
+                else:
+                    tail_body = "*(No new turns after branch point yet.)*"
+                body_txt = f"{branch_notice}\n\n{tail_body}"
+            else:
+                body_txt = "\n\n".join(
+                    f"{'### User' if r == 'user' else '### Assistant'}\n{t}" for r, t in turns_to_store
+                )
+
             file_dt = dt.datetime.fromtimestamp(st.st_mtime, tz=owner_tz)
             start_dt = _parse_dt_safe(first_ts) if first_ts else file_dt
             if start_dt is None:
@@ -8700,16 +8956,44 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
             log_ns = argparse.Namespace(
                 source=src_name,
                 title=first_u or f"{src_name}-session",
-                session_id=f"{src_name}-{sess_stem}",
+                session_id=canonical_sid,
                 summary=last_a,
                 content=body_txt,
                 file=None,
                 now=start_dt.isoformat(),
                 created_at=start_dt.isoformat(),
                 skip_recompile=True,
+                branched_from=(branch_info["id"] if branch_info else None),
+                branched_from_session=(branch_info["session_id"] if branch_info else None),
+                shared_prefix_turns=(branch_info["shared_turns"] if branch_info else None),
             )
             cmd_log_session(log_ns, repo_root)
             watermarks[f_key] = {"mtime": st.st_mtime, "size": st.st_size}
+            if branch_info is None and root_index is not None and len(turns) >= MIN_BRANCH_SHARED_TURNS:
+                ep_p_str = getattr(log_ns, "_episode_path", None)
+                ep_id_str = str(getattr(log_ns, "_episode_id", "") or "")
+                if ep_p_str:
+                    ep_p_obj = Path(ep_p_str)
+                    safe_t0 = _turn_norm_text(redact.redact_text(turns[0][1])[0])
+                    bkey = _turn_bucket_key(turns[0][0], safe_t0)
+                    bucket = root_index.setdefault(bkey, [])
+                    existing_e = next((e for e in bucket if e["session_id"] == canonical_sid), None)
+                    if existing_e is not None:
+                        existing_e["path"] = ep_p_obj
+                        existing_e["rel_path"] = ep_p_obj.relative_to(repo_root).as_posix()
+                        existing_e["id"] = ep_id_str
+                        existing_e["turns"] = None
+                    else:
+                        bucket.append(
+                            {
+                                "path": ep_p_obj,
+                                "rel_path": ep_p_obj.relative_to(repo_root).as_posix(),
+                                "id": ep_id_str,
+                                "session_id": canonical_sid,
+                                "created_at": start_dt.isoformat(),
+                                "turns": None,
+                            }
+                        )
             if getattr(log_ns, "_wrote_episode", True):
                 harvested += 1
             else:

@@ -4241,6 +4241,268 @@ class TestkkMemoMemoryHub(unittest.TestCase):
         self.assertEqual(len(extracted), 2)
         self.assertEqual(extracted[0], ("user", "Refresh my Surge nodes please"))
 
+    def test_32_branched_session_dedup_openbot_wrappers_and_structural_tags(self) -> None:
+        """Verify OpenBot/Codex wrapper stripping, lossless cycle-free branched session dedup, and plural structural tags."""
+        import time
+
+        # 1. OpenBot/Codex wrapper stripping
+        # 1a. `<recommended_plugins>` + `# AGENTS.md instructions` + `<INSTRUCTIONS>` dropped; real turn becomes turn 0
+        codex_agents_p = self.tmp_dir / "codex-agents-wrapper.jsonl"
+        codex_agents_p.write_text(
+            json.dumps({
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "user",
+                    "content": (
+                        "<recommended_plugins>\n- Foo Plugin\n</recommended_plugins>\n"
+                        "# AGENTS.md instructions\n\n<INSTRUCTIONS>\nUse Edge only.\n</INSTRUCTIONS>"
+                    ),
+                },
+            }) + "\n" + json.dumps({
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "user",
+                    "content": "Install weread.koplugin on my Kindle Paperwhite",
+                },
+            }) + "\n" + json.dumps({
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": "You need KOReader installed on a jailbroken Kindle first.",
+                },
+            }) + "\n",
+            encoding="utf-8",
+        )
+        t_agents = kkai_cli._extract_session_turns_from_jsonl(codex_agents_p)
+        self.assertEqual(len(t_agents), 2)
+        self.assertEqual(t_agents[0], ("user", "Install weread.koplugin on my Kindle Paperwhite"))
+
+        # 1b. `<openbot_saved_logins>` + `Continue this OpenBot conversation.` + `--- current message ---` + member line + `<openbot_steer>`
+        codex_ob_p = self.tmp_dir / "codex-openbot-continue.jsonl"
+        codex_ob_p.write_text(
+            json.dumps({
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "user",
+                    "content": (
+                        "<openbot_saved_logins>\nUse openbot_browser.list_logins.\n</openbot_saved_logins>\n"
+                        "Continue this OpenBot conversation.\n"
+                        "Previous conversation excerpts.\n"
+                        "--- recent messages ---\nOld repeated excerpt here.\n"
+                        "--- end previous transcript ---\n\n"
+                        "--- current message ---\n"
+                        "This message is from member f7ee25b7-f2d1-4ac5-a900-62bf3c5af891.\n"
+                        "Check TCL phone network status"
+                    ),
+                },
+            }) + "\n" + json.dumps({
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": "Checking router DHCP leases now.",
+                },
+            }) + "\n" + json.dumps({
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "user",
+                    "content": (
+                        "<openbot_steer>\nAdds to current work.\n</openbot_steer>\n"
+                        "This message is from member f7ee25b7-f2d1-4ac5-a900-62bf3c5af891.\n"
+                        "Add its MAC into SurgeRules"
+                    ),
+                },
+            }) + "\n",
+            encoding="utf-8",
+        )
+        t_ob = kkai_cli._extract_session_turns_from_jsonl(codex_ob_p)
+        self.assertEqual(t_ob[0], ("user", "Check TCL phone network status"))
+        self.assertEqual(t_ob[2], ("user", "Add its MAC into SurgeRules"))
+
+        # 1c. `OpenBot sent this setup message...` dropped; real user prose mentioning AGENTS.md preserved
+        codex_setup_p = self.tmp_dir / "codex-openbot-setup.jsonl"
+        codex_setup_p.write_text(
+            json.dumps({
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "user",
+                    "content": "OpenBot sent this setup message when the user created you. The user does not see it.\nWrite in 中文.",
+                },
+            }) + "\n" + json.dumps({
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "user",
+                    "content": "Analyze this global AGENTS.md file someone shared online",
+                },
+            }) + "\n" + json.dumps({
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": "Here is a plain-language breakdown of that AGENTS.md file.",
+                },
+            }) + "\n",
+            encoding="utf-8",
+        )
+        t_setup = kkai_cli._extract_session_turns_from_jsonl(codex_setup_p)
+        self.assertEqual(len(t_setup), 2)
+        self.assertEqual(t_setup[0], ("user", "Analyze this global AGENTS.md file someone shared online"))
+
+        # 2. Branched Antigravity session prefix deduplication (lossless, idempotent, cycle-free)
+        ag_root = self.tmp_dir / "fake_ag_brain"
+
+        def _write_ag_session(conv_id: str, turns_list: list, base_ts: str = "2026-12-14T06:00:00Z") -> Path:
+            log_p = ag_root / conv_id / ".system_generated" / "logs" / "transcript.jsonl"
+            log_p.parent.mkdir(parents=True, exist_ok=True)
+            lines = []
+            for idx, (r, txt) in enumerate(turns_list):
+                if r == "user":
+                    lines.append(json.dumps({
+                        "type": "USER_INPUT", "source": "USER_EXPLICIT",
+                        "created_at": base_ts, "content": txt,
+                    }, ensure_ascii=False))
+                else:
+                    lines.append(json.dumps({
+                        "type": "PLANNER_RESPONSE",
+                        "created_at": base_ts, "content": txt,
+                    }, ensure_ascii=False))
+            log_p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            return log_p
+
+        shared_prefix = [
+            ("user", "Build the commercial NXTSaver desktop app with Rust and Tauri. " + ("detail " * 40)),
+            ("assistant", "PARENT_SHARED_TURN_1: Setting up the Tauri v2 workspace and protocol crates. " + ("spec " * 45)),
+            ("user", "Add Cloudflare Worker cloud API and D1 schema for activation. " + ("schema " * 40)),
+            ("assistant", "PARENT_SHARED_TURN_2: Implemented Ed25519 signed preflight and D1 migrations. " + ("verify " * 45)),
+            ("user", "Verify backup SHA-256 checksums across all 37 partitions. " + ("hash " * 40)),
+            ("assistant", "PARENT_SHARED_TURN_3: All 37 partition checksums verified cleanly. " + ("ok " * 45)),
+        ]
+        parent_p = _write_ag_session("conv-parent-aaaa1111", shared_prefix)
+        time.sleep(0.03)
+        branch_a_p = _write_ag_session(
+            "conv-branch-bbbb2222",
+            shared_prefix + [
+                ("user", "Redesign the storefront website landing page"),
+                ("assistant", "BRANCH_A_UNIQUE: Built new light-mode storefront with pricing table."),
+            ],
+        )
+        time.sleep(0.03)
+        branch_b_p = _write_ag_session(
+            "conv-branch-cccc3333",
+            shared_prefix + [
+                ("user", "Compile portable Windows executable on LAN build node"),
+                ("assistant", "BRANCH_B_UNIQUE: Compiled portable Windows .exe via MSVC 2022."),
+            ],
+        )
+        # Unrelated session sharing only 2 short turns (< MIN_BRANCH_SHARED_TURNS & < MIN_BRANCH_SHARED_CHARS)
+        short_base = [
+            ("user", "Hello there"),
+            ("assistant", "Hi! How can I help today?"),
+        ]
+        _write_ag_session("conv-short-dddd4444", short_base + [("user", "Question 1"), ("assistant", "Answer 1")])
+        _write_ag_session("conv-short-eeee5555", short_base + [("user", "Question 2"), ("assistant", "Answer 2")])
+
+        rc_h = kkai_cli.main([
+            "--repo-root", str(self.tmp_dir),
+            "harvest", "--antigravity", "--antigravity-dir", str(ag_root), "--all-time",
+        ])
+        self.assertEqual(rc_h, 0)
+
+        ep_dir = self.tmp_dir / "03-episodes" / "antigravity"
+        eps = {p.name[-11:-3]: p for p in ep_dir.rglob("*.md")}
+        self.assertEqual(set(eps.keys()), {"aaaa1111", "bbbb2222", "cccc3333", "dddd4444", "eeee5555"})
+
+        parent_txt = eps["aaaa1111"].read_text(encoding="utf-8")
+        parent_meta, _ = kkai_cli.parse_frontmatter(parent_txt)
+        self.assertNotIn("branched_from", parent_meta)
+        self.assertIn("PARENT_SHARED_TURN_1", parent_txt)
+        self.assertIn("PARENT_SHARED_TURN_3", parent_txt)
+
+        for short_id, unique_marker, title_sub in (
+            ("bbbb2222", "BRANCH_A_UNIQUE", "Redesign the storefront website"),
+            ("cccc3333", "BRANCH_B_UNIQUE", "Compile portable Windows executable"),
+        ):
+            b_txt = eps[short_id].read_text(encoding="utf-8")
+            b_meta, _ = kkai_cli.parse_frontmatter(b_txt)
+            self.assertEqual(b_meta.get("branched_from"), parent_meta.get("id"))
+            self.assertEqual(b_meta.get("branched_from_session"), "antigravity-conv-parent-aaaa1111")
+            self.assertEqual(int(b_meta.get("shared_prefix_turns") or 0), 6)
+            self.assertIn("Branched Session", b_txt)
+            self.assertNotIn("PARENT_SHARED_TURN_1", b_txt)
+            self.assertIn(unique_marker, b_txt)
+            self.assertIn(title_sub, str(b_meta.get("title") or ""))
+
+        # Short-overlap unrelated sessions must NOT be deduplicated
+        for short_id in ("dddd4444", "eeee5555"):
+            u_meta, _ = kkai_cli.parse_frontmatter(eps[short_id].read_text(encoding="utf-8"))
+            self.assertNotIn("branched_from", u_meta)
+
+        # Idempotent rerun -> 0 harvested
+        buf_idem = io.StringIO()
+        with contextlib.redirect_stdout(buf_idem):
+            self.assertEqual(
+                kkai_cli.main([
+                    "--repo-root", str(self.tmp_dir),
+                    "harvest", "--antigravity", "--antigravity-dir", str(ag_root), "--all-time",
+                ]),
+                0,
+            )
+        self.assertIn("0 session(s) archived", buf_idem.getvalue())
+
+        # Growing branch A updates in-place & still points to parent; growing locked parent keeps parent unbranched
+        time.sleep(0.03)
+        _write_ag_session(
+            "conv-branch-bbbb2222",
+            shared_prefix + [
+                ("user", "Redesign the storefront website landing page"),
+                ("assistant", "BRANCH_A_UNIQUE: Built new light-mode storefront with pricing table."),
+                ("user", "Add EU checkout checkbox"),
+                ("assistant", "BRANCH_A_FOLLOWUP: Added EU CRD Art.16(m) checkbox."),
+            ],
+        )
+        _write_ag_session(
+            "conv-parent-aaaa1111",
+            shared_prefix + [
+                ("user", "Run macOS Apple notarization"),
+                ("assistant", "PARENT_FOLLOWUP: DMG notarized and stapled."),
+            ],
+        )
+        self.assertEqual(
+            kkai_cli.main([
+                "--repo-root", str(self.tmp_dir),
+                "harvest", "--antigravity", "--antigravity-dir", str(ag_root), "--all-time",
+            ]),
+            0,
+        )
+        b_a_after = eps["bbbb2222"].read_text(encoding="utf-8")
+        self.assertIn("BRANCH_A_FOLLOWUP", b_a_after)
+        self.assertNotIn("PARENT_SHARED_TURN_1", b_a_after)
+        p_after = eps["aaaa1111"].read_text(encoding="utf-8")
+        p_after_meta, _ = kkai_cli.parse_frontmatter(p_after)
+        self.assertNotIn("branched_from", p_after_meta)
+        self.assertIn("PARENT_FOLLOWUP", p_after)
+        self.assertIn("PARENT_SHARED_TURN_1", p_after)
+
+        # 3. Plural structural tags ("projects", "playbooks") must NOT auto-promote into lenses
+        for idx in (1, 2, 3):
+            self.assertEqual(
+                kkai_cli.main([
+                    "--repo-root", str(self.tmp_dir), "remember",
+                    "--type", "project", "--scope", "projects", "--source", "test",
+                    "--title", f"SampleApp-{idx}", "--slug", f"sample-app-{idx}",
+                    "--content", f"Desktop app {idx}",
+                ]),
+                0,
+            )
+        self.assertFalse((self.tmp_dir / "00-lenses" / "projects.md").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
