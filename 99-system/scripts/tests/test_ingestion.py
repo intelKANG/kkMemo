@@ -4547,12 +4547,12 @@ class TestkkMemoMemoryHub(unittest.TestCase):
             ]) + "\n",
             encoding="utf-8",
         )
-        # (d) Isolated OpenBot CODEX_HOME session
+        # (d) Isolated OpenBot CODEX_HOME session (with OpenBot 0.95 owner attribution line)
         (ob_sess / "rollout-2026-12-24-openbot77.jsonl").write_text(
             "\n".join([
-                json.dumps({"role": "user", "content": "Merge Surge subscription proxy groups while keeping traffic banner out of groups"}),
+                json.dumps({"role": "user", "content": "This message is from the owner of this server, member f7ee25b7-f2d1-4ac5-a900-62bf3c5af891.\nMerge Surge subscription proxy groups while keeping traffic banner out of groups"}),
                 json.dumps({"role": "assistant", "content": "Merged all 14 proxy groups cleanly and verified reload."}),
-                json.dumps({"role": "user", "content": "Confirm TikTok group default route"}),
+                json.dumps({"role": "user", "content": "This message is from the owner of this server, member f7ee25b7-f2d1-4ac5-a900-62bf3c5af891.\nConfirm TikTok group default route"}),
                 json.dumps({"role": "assistant", "content": "Confirmed TikTok points to Singapore direct."}),
             ]) + "\n",
             encoding="utf-8",

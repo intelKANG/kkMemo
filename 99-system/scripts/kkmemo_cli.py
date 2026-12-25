@@ -8492,8 +8492,12 @@ def _strip_injected_prompt_wrappers(raw_text: str, role: str = "user") -> str:
                     "",
                     s,
                 ).strip()
-        # Strip leading OpenBot member attribution line(s)
-        s = re.sub(r"(?im)^(?:This message is from member [0-9a-fA-F-]+\.\s*(?:\n|$))+", "", s).strip()
+        # Strip leading OpenBot member/owner attribution line(s)
+        s = re.sub(
+            r"(?im)^(?:This message is from (?:the owner of this server,\s*)?member [0-9a-fA-F-]+\.\s*(?:\n|$))+",
+            "",
+            s,
+        ).strip()
         # Extract user request from Codex Desktop `# Files/Applications mentioned by the user:` attachment wrappers
         if re.match(r"(?i)^#\s*(?:Files|Applications)\s+mentioned\s+by\s+the\s+user:", s):
             req_matches = list(re.finditer(r"(?im)^##\s*My\s+request:\s*$", s))
