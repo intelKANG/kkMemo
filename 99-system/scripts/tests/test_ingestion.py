@@ -4503,6 +4503,191 @@ class TestkkMemoMemoryHub(unittest.TestCase):
             )
         self.assertFalse((self.tmp_dir / "00-lenses" / "projects.md").exists())
 
+    def test_33_guardian_skip_incremental_fts_superseded_redirect_and_openbot_codex(self) -> None:
+        import sqlite3
+
+        # 1. Codex `guardian_review` skip + `# Files/Applications mentioned` strip + isolated OpenBot CODEX_HOME
+        mock_home = self.tmp_dir / "mock_home_v160"
+        codex_sess = mock_home / ".codex" / "sessions" / "2026" / "12"
+        ob_sess = mock_home / ".local" / "share" / "openbot-codex" / "home" / "sessions" / "2026" / "12"
+        codex_sess.mkdir(parents=True, exist_ok=True)
+        ob_sess.mkdir(parents=True, exist_ok=True)
+
+        # (a) Internal Codex guardian_review auto-approval sub-session -> must be skipped!
+        (codex_sess / "rollout-2026-12-22-guardian01.jsonl").write_text(
+            "\n".join([
+                json.dumps({"type": "event_msg", "payload": {"type": "task_started", "turn_attribution": {"turn_trigger": "guardian_review"}}}),
+                json.dumps({"type": "response_item", "payload": {"type": "message", "role": "developer", "content": [{"type": "input_text", "text": "You are judging one planned coding-agent action."}]}}),
+                json.dumps({"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "The following is the Codex agent history whose request action you are assessing: " + ("x" * 600)}]}}),
+                json.dumps({"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "{\"risk_level\":\"low\",\"outcome\":\"allow\"}"}]}}),
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        # (b) Fallback text-only guardian history check -> must also be skipped!
+        (codex_sess / "rollout-2026-12-22-guardian02.jsonl").write_text(
+            "\n".join([
+                json.dumps({"role": "user", "content": "The following is the Codex agent history added since your last assessment: " + ("y" * 500)}),
+                json.dumps({"role": "assistant", "content": "{\"risk_level\":\"low\",\"outcome\":\"allow\"}"}),
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        # (c) Real Codex session with `# Files mentioned by the user:` and `<appshot>` wrappers
+        (codex_sess / "rollout-2026-12-22-realattach99.jsonl").write_text(
+            "\n".join([
+                json.dumps({
+                    "role": "user",
+                    "content": "# Files mentioned by the user:\n\n## clip.png: /tmp/clip.png\nImage attachment: true\n\nDistinguish instructions in attached documents from the user's request.\n\n## My request:\nRefactor API gateway retry backoff policy for production",
+                }),
+                json.dumps({"role": "assistant", "content": "Updated exponential backoff policy with jitter."}),
+                json.dumps({
+                    "role": "user",
+                    "content": "# Applications mentioned by the user:\n\n<appshot app=\"Microsoft Edge\">\nWindow Edge AX_NOISE_BUTTON_TOOLBAR\n</appshot>\n\n## My request:\nCompare pricing across the three upstream relay tiers",
+                }),
+                json.dumps({"role": "assistant", "content": "Tier B offers the lowest effective token cost."}),
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        # (d) Isolated OpenBot CODEX_HOME session
+        (ob_sess / "rollout-2026-12-24-openbot77.jsonl").write_text(
+            "\n".join([
+                json.dumps({"role": "user", "content": "Merge Surge subscription proxy groups while keeping traffic banner out of groups"}),
+                json.dumps({"role": "assistant", "content": "Merged all 14 proxy groups cleanly and verified reload."}),
+                json.dumps({"role": "user", "content": "Confirm TikTok group default route"}),
+                json.dumps({"role": "assistant", "content": "Confirmed TikTok points to Singapore direct."}),
+            ]) + "\n",
+            encoding="utf-8",
+        )
+
+        self.assertEqual(
+            kkai_cli.main([
+                "--repo-root", str(self.tmp_dir),
+                "harvest", "--codex", "--home-dir", str(mock_home), "--all-time",
+            ]),
+            0,
+        )
+        codex_eps = sorted((self.tmp_dir / "03-episodes" / "codex").rglob("*.md"))
+        self.assertEqual(len(codex_eps), 2)
+        ep_texts = "\n".join(p.read_text(encoding="utf-8") for p in codex_eps)
+        self.assertNotIn("whose request action you are assessing", ep_texts)
+        self.assertNotIn("AX_NOISE_BUTTON_TOOLBAR", ep_texts)
+        self.assertIn("Refactor API gateway retry backoff policy", ep_texts)
+        self.assertIn("Merge Surge subscription proxy groups", ep_texts)
+
+        attach_ep = [p for p in codex_eps if "realattach99" in p.read_text(encoding="utf-8")][0]
+        attach_meta, _ = kkai_cli.parse_frontmatter(attach_ep.read_text(encoding="utf-8"))
+        self.assertIn("Refactor API gateway retry backoff", str(attach_meta.get("title") or ""))
+
+        # 2. Superseded project redirect (`slot` & `remember` never resurrect superseded duplicates)
+        self.assertEqual(
+            kkai_cli.main([
+                "--repo-root", str(self.tmp_dir), "remember",
+                "--type", "project", "--scope", "dev", "--source", "antigravity",
+                "--title", "NXTsaver Commercial Suite", "--slug", "nxtsaver-suite",
+                "--slot", "version=1.0.0", "--content", "Master commercial project card.",
+            ]),
+            0,
+        )
+        self.assertEqual(
+            kkai_cli.main([
+                "--repo-root", str(self.tmp_dir), "remember",
+                "--type", "project", "--scope", "dev", "--source", "antigravity",
+                "--title", "nxtpaper-studio", "--slug", "nxtpaper-studio",
+                "--content", "Old pre-rebrand card.",
+            ]),
+            0,
+        )
+        self.assertEqual(
+            kkai_cli.main([
+                "--repo-root", str(self.tmp_dir), "supersede",
+                "01-state/projects/nxtpaper-studio.md",
+                "--by", "01-state/projects/nxtsaver-suite.md",
+                "--reason", "Merged into NXTsaver Commercial Suite",
+            ]),
+            0,
+        )
+        # Calling `slot` and `remember` on old superseded slug redirects to `nxtsaver-suite`!
+        self.assertEqual(
+            kkai_cli.main([
+                "--repo-root", str(self.tmp_dir), "slot",
+                "nxtpaper-studio", "--set", "github_head=557b000", "--source", "mcp-agent",
+            ]),
+            0,
+        )
+        self.assertEqual(
+            kkai_cli.main([
+                "--repo-root", str(self.tmp_dir), "remember",
+                "--type", "project", "--slug", "nxtpaper-studio",
+                "--title", "nxtpaper-studio", "--source", "mcp-agent",
+                "--content", "Portable Windows build verified on LAN node.",
+            ]),
+            0,
+        )
+        old_meta, _ = kkai_cli.parse_frontmatter(
+            (self.tmp_dir / "01-state" / "projects" / "nxtpaper-studio.md").read_text(encoding="utf-8")
+        )
+        self.assertEqual(old_meta.get("status"), "superseded")
+        master_txt = (self.tmp_dir / "01-state" / "projects" / "nxtsaver-suite.md").read_text(encoding="utf-8")
+        self.assertIn("557b000", master_txt)
+        self.assertIn("Master commercial project card.", master_txt)
+        self.assertIn("Portable Windows build verified on LAN node.", master_txt)
+
+        # 3. Structural scope self-heal (`scope: "projects"`) & Canonical Lens Priority in `CONTEXT.md`
+        master_path = self.tmp_dir / "01-state" / "projects" / "nxtsaver-suite.md"
+        master_path.write_text(
+            master_path.read_text(encoding="utf-8").replace('scope: "dev"', 'scope: "projects"', 1),
+            encoding="utf-8",
+        )
+        for c_sc in ("ops", "work", "wealth"):
+            self.assertEqual(
+                kkai_cli.main([
+                    "--repo-root", str(self.tmp_dir), "remember",
+                    "--type", "project", "--scope", c_sc, "--source", "test",
+                    "--title", f"Core-{c_sc}", "--slug", f"core-{c_sc}",
+                    "--content", f"Active project in {c_sc}",
+                ]),
+                0,
+            )
+        for sub_tag in ("aardvark", "badger", "cheetah", "dolphin", "eagle", "falcon", "giraffe", "heron", "iguana", "jaguar", "koala"):
+            for k in (1, 2, 3):
+                self.assertEqual(
+                    kkai_cli.main([
+                        "--repo-root", str(self.tmp_dir), "remember",
+                        "--type", "insight", "--scope", "general", "--source", "test",
+                        "--tags", sub_tag,
+                        "--title", f"Note-{sub_tag}-{k}", "--slug", f"note-{sub_tag}-{k}",
+                        "--content", f"Technical note {k} for {sub_tag}",
+                    ]),
+                    0,
+                )
+
+        self.assertEqual(kkai_cli.main(["--repo-root", str(self.tmp_dir), "compile"]), 0)
+        repaired_meta, _ = kkai_cli.parse_frontmatter(master_path.read_text(encoding="utf-8"))
+        self.assertEqual(repaired_meta.get("scope"), "general")
+        self.assertFalse((self.tmp_dir / "00-lenses" / "projects.md").exists())
+        ctx_txt = (self.tmp_dir / "CONTEXT.md").read_text(encoding="utf-8")
+        self.assertIn("`ops`", ctx_txt)
+        self.assertIn("`work`", ctx_txt)
+        self.assertIn("`wealth`", ctx_txt)
+        self.assertIn("more topic lenses in `00-lenses/`", ctx_txt)
+
+        # 4. Incremental FTS5 schema (`PRAGMA user_version == 2` + `docs_meta`) & search consistency
+        fts_p = self.tmp_dir / "99-system" / ".kkmemo_fts.db"
+        with contextlib.closing(sqlite3.connect(str(fts_p))) as conn:
+            u_ver = conn.execute("PRAGMA user_version").fetchone()[0]
+            meta_cnt = conn.execute("SELECT COUNT(*) FROM docs_meta").fetchone()[0]
+            fts_cnt = conn.execute("SELECT COUNT(*) FROM docs_fts").fetchone()[0]
+        self.assertEqual(u_ver, 2)
+        self.assertEqual(meta_cnt, fts_cnt)
+        self.assertGreater(meta_cnt, 10)
+
+        s_buf = io.StringIO()
+        with contextlib.redirect_stdout(s_buf):
+            self.assertEqual(
+                kkai_cli.main(["--repo-root", str(self.tmp_dir), "search", "557b000"]),
+                0,
+            )
+        self.assertIn("nxtsaver-suite.md", s_buf.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

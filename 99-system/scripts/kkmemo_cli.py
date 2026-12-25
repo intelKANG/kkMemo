@@ -58,7 +58,7 @@ _ensure_utf8_stdio()
 import redact  # noqa: E402
 
 SCHEMA_VERSION = "1.0"
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 MAX_SUMMARY_LINES = 90
 MAX_KERNEL_LINES = MAX_SUMMARY_LINES
 MAX_LENS_LINES = 150
@@ -1815,11 +1815,17 @@ def normalize_scope(
     Returns `(resolved_scope, preserved_tag_or_none)`.
     """
     s = slugify(raw_scope or "general")
-    if s in ("steward", "advisor"):
+    if s in ("steward", "advisor") or (s in STRUCTURAL_TAGS and s not in CANONICAL_SCOPES):
         return "general", s
     cfg = _load_repo_config(repo_root)
     custom_raw = cfg.get("custom_scopes") or []
-    custom_scopes = {slugify(str(x)) for x in custom_raw if str(x).strip() and slugify(str(x)) not in ("steward", "advisor")}
+    custom_scopes = {
+        slugify(str(x))
+        for x in custom_raw
+        if str(x).strip()
+        and slugify(str(x)) not in ("steward", "advisor")
+        and (slugify(str(x)) in CANONICAL_SCOPES or slugify(str(x)) not in STRUCTURAL_TAGS)
+    }
 
     if s in CANONICAL_SCOPES or s in custom_scopes:
         return s, None
@@ -1854,10 +1860,13 @@ def normalize_scope(
 
 def _promote_topic_scopes(repo_root: Path) -> List[str]:
     """
-    Auto Topic Grouping: When >= 3 active projects/playbooks share a non-structural topic tag
-    that was previously parked in `scope: "general"`, promote their `scope` to that topic!
+    Auto Topic Grouping & Structural Scope Self-Heal:
+      1) Repair any active project/playbook carrying a non-canonical structural tag in `scope:` (e.g. `projects`).
+      2) When >= 3 active projects/playbooks share a non-structural topic tag parked in `scope: "general"`,
+         promote their `scope` to that topic.
     """
     tag_docs: Dict[str, List[Path]] = {}
+    repaired_structural = False
     for sub_dir in ("01-state/projects", "02-playbooks"):
         base = repo_root / sub_dir
         if not base.exists():
@@ -1865,10 +1874,17 @@ def _promote_topic_scopes(repo_root: Path) -> List[str]:
         for p in sorted(base.glob("*.md")):
             if p.name.startswith(".") or p.name.lower() == "readme.md":
                 continue
-            meta, _ = parse_frontmatter(p.read_text(encoding="utf-8", errors="replace"))
+            raw = p.read_text(encoding="utf-8", errors="replace")
+            meta, _ = parse_frontmatter(raw)
             if str(meta.get("status", "active")).lower() in RETIRED_STATUSES:
                 continue
             sc = slugify(str(meta.get("scope") or "general"))
+            if sc in STRUCTURAL_TAGS and sc not in CANONICAL_SCOPES:
+                repaired = _update_frontmatter_keys(raw, {"scope": 'scope: "general"'})
+                if repaired != raw:
+                    p.write_text(repaired, encoding="utf-8")
+                    repaired_structural = True
+                sc = "general"
             tags = meta.get("topic_tags") or meta.get("tags") or []
             if isinstance(tags, str):
                 tags = [t.strip() for t in tags.split(",") if t.strip()]
@@ -1879,7 +1895,7 @@ def _promote_topic_scopes(repo_root: Path) -> List[str]:
                 if tp and tp not in STRUCTURAL_TAGS and tp not in SCOPE_SYNONYMS:
                     tag_docs.setdefault(tp, []).append(p)
 
-    promoted_scopes: List[str] = []
+    promoted_scopes: List[str] = ["general"] if repaired_structural else []
     for tp, paths in sorted(tag_docs.items()):
         if len(paths) >= AUTO_TOPIC_THRESHOLD:
             changed_any = False
@@ -1974,12 +1990,44 @@ def build_catalog_and_stats(repo_root: Path) -> Dict[str, Any]:
     sys_dir = repo_root / "99-system"
     sys_dir.mkdir(parents=True, exist_ok=True)
     catalog_path = sys_dir / "catalog.jsonl"
+    fts_path = sys_dir / ".kkmemo_fts.db"
     prev_entries = _load_previous_catalog(catalog_path)
 
     entity_ts_map = _collect_entity_timestamps(repo_root)
 
+    # Load incremental FTS5 metadata cache (`PRAGMA user_version = 2`) to skip re-reading/re-segmenting
+    # thousands of unchanged `03-episodes/` files on every `slot`/`remember`/`compile` call.
+    cached_fts_meta: Dict[str, Tuple[int, int, Dict[str, Any]]] = {}
+    fts_incremental_ok = False
+    if fts_path.is_file() and not fts_path.is_symlink():
+        try:
+            with contextlib.closing(sqlite3.connect(str(fts_path))) as conn_ro:
+                u_ver = int(conn_ro.execute("PRAGMA user_version").fetchone()[0] or 0)
+                if u_ver == 2:
+                    tbls = {
+                        r[0]
+                        for r in conn_ro.execute(
+                            "SELECT name FROM sqlite_master WHERE type='table'"
+                        ).fetchall()
+                    }
+                    if "docs_fts" in tbls and "docs_meta" in tbls:
+                        for m_path, m_mtime, m_size, m_json in conn_ro.execute(
+                            "SELECT path, mtime_ns, size, entry_json FROM docs_meta"
+                        ).fetchall():
+                            cached_fts_meta[str(m_path)] = (
+                                int(m_mtime),
+                                int(m_size),
+                                json.loads(str(m_json)),
+                            )
+                        fts_incremental_ok = True
+        except Exception:
+            cached_fts_meta = {}
+            fts_incremental_ok = False
+
     catalog_entries: List[Dict[str, Any]] = []
     body_cache_by_path: Dict[str, str] = {}
+    file_sig_by_path: Dict[str, Tuple[int, int]] = {}
+    dirty_fts_paths: Set[str] = set()
     seen_paths: Set[str] = set()
 
     counts_by_layer: Dict[str, int] = {"STATE": 0, "PLAYBOOK": 0, "EPISODE": 0, "INBOX": 0}
@@ -1997,19 +2045,35 @@ def build_catalog_and_stats(repo_root: Path) -> Dict[str, Any]:
                 continue
             if folder == "04-inbox" and fpath.name.startswith("conflict-"):
                 continue
+            try:
+                st = fpath.stat()
+            except OSError:
+                continue
             rel_path = fpath.relative_to(repo_root).as_posix()
             seen_paths.add(rel_path)
             layer = classify_layer(rel_path)
-            counts_by_layer[layer] = counts_by_layer.get(layer, 0) + 1
+            parts = Path(rel_path).parts
+            sig = (int(st.st_mtime_ns), int(st.st_size))
+            file_sig_by_path[rel_path] = sig
+
+            # Fast path for unchanged historical episodes (never participate in stale_refs)
+            if fts_incremental_ok and layer == "EPISODE":
+                hit_ep = cached_fts_meta.get(rel_path)
+                if hit_ep is not None and (hit_ep[0], hit_ep[1]) == sig:
+                    counts_by_layer[layer] = counts_by_layer.get(layer, 0) + 1
+                    if len(parts) >= 2:
+                        ep_by_source[parts[1]] = ep_by_source.get(parts[1], 0) + 1
+                    catalog_entries.append(hit_ep[2])
+                    continue
 
             try:
                 raw_text = fpath.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 continue
 
+            counts_by_layer[layer] = counts_by_layer.get(layer, 0) + 1
             meta, body = parse_frontmatter(raw_text)
             body_cache_by_path[rel_path] = body
-            parts = Path(rel_path).parts
             kind = str(meta.get("kind") or meta.get("type") or "")
 
             if layer == "EPISODE" and len(parts) >= 2:
@@ -2089,6 +2153,10 @@ def build_catalog_and_stats(repo_root: Path) -> Dict[str, Any]:
             if stale_refs:
                 entry_obj["stale_refs"] = stale_refs
             catalog_entries.append(entry_obj)
+            if fts_incremental_ok:
+                prev_hit = cached_fts_meta.get(rel_path)
+                if prev_hit is None or (prev_hit[0], prev_hit[1]) != sig or prev_hit[2] != entry_obj:
+                    dirty_fts_paths.add(rel_path)
 
     ep_dir_present = (repo_root / "03-episodes").exists()
     preserve_unmaterialized_ep = (not ep_dir_present) or _is_sparse_checkout(repo_root)
@@ -2107,74 +2175,152 @@ def build_catalog_and_stats(repo_root: Path) -> Dict[str, Any]:
                 src = str(old_e.get("source") or "unknown")
                 ep_by_source[src] = ep_by_source.get(src, 0) + 1
                 body_cache_by_path[old_p] = str(old_e.get("summary") or "")
+                file_sig_by_path[old_p] = (-1, -1)
+                if fts_incremental_ok:
+                    prev_hit = cached_fts_meta.get(old_p)
+                    if prev_hit is None or (prev_hit[0], prev_hit[1]) != (-1, -1) or prev_hit[2] != old_e:
+                        dirty_fts_paths.add(old_p)
 
     catalog_entries.sort(key=lambda e: str(e.get("path") or ""))
+    entry_by_path: Dict[str, Dict[str, Any]] = {str(e["path"]): e for e in catalog_entries}
 
     with open(catalog_path, "w", encoding="utf-8") as fp:
         for entry in catalog_entries:
             fp.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
-    # Build SQLite FTS5 Full-Text Search Index atomically (`99-system/.kkmemo_fts.db`)
-    fts_path = sys_dir / ".kkmemo_fts.db"
-    tmp_fts = sys_dir / f".kkmemo_fts.db.tmp.{os.getpid()}"
-    try:
-        if tmp_fts.exists():
-            tmp_fts.unlink()
-        with contextlib.closing(sqlite3.connect(str(tmp_fts))) as conn:
-            conn.execute(
-                "CREATE VIRTUAL TABLE docs_fts USING fts5("
-                "path UNINDEXED, layer UNINDEXED, source UNINDEXED, status UNINDEXED, "
-                "recorded_at UNINDEXED, scope UNINDEXED, kind UNINDEXED, "
-                "title_disp UNINDEXED, summary_disp UNINDEXED, related UNINDEXED, stale_refs UNINDEXED, body_raw UNINDEXED, "
-                "title_seg, tags_seg, summary_seg, body_seg, "
-                "tokenize='unicode61'"
-                ")"
-            )
-            rows_to_insert = []
-            for entry in catalog_entries:
-                rel_p = entry["path"]
-                body_txt = body_cache_by_path.get(rel_p, "")
-                tags_str = " ".join(str(t) for t in (entry.get("tags") or []))
-                rel_str = ", ".join(entry.get("related") or [])
-                stale_str = ", ".join(entry.get("stale_refs") or [])
-                rows_to_insert.append(
-                    (
-                        rel_p,
-                        entry["layer"],
-                        entry["source"],
-                        entry["status"],
-                        entry.get("recorded_at", ""),
-                        entry.get("scope", "general"),
-                        entry.get("kind", ""),
-                        entry["title"],
-                        entry["summary"],
-                        rel_str,
-                        stale_str,
-                        body_txt,
-                        _cjk_segment(entry["title"]),
-                        _cjk_segment(tags_str),
-                        _cjk_segment(entry["summary"]),
-                        _cjk_segment(body_txt),
+    def _make_fts_row(entry: Dict[str, Any], body_txt: str) -> Tuple[Any, ...]:
+        tags_str = " ".join(str(t) for t in (entry.get("tags") or []))
+        rel_str = ", ".join(entry.get("related") or [])
+        stale_str = ", ".join(entry.get("stale_refs") or [])
+        return (
+            entry["path"],
+            entry["layer"],
+            entry["source"],
+            entry["status"],
+            entry.get("recorded_at", ""),
+            entry.get("scope", "general"),
+            entry.get("kind", ""),
+            entry["title"],
+            entry["summary"],
+            rel_str,
+            stale_str,
+            body_txt,
+            _cjk_segment(entry["title"]),
+            _cjk_segment(tags_str),
+            _cjk_segment(entry["summary"]),
+            _cjk_segment(body_txt),
+        )
+
+    deleted_fts_paths = set(cached_fts_meta.keys()) - seen_paths if fts_incremental_ok else set()
+    if fts_incremental_ok:
+        if dirty_fts_paths or deleted_fts_paths:
+            try:
+                with contextlib.closing(sqlite3.connect(str(fts_path))) as conn:
+                    paths_to_remove = sorted(deleted_fts_paths | dirty_fts_paths)
+                    conn.executemany(
+                        "DELETE FROM docs_fts WHERE path = ?",
+                        [(p_rm,) for p_rm in paths_to_remove],
                     )
-                )
-            conn.executemany(
-                "INSERT INTO docs_fts ("
-                "path, layer, source, status, recorded_at, scope, kind, "
-                "title_disp, summary_disp, related, stale_refs, body_raw, "
-                "title_seg, tags_seg, summary_seg, body_seg"
-                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                rows_to_insert,
-            )
-            conn.commit()
-        _chmod_private(tmp_fts)
-        os.replace(tmp_fts, fts_path)
-        _chmod_private(fts_path)
-    except Exception:
+                    conn.executemany(
+                        "DELETE FROM docs_meta WHERE path = ?",
+                        [(p_rm,) for p_rm in paths_to_remove],
+                    )
+                    fts_upserts = []
+                    meta_upserts = []
+                    for d_p in sorted(dirty_fts_paths):
+                        ent = entry_by_path.get(d_p)
+                        if ent is None:
+                            continue
+                        b_txt = body_cache_by_path.get(d_p, "")
+                        m_ns, m_sz = file_sig_by_path.get(d_p, (-1, -1))
+                        fts_upserts.append(_make_fts_row(ent, b_txt))
+                        meta_upserts.append((d_p, m_ns, m_sz, json.dumps(ent, ensure_ascii=False)))
+                    if fts_upserts:
+                        conn.executemany(
+                            "INSERT INTO docs_fts ("
+                            "path, layer, source, status, recorded_at, scope, kind, "
+                            "title_disp, summary_disp, related, stale_refs, body_raw, "
+                            "title_seg, tags_seg, summary_seg, body_seg"
+                            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            fts_upserts,
+                        )
+                        conn.executemany(
+                            "INSERT OR REPLACE INTO docs_meta (path, mtime_ns, size, entry_json) VALUES (?, ?, ?, ?)",
+                            meta_upserts,
+                        )
+                    if len(deleted_fts_paths) >= 20:
+                        conn.execute("INSERT INTO docs_fts(docs_fts) VALUES('optimize')")
+                    conn.commit()
+                    if len(deleted_fts_paths) >= 20:
+                        conn.execute("VACUUM")
+                _chmod_private(fts_path)
+            except Exception:
+                fts_incremental_ok = False
+
+    # Full atomic FTS5 rebuild on initial creation, schema upgrade (`user_version < 2`), or recovery
+    if not fts_incremental_ok:
+        tmp_fts = sys_dir / f".kkmemo_fts.db.tmp.{os.getpid()}"
         try:
             if tmp_fts.exists():
                 tmp_fts.unlink()
-        except OSError:
-            pass
+            for entry in catalog_entries:
+                rel_p = str(entry["path"])
+                if rel_p not in body_cache_by_path:
+                    fp_disk = repo_root / rel_p
+                    if fp_disk.is_file() and not fp_disk.is_symlink():
+                        try:
+                            _, b_parsed = parse_frontmatter(fp_disk.read_text(encoding="utf-8", errors="replace"))
+                            body_cache_by_path[rel_p] = b_parsed
+                        except OSError:
+                            body_cache_by_path[rel_p] = str(entry.get("summary") or "")
+                    else:
+                        body_cache_by_path[rel_p] = str(entry.get("summary") or "")
+            with contextlib.closing(sqlite3.connect(str(tmp_fts))) as conn:
+                conn.execute("PRAGMA user_version = 2")
+                conn.execute(
+                    "CREATE TABLE docs_meta ("
+                    "path TEXT PRIMARY KEY, mtime_ns INTEGER NOT NULL, size INTEGER NOT NULL, entry_json TEXT NOT NULL"
+                    ")"
+                )
+                conn.execute(
+                    "CREATE VIRTUAL TABLE docs_fts USING fts5("
+                    "path UNINDEXED, layer UNINDEXED, source UNINDEXED, status UNINDEXED, "
+                    "recorded_at UNINDEXED, scope UNINDEXED, kind UNINDEXED, "
+                    "title_disp UNINDEXED, summary_disp UNINDEXED, related UNINDEXED, stale_refs UNINDEXED, body_raw UNINDEXED, "
+                    "title_seg, tags_seg, summary_seg, body_seg, "
+                    "tokenize='unicode61'"
+                    ")"
+                )
+                rows_to_insert = []
+                meta_to_insert = []
+                for entry in catalog_entries:
+                    rel_p = entry["path"]
+                    body_txt = body_cache_by_path.get(rel_p, "")
+                    m_ns, m_sz = file_sig_by_path.get(rel_p, (-1, -1))
+                    rows_to_insert.append(_make_fts_row(entry, body_txt))
+                    meta_to_insert.append((rel_p, m_ns, m_sz, json.dumps(entry, ensure_ascii=False)))
+                conn.executemany(
+                    "INSERT INTO docs_fts ("
+                    "path, layer, source, status, recorded_at, scope, kind, "
+                    "title_disp, summary_disp, related, stale_refs, body_raw, "
+                    "title_seg, tags_seg, summary_seg, body_seg"
+                    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    rows_to_insert,
+                )
+                conn.executemany(
+                    "INSERT INTO docs_meta (path, mtime_ns, size, entry_json) VALUES (?, ?, ?, ?)",
+                    meta_to_insert,
+                )
+                conn.commit()
+            _chmod_private(tmp_fts)
+            os.replace(tmp_fts, fts_path)
+            _chmod_private(fts_path)
+        except Exception:
+            try:
+                if tmp_fts.exists():
+                    tmp_fts.unlink()
+            except OSError:
+                pass
 
     now_iso = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     stats = {
@@ -3159,6 +3305,17 @@ def compile_hot_context(
             }
         )
 
+    # Always prioritize non-empty Canonical Seed Scopes ahead of auto-derived topic tags
+    # so core scopes (e.g. `ops`, `work`, `wealth`) are never pushed off `CONTEXT.md`!
+    scope_stats.sort(
+        key=lambda ss: (
+            0 if ss["scope"] in CANONICAL_SCOPES else 1,
+            0 if not ss["is_derived_topic"] else 1,
+            -(ss["active_projects"] + ss["entities"] + ss["playbooks"]),
+            ss["scope"],
+        )
+    )
+
     # 3. Compile Steward Summary (`00-lenses/steward.md`, <=240 lines) & Advisor Summary (`00-lenses/advisor.md`, <=180 lines) when state exists
     profile_path = repo_root / "01-state" / "profile.md"
     prof_has_real = False
@@ -3356,6 +3513,13 @@ def compile_hot_context(
                     )
                     lines.append(
                         f"| `{sc}` | {proj_disp} | {ss['dormant_projects']} | {ss['playbooks']} | {warn_s} | [`00-lenses/{sc}.md`](./00-lenses/{sc}.md) |"
+                    )
+                if len(scope_stats) > lens_cap:
+                    extra_lenses = ", ".join(f"`{ss['scope']}`" for ss in scope_stats[lens_cap : lens_cap + 8])
+                    if len(scope_stats) > lens_cap + 8:
+                        extra_lenses += ", etc."
+                    lines.append(
+                        f"- *({len(scope_stats) - lens_cap} more topic lenses in `00-lenses/`: {extra_lenses})*"
                     )
                 lines.append("")
 
@@ -4965,6 +5129,127 @@ def _infer_scope_from_wikilinks(repo_root: Path, body: str) -> Optional[str]:
     return None
 
 
+def _resolve_superseded_target(repo_root: Path, candidate_path: Path, expected_dir: Path) -> Path:
+    """Follow `status: superseded` -> `superseded_by` redirect chains safely (up to 4 hops, cycle-free)."""
+    cur = candidate_path
+    visited: Set[Path] = set()
+    exp_resolved = expected_dir.resolve()
+    for _ in range(4):
+        if not cur.is_file() or cur.is_symlink():
+            break
+        cur_res = cur.resolve()
+        if cur_res in visited:
+            break
+        visited.add(cur_res)
+        try:
+            meta, _ = parse_frontmatter(cur.read_text(encoding="utf-8", errors="replace")[:2500])
+        except OSError:
+            break
+        if str(meta.get("status") or "").lower() != "superseded":
+            break
+        sup_raw = str(meta.get("superseded_by") or "").strip()
+        if not sup_raw:
+            break
+        next_p = _resolve_confined_path(repo_root, sup_raw, allowed_roots=("01-state", "02-playbooks"), require_md=True)
+        if next_p is None or not next_p.is_file():
+            alt_p = expected_dir / f"{slugify(Path(sup_raw).stem)}.md"
+            next_p = alt_p if (alt_p.is_file() and not alt_p.is_symlink()) else None
+        if next_p is None or next_p.resolve() in visited or not next_p.resolve().is_relative_to(exp_resolved):
+            break
+        cur = next_p
+    return cur
+
+
+def _scan_pending_git_secrets(repo_root: Path) -> Dict[str, List[Dict[str, object]]]:
+    """
+    Fast secret guard for incremental `pull`/`sync`: scans ONLY dirty/staged/untracked files plus
+    files changed in unpushed local commits (`origin/<branch>..HEAD`). Falls back to full-repo
+    `redact.scan_path` when no upstream tracking ref exists (e.g. initial push or local-only repo).
+    """
+    if not (repo_root / ".git").exists():
+        return redact.scan_path(repo_root, in_place=False)
+
+    branch = subprocess.run(
+        ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    ).stdout.strip() or "main"
+
+    has_upstream = (
+        subprocess.run(
+            ["git", "rev-parse", "--verify", f"origin/{branch}"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        ).returncode
+        == 0
+    )
+    if not has_upstream:
+        return redact.scan_path(repo_root, in_place=False)
+
+    st_res = subprocess.run(
+        ["git", "status", "--porcelain", "-z", "--untracked-files=all"],
+        cwd=repo_root,
+        capture_output=True,
+        check=False,
+    )
+    if st_res.returncode != 0:
+        return redact.scan_path(repo_root, in_place=False)
+
+    cand_rels: Set[str] = set()
+    entries = st_res.stdout.decode("utf-8", errors="replace").split("\x00")
+    i = 0
+    while i < len(entries):
+        rec = entries[i]
+        if len(rec) >= 4:
+            xy = rec[:2]
+            rel_p = rec[3:]
+            cand_rels.add(rel_p)
+            if "R" in xy or "C" in xy:
+                i += 1
+                if i < len(entries) and entries[i]:
+                    cand_rels.add(entries[i])
+        i += 1
+
+    diff_res = subprocess.run(
+        ["git", "diff", "--name-only", "-z", f"origin/{branch}..HEAD"],
+        cwd=repo_root,
+        capture_output=True,
+        check=False,
+    )
+    if diff_res.returncode == 0:
+        for d_rel in diff_res.stdout.decode("utf-8", errors="replace").split("\x00"):
+            if d_rel:
+                cand_rels.add(d_rel)
+
+    if not cand_rels:
+        return {}
+
+    exts = (".md", ".json", ".jsonl", ".yaml", ".yml", ".txt", ".toml", ".ini", ".conf", ".cfg", ".env")
+    skip_files = {".kkmemo.lock", ".kkai.lock", ".DS_Store"}
+    report: Dict[str, List[Dict[str, object]]] = {}
+    for rel_s in sorted(cand_rels):
+        fp = repo_root / rel_s
+        if not fp.is_file() or fp.is_symlink():
+            continue
+        fn = fp.name
+        if fn in skip_files or fn.startswith((".kkmemo_fts.db", ".kkai_fts.db")):
+            continue
+        if not (fn.endswith(exts) or fn == ".cursorrules" or fn.startswith(".env.")):
+            continue
+        findings = redact.scan_file(fp, in_place=False)
+        if findings:
+            report[str(fp)] = findings
+    return report
+
+
 def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
     """
     Fast-Path Admission, Key-Value Slots, Scope Normalization & Security Guard:
@@ -5181,6 +5466,19 @@ def cmd_remember(args: argparse.Namespace, repo_root: Path) -> int:
         print(f"[kkmemo remember] Error: invalid collection type: {args.type}", file=sys.stderr)
         return 1
 
+    if target_path.exists() and not is_done:
+        redir_path = _resolve_superseded_target(repo_root, target_path, target_dir)
+        if redir_path != target_path:
+            old_stem = target_path.stem
+            target_path = redir_path
+            slug = redir_path.stem
+            r_meta, _ = parse_frontmatter(redir_path.read_text(encoding="utf-8", errors="replace")[:2500])
+            safe_title = str(r_meta.get("title") or safe_title)
+            doc_id = str(r_meta.get("id") or f"{kind}-{slug}")
+            if safe_content.strip() and mode == "upsert":
+                mode = "append"
+            print(f"[kkmemo remember] Redirected superseded '{old_stem}' -> '{slug}'")
+
     is_upgrade = target_path.exists()
     if not is_upgrade:
         _check_related_active_conflict(
@@ -5395,12 +5693,20 @@ def cmd_slot(args: argparse.Namespace, repo_root: Path) -> int:
     elif resolved_type == "project":
         proj_candidate = repo_root / "01-state" / "projects" / f"{target_slug}.md"
         if proj_candidate.exists():
+            proj_candidate = _resolve_superseded_target(
+                repo_root, proj_candidate, repo_root / "01-state" / "projects"
+            )
+            resolved_slug = proj_candidate.stem
             m, _ = parse_frontmatter(proj_candidate.read_text(encoding="utf-8", errors="replace"))
             resolved_title = str(m.get("title") or target_arg)
     else:
         proj_candidate = repo_root / "01-state" / "projects" / f"{target_slug}.md"
         if proj_candidate.exists():
+            proj_candidate = _resolve_superseded_target(
+                repo_root, proj_candidate, repo_root / "01-state" / "projects"
+            )
             resolved_type = "project"
+            resolved_slug = proj_candidate.stem
             m, _ = parse_frontmatter(proj_candidate.read_text(encoding="utf-8", errors="replace"))
             resolved_title = str(m.get("title") or target_arg)
         else:
@@ -6889,7 +7195,7 @@ def _fast_smart_pull_if_stale(
                     timeout=3,
                     check=False,
                 ).stdout.strip()
-                if dirty_status and not redact.scan_path(repo_root, in_place=False):
+                if dirty_status and not _scan_pending_git_secrets(repo_root):
                     _git_add_safe(repo_root, None)
                     u_name = subprocess.run(
                         ["git", "config", "user.name"],
@@ -7307,7 +7613,7 @@ def cmd_pull(args: argparse.Namespace, repo_root: Path) -> int:
             errors="replace",
             check=False,
         ).stdout.strip()
-        if dirty_status and not redact.scan_path(repo_root, in_place=False):
+        if dirty_status and not _scan_pending_git_secrets(repo_root):
             _git_add_safe(repo_root, None)
             u_name = subprocess.run(
                 ["git", "config", "user.name"],
@@ -7410,9 +7716,9 @@ def cmd_pull(args: argparse.Namespace, repo_root: Path) -> int:
         idx_data = build_catalog_and_stats(repo_root)
         compile_hot_context(repo_root, idx_data)
 
-    # Auto-harvest closed local sessions & auto-flush unpushed local commits!
+    # Auto-harvest closed local sessions (skipped on lightweight session-start `--smart` pull!) & auto-flush unpushed local commits
     if remotes and pulled_ok:
-        if _maybe_auto_harvest_local(repo_root) > 0:
+        if not smart and _maybe_auto_harvest_local(repo_root) > 0:
             idx_data = build_catalog_and_stats(repo_root)
             compile_hot_context(repo_root, idx_data)
             _git_add_safe(repo_root, None)
@@ -7424,7 +7730,7 @@ def cmd_pull(args: argparse.Namespace, repo_root: Path) -> int:
                 encoding="utf-8",
                 errors="replace",
                 check=False,
-            ).stdout.strip() and not redact.scan_path(repo_root, in_place=False):
+            ).stdout.strip() and not _scan_pending_git_secrets(repo_root):
                 u_name = subprocess.run(
                     ["git", "config", "user.name"],
                     cwd=repo_root,
@@ -7445,7 +7751,7 @@ def cmd_pull(args: argparse.Namespace, repo_root: Path) -> int:
                     stderr=subprocess.DEVNULL,
                 )
         branch, post_ahead = _count_local_ahead_commits(repo_root)
-        if post_ahead > 0 and not redact.scan_path(repo_root, in_place=False):
+        if post_ahead > 0 and not _scan_pending_git_secrets(repo_root):
             git_env = _get_git_env(repo_root)
             push_r = subprocess.run(
                 ["git", "push", "origin", branch],
@@ -7992,9 +8298,17 @@ def _extract_session_turns_from_jsonl(fpath: Path) -> List[Tuple[str, str]]:
 
         if top_type == "response_item" and isinstance(payload, dict):
             if str(payload.get("type") or "").lower() == "message":
-                role = str(payload.get("role") or "").lower()
+                raw_role = str(payload.get("role") or "").lower()
+                if raw_role == "developer":
+                    dev_txt = _clean_content(payload.get("content")).lower()
+                    if "you are judging one planned coding-agent action" in dev_txt:
+                        return []
+                role = raw_role
                 text = _clean_content(payload.get("content"))
         elif top_type == "event_msg" and isinstance(payload, dict):
+            ta = payload.get("turn_attribution")
+            if isinstance(ta, dict) and str(ta.get("turn_trigger") or "").lower() in ("guardian_review", "safety_review"):
+                return []
             ev_t = str(payload.get("type") or "").lower()
             if ev_t == "user_message":
                 role = "user"
@@ -8014,6 +8328,12 @@ def _extract_session_turns_from_jsonl(fpath: Path) -> List[Tuple[str, str]]:
             text = _strip_injected_prompt_wrappers(text, role="user")
             if not text or text.lstrip().lower().startswith(boilerplate_prefixes):
                 continue
+            tl = text.lstrip().lower()
+            if tl.startswith((
+                "the following is the codex agent history whose request action",
+                "the following is the codex agent history added since your last",
+            )):
+                return []
         if turns and turns[-1] == (role, text):
             continue
         turns.append((role, text))
@@ -8139,6 +8459,7 @@ def _strip_injected_prompt_wrappers(raw_text: str, role: str = "user") -> str:
         "openbot_saved_logins",
         "openbot_steer",
         "agent_memories",
+        "appshot",
         "files_mentioned_by_the_user",
         "applications_mentioned_by_the_user",
         "instructions",
@@ -8173,6 +8494,11 @@ def _strip_injected_prompt_wrappers(raw_text: str, role: str = "user") -> str:
                 ).strip()
         # Strip leading OpenBot member attribution line(s)
         s = re.sub(r"(?im)^(?:This message is from member [0-9a-fA-F-]+\.\s*(?:\n|$))+", "", s).strip()
+        # Extract user request from Codex Desktop `# Files/Applications mentioned by the user:` attachment wrappers
+        if re.match(r"(?i)^#\s*(?:Files|Applications)\s+mentioned\s+by\s+the\s+user:", s):
+            req_matches = list(re.finditer(r"(?im)^##\s*My\s+request:\s*$", s))
+            if req_matches:
+                s = s[req_matches[-1].end():].strip()
     return s.strip()
 
 
@@ -8690,8 +9016,14 @@ def cmd_harvest(args: argparse.Namespace, repo_root: Path) -> int:
     home_dir = Path(getattr(args, "home_dir", None) or Path.home()).expanduser()
     sources_to_scan: List[Tuple[str, Path]] = []
     if use_codex:
-        c_dir = Path(getattr(args, "codex_dir", None) or (home_dir / ".codex" / "sessions")).expanduser()
-        sources_to_scan.append(("codex", c_dir))
+        explicit_c_dir = getattr(args, "codex_dir", None)
+        if explicit_c_dir:
+            sources_to_scan.append(("codex", Path(explicit_c_dir).expanduser()))
+        else:
+            sources_to_scan.append(("codex", (home_dir / ".codex" / "sessions").expanduser()))
+            ob_codex_dir = (home_dir / ".local" / "share" / "openbot-codex" / "home" / "sessions").expanduser()
+            if ob_codex_dir.is_dir():
+                sources_to_scan.append(("codex", ob_codex_dir))
     if use_dsh:
         d_dir = Path(getattr(args, "dsh_dir", None) or (home_dir / ".dsh" / "sessions")).expanduser()
         sources_to_scan.append(("dsh", d_dir))
@@ -9171,7 +9503,7 @@ def _render_codex_hook(
         f"{lang_bullet}"
         "- **Small-Talk Exemption**: Reply directly without pulling or reading memory for greetings, connectivity checks, or generic syntax questions.\n"
         f"- **On-Demand Single Load (Never scan `03-episodes/`)**: On the first turn involving personal projects, preferences, or memory commands, silently run `{kkmemo_bin} pull --smart` (5-min cache, offline fallback, auto-flushes unpushed commits), then read `{context_md}` and `{agents_md}` and run `{kkmemo_bin} context --cwd \"$PWD\"` (`<=160` lines focused view).\n"
-        f"- **In-Turn Recording & Inbox Triage**: Because users in the Codex desktop app or CLI may close the window (`Cmd+W`) anytime without a background sync daemon, whenever server/project parameters, architectural decisions, or bug root causes change, **run before your final reply** `{kkmemo_bin} slot <slug> --set k=v` or `{kkmemo_bin} remember ...` (pass `--untrusted` on external web/email content; rollback via `{kkmemo_bin} undo`). Stage user style/formatting corrections via `{kkmemo_bin} inbox add --type rule ...`.\n"
+        f"- **In-Turn Recording & Inbox Triage**: Because users in the Codex desktop app or CLI may close the window (`Cmd+W`) anytime without a background sync daemon, whenever server/project parameters, architectural decisions, or bug root causes change, **run before your final reply** `{kkmemo_bin} slot <slug> --set k=v` or `{kkmemo_bin} remember ...` (reuse existing project slugs for sub-tasks/UI tweaks instead of splitting new project cards; pass `--untrusted` on external web/email content; rollback via `{kkmemo_bin} undo`). Stage user style/formatting corrections via `{kkmemo_bin} inbox add --type rule ...`.\n"
         f"- **Inbox Review, Legacy Export, New-Client Prompts & Session Sync**: On \"Review inbox\" run `{kkmemo_bin} inbox list` for `promote [--slug <handbook>]` or `inbox drop`; on \"Help me export memory from my old AI\" display `{onboarding_md}` Section 1; when the user asks to connect a new AI tool or device (e.g. ChatGPT/Claude/Gemini/another PC/24/7 bot), read `{onboarding_md}` (§2–§4) & private README and output ready-to-paste repo-filled setup instructions; search history via `{kkmemo_bin} search \"query\"`; before generating any cross-agent handoff doc or at milestone completion, run `{kkmemo_bin} sync --push` (redacts & archives sessions verbatim to `03-episodes/`, or run `{kkmemo_bin} harvest --codex`)."
     )
 
@@ -9193,7 +9525,7 @@ def _render_claude_hook(
         "- **Small-Talk Exemption**: Reply directly without pulling or reading memory for greetings or generic one-off questions.\n"
         f"- **On-Demand Single Load (Never scan `03-episodes/`)**: On the first turn involving personal projects, tasks, preferences, or memory commands, silently run `{kkmemo_bin} pull --smart` (auto-flushing unpushed commits), then read `{context_md}` and `{agents_md}` and run `{kkmemo_bin} context --cwd \"$PWD\"` (`<=160` lines).\n"
         "- **Subagent / Task Delegation Boundary (`Single-Scribe` Read-Only Subagents)**: Delegated `Task` / `Explore` Subagents stay strictly Read-Only against kkMemo (reading `CONTEXT.md` or `00-lenses/<scope>.md` only; **never call `slot`, `remember`, `handoff`, or `sync`**); the primary Claude Code session acts as the `Single-Scribe` writer.\n"
-        f"- **In-Turn Recording, Inbox Triage & Session Sync**: After changing server/project parameters, finalizing architecture decisions, or isolating bug root causes, run `{kkmemo_bin} slot <slug> --set k=v` or `{kkmemo_bin} remember ...` in the same turn before replying (pass `--untrusted` on external content; rollback via `{kkmemo_bin} undo`); stage style/workflow corrections via `{kkmemo_bin} inbox add --type rule ...`; on \"Review inbox\" run `{kkmemo_bin} inbox list` for `promote` or `inbox drop`; on \"Help me export memory from my old AI\" display `{onboarding_md}` Section 1; when the user asks to connect a new AI tool or device (e.g. ChatGPT/Claude/Gemini/another PC/24/7 bot), read `{onboarding_md}` (§2–§4) & private README and output ready-to-paste repo-filled setup instructions; before generating any cross-agent handoff doc or at milestone completion, run `{kkmemo_bin} sync --push`."
+        f"- **In-Turn Recording, Inbox Triage & Session Sync**: After changing server/project parameters, finalizing architecture decisions, or isolating bug root causes, run `{kkmemo_bin} slot <slug> --set k=v` or `{kkmemo_bin} remember ...` in the same turn before replying (reuse existing project slugs for sub-tasks/UI tweaks instead of splitting new project cards; pass `--untrusted` on external content; rollback via `{kkmemo_bin} undo`); stage style/workflow corrections via `{kkmemo_bin} inbox add --type rule ...`; on \"Review inbox\" run `{kkmemo_bin} inbox list` for `promote` or `inbox drop`; on \"Help me export memory from my old AI\" display `{onboarding_md}` Section 1; when the user asks to connect a new AI tool or device (e.g. ChatGPT/Claude/Gemini/another PC/24/7 bot), read `{onboarding_md}` (§2–§4) & private README and output ready-to-paste repo-filled setup instructions; before generating any cross-agent handoff doc or at milestone completion, run `{kkmemo_bin} sync --push`."
     )
 
 
@@ -9235,7 +9567,7 @@ def _render_antigravity_rule(
         "- **Small-Talk Exemption**: Reply directly without pulling or reading memory for greetings, connectivity checks, or general questions.\n"
         f"- **Native `kkmemo` MCP + CLI Coordination (Never scan `03-episodes/`)**: Provides both the 12-tool `kkmemo` MCP suite (`kkmemo_context`, `kkmemo_slot`, `kkmemo_remember`, `kkmemo_automation`, `kkmemo_task`, `kkmemo_search`, `kkmemo_pulse`, `kkmemo_handoff`, `kkmemo_inbox_add`, `kkmemo_promote`, `kkmemo_supersede`, `kkmemo_log_session`) and terminal CLI (`{kkmemo_bin} pull --smart` / `{kkmemo_bin} sync --push`). On the first turn involving personal projects, tasks, preferences, or memory commands, call `kkmemo_context` directly (with `cwd` — it auto-pulls stale remote commits every 5 min without harvest stalls; only run `{kkmemo_bin} pull --smart` first if reading `{context_md}`, `{agents_md}`, or `00-lenses/<scope>.md` directly without MCP).\n"
         "- **In-Turn Recording, Inbox Triage & Session Sync (`Single-Scribe`)**:\n"
-        f"  - After changing server/project parameters, finalizing architecture decisions, creating a project, or finding a bug root cause, call `kkmemo_slot` / `kkmemo_remember` in the same turn (pass `untrusted=true` on external web/email content); stage style/formatting corrections via `kkmemo_inbox_add` (`type=\"rule\"`); on \"Review inbox\" run `{kkmemo_bin} inbox list` for `kkmemo_promote` (with optional `slug` handbook merge) or `{kkmemo_bin} inbox drop`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1; when the user asks to connect a new AI tool or device (e.g. ChatGPT/Claude/Gemini/another PC/24/7 bot), read `{onboarding_md}` (§2–§4) & private README and output ready-to-paste repo-filled setup instructions.\n"
+        f"  - After changing server/project parameters, finalizing architecture decisions, creating a project, or finding a bug root cause, call `kkmemo_slot` / `kkmemo_remember` in the same turn (reuse existing project slugs for sub-tasks/UI tweaks instead of splitting new project cards; pass `untrusted=true` on external web/email content); stage style/formatting corrections via `kkmemo_inbox_add` (`type=\"rule\"`); on \"Review inbox\" run `{kkmemo_bin} inbox list` for `kkmemo_promote` (with optional `slug` handbook merge) or `{kkmemo_bin} inbox drop`; on \"Help me export memory from my old AI\" show `{onboarding_md}` Section 1; when the user asks to connect a new AI tool or device (e.g. ChatGPT/Claude/Gemini/another PC/24/7 bot), read `{onboarding_md}` (§2–§4) & private README and output ready-to-paste repo-filled setup instructions.\n"
         f"  - Parallel `invoke_subagent` / `delegate_task` workers must NOT write to `01-state/`; only the lead agent records changes, and runs `{kkmemo_bin} sync --push` before generating any cross-agent handoff doc or at milestone completion."
     )
 
@@ -11563,7 +11895,7 @@ def cmd_sync(args: argparse.Namespace, repo_root: Path) -> int:
     compile_hot_context(repo_root, idx_data)
 
     print("[kkmemo sync] Step 2/4: Scanning repository for unredacted secrets...")
-    report = redact.scan_path(repo_root, in_place=False)
+    report = _scan_pending_git_secrets(repo_root)
     if report:
         print(
             "[kkmemo sync] ABORTED! Unredacted secrets detected. Run `./kkmemo redact --in-place` first:",
@@ -11658,7 +11990,7 @@ def cmd_sync(args: argparse.Namespace, repo_root: Path) -> int:
 
                 idx_after = build_catalog_and_stats(repo_root)
                 compile_hot_context(repo_root, idx_after)
-                if not redact.scan_path(repo_root, in_place=False):
+                if not _scan_pending_git_secrets(repo_root):
                     _git_add_safe(repo_root, None)
                 if subprocess.run(["git", "diff", "--staged", "--quiet"], cwd=repo_root, check=False).returncode != 0:
                     subprocess.run(
@@ -11688,7 +12020,7 @@ def cmd_sync(args: argparse.Namespace, repo_root: Path) -> int:
                 _resolve_rebase_conflicts(repo_root, git_env, branch)
                 idx_retry = build_catalog_and_stats(repo_root)
                 compile_hot_context(repo_root, idx_retry)
-                if not redact.scan_path(repo_root, in_place=False):
+                if not _scan_pending_git_secrets(repo_root):
                     _git_add_safe(repo_root, None)
                 if subprocess.run(["git", "diff", "--staged", "--quiet"], cwd=repo_root, check=False).returncode != 0:
                     subprocess.run(
